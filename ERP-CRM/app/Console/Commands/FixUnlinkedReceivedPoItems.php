@@ -17,6 +17,7 @@ class FixUnlinkedReceivedPoItems extends Command
      */
     protected $signature = 'purchase-orders:fix-unlinked-received-items
                             {--link=* : Chỉ định sản phẩm cho dòng PO không tự xác định được, dạng "ID_dòng_PO=MÃ_SẢN_PHẨM" (mã chưa có sẽ được tạo mới, tên lấy theo dòng PO)}
+                            {--pending : Tạo phiếu nhập ở trạng thái Chờ duyệt (kho kiểm tra & duyệt nhập), không tự cộng tồn kho}
                             {--dry-run : Chỉ liệt kê, không cập nhật}
                             {--force : Không hỏi xác nhận}';
 
@@ -63,6 +64,11 @@ class FixUnlinkedReceivedPoItems extends Command
             $this->warn('DRY-RUN: chưa cập nhật. Chạy lại không có --dry-run để áp dụng.');
             return self::SUCCESS;
         }
+        $pending = (bool) $this->option('pending');
+        $this->line($pending
+            ? 'Chế độ: tạo phiếu nhập CHỜ DUYỆT (kho duyệt mới cộng tồn kho).'
+            : 'Chế độ: tạo phiếu nhập và DUYỆT LUÔN (cộng tồn kho ngay). Dùng --pending để kho duyệt trước.');
+
         if (!$this->option('force') && !$this->confirm('Liên kết/tạo sản phẩm và bổ sung nhập kho cho các dòng trên?', false)) {
             $this->warn('Đã huỷ, không thay đổi dữ liệu.');
             return self::SUCCESS;
@@ -72,7 +78,7 @@ class FixUnlinkedReceivedPoItems extends Command
         foreach ($items as $item) {
             $po = $item->purchaseOrder;
             try {
-                $result = DB::transaction(function () use ($item, $po, $syncService, $links) {
+                $result = DB::transaction(function () use ($item, $po, $syncService, $links, $pending) {
                     // Sản phẩm chỉ định tay qua --link (VD license coterm chỉ có mô tả, không có mã)
                     if (isset($links[$item->id])) {
                         $code = $links[$item->id];
@@ -99,10 +105,19 @@ class FixUnlinkedReceivedPoItems extends Command
                     }
 
                     $po->load('items');
-                    $import = $syncService->createPartialImportFromPO($po, [$item->id => (float) $item->received_quantity], null, true);
+                    $import = $syncService->createPartialImportFromPO($po, [$item->id => (float) $item->received_quantity], null, !$pending);
+
+                    // Phiếu tạo bù từ dòng lệnh: ngày nhập = ngày PO thực tế về, nhân viên = người tạo PO, ghi chú rõ nguồn gốc
+                    if ($import && $import->wasRecentlyCreated) {
+                        $import->update([
+                            'date' => $po->actual_delivery ?? $import->date,
+                            'employee_id' => $import->employee_id ?? $po->created_by,
+                            'note' => trim($import->note . "\nTạo bù: PO đã chuyển \"Đã về\" nhưng trước đó không tạo được phiếu nhập do dòng hàng chưa liên kết sản phẩm danh mục."),
+                        ]);
+                    }
 
                     return $import
-                        ? "Đã liên kết sản phẩm #{$productId}, nhập kho {$item->received_quantity} vào phiếu {$import->code}"
+                        ? "Đã liên kết sản phẩm #{$productId}, nhập kho {$item->received_quantity} vào phiếu {$import->code} (" . ($import->fresh()->status === 'completed' ? 'đã duyệt' : 'chờ duyệt') . ')'
                         : "Đã liên kết sản phẩm #{$productId} (dòng dịch vụ/không tạo nhập kho)";
                 });
             } catch (\Throwable $e) {
