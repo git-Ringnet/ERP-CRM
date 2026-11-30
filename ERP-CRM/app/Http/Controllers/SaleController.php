@@ -2287,6 +2287,9 @@ class SaleController extends Controller
 
         // Once any payment or purchased item has been received, cancellation is not allowed directly
         if ($newStatus === 'cancelled') {
+            if (!auth()->user()->hasAnyRole(\App\Models\SaleCancelRequest::REVIEWER_ROLES)) {
+                return back()->with('error', 'Sales không thể tự hủy đơn hàng trực tiếp. Vui lòng gửi yêu cầu hủy đơn để BOD duyệt.');
+            }
             if ($sale->hasPayment()) {
                 return back()->with('error', 'Không thể hủy đơn hàng đã có thanh toán. Vui lòng hoàn tất hoặc xử lý hoàn tiền trước.');
             }
@@ -2852,6 +2855,12 @@ class SaleController extends Controller
                     return back()
                         ->withInput()
                         ->with('error', 'Vui lòng chọn Hãng (Vendor) cho tất cả các sản phẩm trong bảng P&L trước khi gửi duyệt.')
+                        ->withFragment('pnl');
+                }
+                if (empty($itemData['deal_item_type']) && empty($itemData['is_service'])) {
+                    return back()
+                        ->withInput()
+                        ->with('error', 'Vui lòng chọn Phân loại sản phẩm (PLSP) cho tất cả các sản phẩm trong bảng P&L trước khi gửi duyệt.')
                         ->withFragment('pnl');
                 }
             }
@@ -3734,6 +3743,14 @@ class SaleController extends Controller
             return back()->with('error', 'Vui lòng chọn Hãng (Vendor) cho tất cả các sản phẩm trong bảng P&L trước khi gửi duyệt.');
         }
 
+        // Validate deal_item_type (PLSP) selection for all items before P&L submission
+        $itemsWithoutDealType = $sale->items->filter(function($item) {
+            return empty($item->deal_item_type) && !$item->is_service;
+        });
+        if ($itemsWithoutDealType->isNotEmpty()) {
+            return back()->with('error', 'Vui lòng chọn Phân loại sản phẩm (PLSP) cho tất cả các sản phẩm trong bảng P&L trước khi gửi duyệt.');
+        }
+
         // Xóa lịch sử duyệt đang chờ cũ để tránh xung đột
         ApprovalHistory::where('document_type', 'sale_pnl')
             ->where('document_id', $sale->id)
@@ -4099,6 +4116,14 @@ class SaleController extends Controller
         });
         if ($itemsWithoutVendor->isNotEmpty()) {
             return back()->with('error', 'Đơn hàng có sản phẩm chưa được chọn Hãng ở bảng P&L. Vui lòng cập nhật bảng P&L trước khi tạo yêu cầu đặt hàng.');
+        }
+
+        // Kiểm tra xem tất cả các sản phẩm đã được chọn Phân loại sản phẩm (PLSP) ở P&L chưa
+        $itemsWithoutDealType = $sale->items->filter(function($item) {
+            return empty($item->deal_item_type) && !$item->is_service;
+        });
+        if ($itemsWithoutDealType->isNotEmpty()) {
+            return back()->with('error', 'Đơn hàng có sản phẩm chưa được chọn Phân loại sản phẩm (PLSP) ở bảng P&L. Vui lòng cập nhật bảng P&L trước khi tạo yêu cầu đặt hàng.');
         }
 
         // Tạo yêu cầu cho đúng các dòng bán chỉ định (VD dòng bị PO hủy cần đặt lại)

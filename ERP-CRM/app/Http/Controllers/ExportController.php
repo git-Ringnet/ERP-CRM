@@ -64,8 +64,18 @@ class ExportController extends Controller
     {
         $this->authorize('viewAny', Export::class);
 
-        $query = Export::with(['warehouse', 'employee', 'items', 'project', 'customer', 'sale.invoiceRequests'])
-            ->forUser(auth()->user());
+        $query = Export::with([
+            'warehouse',
+            'employee',
+            'items.product',
+            'project',
+            'customer',
+            'sale.user',
+            'sale.items.product',
+            'sale.invoiceRequests',
+            'sale.orderRequests.items.purchaseOrderItems.purchaseOrder.supplier',
+            'sale.orderRequests.items.purchaseOrderItems.purchaseOrder.items.product',
+        ])->forUser(auth()->user());
 
         // Filter by warehouse
         if ($request->filled('warehouse_id')) {

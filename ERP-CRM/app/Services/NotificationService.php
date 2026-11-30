@@ -594,30 +594,40 @@ class NotificationService
     }
 
     /**
-     * Thông báo nhắc Sales cập nhật tiến độ hàng tháng
+     * Thông báo nhắc Sales cập nhật tiến độ hàng tháng (gửi đồng thời cho Sales PIC & quản lý)
      */
     public function notifyProjectSalesUpdateRequested(\App\Models\Project $project): void
     {
-        if (!$project->manager_id) {
-            return;
-        }
-
-        $title = "Yêu cầu cập nhật tiến độ dự án #{$project->code}";
-        $message = "Dự án '{$project->name}' đã đến hạn cập nhật tiến độ định kỳ hàng tháng (Commit/Best Case/Close Deal).";
+        $days = $project->sales_update_days_since_anchor;
+        $title = "🚨 KHẨN: Dự án #{$project->code} cần cập nhật Status ({$days} ngày)!";
+        $message = "Dự án #{$project->code} '{$project->name}' đã quá {$days} ngày chưa cập nhật tiến độ (1 tháng sau báo giá đầu / hoàn tất ĐKDA). Vui lòng vào cập nhật Status ngay cho đến khi thành đơn hàng hoặc bị hủy!";
         $link = route('projects.show', $project->id);
 
-        $this->createNotification(
-            $project->manager_id,
-            'project_update_requested',
-            $title,
-            $message,
-            $link,
-            'refresh-cw',
-            'amber',
-            [
-                'project_id' => $project->id,
-            ]
-        );
+        $recipientIds = collect([$project->manager_id])
+            ->merge(
+                \App\Models\User::where('status', 'active')
+                    ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['sales_manager', 'admin', 'super_admin']))
+                    ->pluck('id')
+            )
+            ->filter()
+            ->unique();
+
+        foreach ($recipientIds as $userId) {
+            $isOwner = (int) $userId === (int) $project->manager_id;
+            $this->createNotification(
+                (int) $userId,
+                'project_update_requested',
+                $isOwner ? $title : "[Nhắc Sales: " . ($project->manager?->name ?? 'N/A') . "] {$title}",
+                $message,
+                $link,
+                'bell',
+                'red',
+                [
+                    'project_id' => $project->id,
+                    'days_since_update' => $days,
+                ]
+            );
+        }
     }
 
     /**

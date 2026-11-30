@@ -1167,6 +1167,25 @@
             return;
         }
 
+        // Kiểm tra xem tất cả các sản phẩm trong P&L đã chọn Phân loại SP (PLSP) chưa
+        let missingDealItemType = false;
+        document.querySelectorAll('tr[x-data]').forEach(row => {
+            const rd = getAlpineData(row);
+            if (rd && typeof rd.deal_item_type !== 'undefined' && !rd.deal_item_type && !rd.is_service) {
+                missingDealItemType = true;
+            }
+        });
+        if (missingDealItemType) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Chưa chọn Phân loại SP',
+                text: 'Vui lòng chọn Phân loại sản phẩm (PLSP) cho tất cả các sản phẩm trong bảng P&L trước khi gửi duyệt.',
+                confirmButtonColor: '#3085d6',
+                confirmButtonText: 'Đóng'
+            });
+            return;
+        }
+
         // Kiểm tra xem tổng tỷ lệ các đợt có bằng 100% không
         const milestones = {!! json_encode($sale->payment_terms ?? []) !!};
         let percentSum = 0;
@@ -1438,6 +1457,29 @@
                         });
                     } else {
                         alert('Vui lòng chọn Hãng (Vendor) cho tất cả các sản phẩm trong bảng P&L.');
+                    }
+                    return false;
+                }
+
+                let missingDealItemType = false;
+                document.querySelectorAll('tr[x-data]').forEach(row => {
+                    const rd = getAlpineData(row);
+                    if (rd && typeof rd.deal_item_type !== 'undefined' && !rd.deal_item_type && !rd.is_service) {
+                        missingDealItemType = true;
+                    }
+                });
+                if (missingDealItemType) {
+                    e.preventDefault();
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            icon: 'warning',
+                            title: 'Chưa chọn Phân loại SP',
+                            text: 'Vui lòng chọn Phân loại sản phẩm (PLSP) cho tất cả các sản phẩm trong bảng P&L.',
+                            confirmButtonColor: '#3085d6',
+                            confirmButtonText: 'Đóng'
+                        });
+                    } else {
+                        alert('Vui lòng chọn Phân loại sản phẩm (PLSP) cho tất cả các sản phẩm trong bảng P&L.');
                     }
                     return false;
                 }
@@ -2103,10 +2145,11 @@
                             <td class="px-2 py-2 text-center border border-gray-400 text-xs">
                                 <select name="items[{{ $index }}][deal_item_type]"
                                         x-model="deal_item_type"
+                                        :required="!is_service"
                                         @change="syncDealTypeDiscount($event.target.value)"
                                         class="deal-item-type-select w-full text-[10px] p-1 border border-gray-300 rounded focus:ring-1 focus:ring-indigo-500 text-gray-700 {{ !$pnlEditable ? 'bg-gray-100' : 'bg-white' }}"
                                         {{ !$pnlEditable ? 'disabled' : '' }}>
-                                    <option value="">-- Mặc định --</option>
+                                    <option value="">-- Chọn Phân loại SP --</option>
                                     @foreach(\App\Models\SaleItem::DEAL_ITEM_TYPES as $typeKey => $typeInfo)
                                         <option value="{{ $typeKey }}" {{ ($item->deal_item_type === $typeKey) ? 'selected' : '' }}>{{ $typeInfo['name'] }}</option>
                                     @endforeach

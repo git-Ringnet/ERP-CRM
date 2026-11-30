@@ -133,11 +133,13 @@
                     <option value="in_transit" {{ request('status') == 'in_transit' ? 'selected' : '' }}>Chờ hàng về</option>
                     <option value="received" {{ request('status') == 'received' ? 'selected' : '' }}>Hàng đã về</option>
                     <option value="invoicing" {{ request('status') == 'invoicing' ? 'selected' : '' }}>Chờ KT xuất HĐ</option>
+                    <option value="invoice_issued" {{ request('status') == 'invoice_issued' ? 'selected' : '' }}>Đã xuất HĐ - Chờ xuất kho</option>
                     <option value="pending_export_approval" {{ request('status') == 'pending_export_approval' ? 'selected' : '' }}>Chờ duyệt xuất kho</option>
                     <option value="ready_in_stock" {{ request('status') == 'ready_in_stock' ? 'selected' : '' }}>Hàng sẵn kho</option>
                     <option value="hold" {{ request('status') == 'hold' ? 'selected' : '' }}>Hold</option>
                     <option value="invoiced" {{ request('status') == 'invoiced' ? 'selected' : '' }}>Giao hàng / Chờ thanh toán</option>
                     <option value="completed" {{ request('status') == 'completed' ? 'selected' : '' }}>Hoàn thành</option>
+                    <option value="pending_cancel_approval" {{ request('status') == 'pending_cancel_approval' ? 'selected' : '' }}>Chờ BOD duyệt hủy</option>
                     <option value="cancelled" {{ request('status') == 'cancelled' ? 'selected' : '' }}>Đã hủy</option>
                 </select>
 
@@ -535,8 +537,8 @@
                                     $step = match($dashStatus) {
                                         'completed' => 3,
                                         'invoiced', 'shipping' => 2,
-                                        'approved', 'waiting_sales_order_request', 'waiting_po_order', 'waiting_order', 'ordered', 'in_transit', 'received', 'ready_in_stock', 'invoicing', 'pending_export_approval' => 1,
-                                        'draft', 'pending', 'pnl_pending', 'pnl_pending_level1', 'pnl_pending_level2', 'pnl_need_revision', 'pnl_rejected' => 0,
+                                        'approved', 'waiting_sales_order_request', 'waiting_po_order', 'waiting_order', 'ordered', 'in_transit', 'received', 'ready_in_stock', 'invoicing', 'invoice_issued', 'pending_export_approval' => 1,
+                                        'draft', 'pending', 'pnl_pending', 'pnl_pending_level1', 'pnl_pending_level2', 'pnl_need_revision', 'pnl_rejected', 'pending_cancel_approval' => 0,
                                         'cancelled' => -1,
                                         default => ($sale->status === 'completed' ? 3 : 1),
                                     };

@@ -486,24 +486,24 @@
     @endif
 
     @if(!$isClosedOrRejected && $project->is_sales_update_overdue)
-        <div class="bg-amber-50 border-2 border-amber-400 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+        <div class="bg-red-50 border-2 border-red-500 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-md">
             <div class="flex items-center gap-3">
-                <div class="w-10 h-10 bg-amber-500 text-white rounded-lg flex items-center justify-center text-lg flex-shrink-0">
-                    <i class="fas fa-clock"></i>
+                <div class="w-11 h-11 bg-red-600 text-white rounded-xl flex items-center justify-center text-lg flex-shrink-0 animate-pulse shadow-sm">
+                    <i class="fas fa-bell"></i>
                 </div>
                 <div>
-                    <h4 class="font-bold text-amber-900 text-sm flex items-center gap-2">
-                        <span>CẢNH BÁO: ĐÃ QUÁ 30 NGÀY CHƯA CẬP NHẬT TIẾN ĐỘ DỰ ÁN</span>
-                        <span class="px-2 py-0.5 bg-amber-200 text-amber-900 text-xs rounded-full font-semibold">Cần Sales update</span>
+                    <h4 class="font-bold text-red-900 text-sm flex items-center gap-2">
+                        <span>🚨 CẢNH BÁO KHẨN: ĐÃ QUÁ {{ $project->sales_update_days_since_anchor }} NGÀY CHƯA CẬP NHẬT STATUS DỰ ÁN!</span>
+                        <span class="px-2 py-0.5 bg-red-600 text-white text-xs rounded-full font-bold">Bắt buộc Sales update</span>
                     </h4>
-                    <p class="text-xs text-amber-800 mt-0.5">
-                        Dự án đã quá 30 ngày kể từ lần cập nhật gần nhất. Vui lòng bấm <strong>Update tiến độ</strong> để duy trì hiệu lực bảo hộ. Dự án không có cập nhật trong 90 ngày (3 tháng) sẽ tự động bị <strong>Hết hạn (Expired)</strong> và nhường quyền đăng ký cho Sales khác.
+                    <p class="text-xs text-red-800 mt-1">
+                        Dự án đã quá hạn 1 tháng (30 ngày) kể từ mốc cập nhật gần nhất (hoặc báo giá hãng lần đầu / hoàn tất ĐKDA). Vui lòng bấm <strong>Update tiến độ ngay</strong>; hệ thống sẽ tiếp tục nhắc mỗi ngày cho đến khi dự án thành đơn hàng hoặc bị hủy.
                     </p>
                 </div>
             </div>
             <div>
                 <button type="button" onclick="openModal('monthlyUpdateModal')"
-                    class="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg transition-colors font-semibold text-xs shadow-sm flex items-center gap-1.5 whitespace-nowrap">
+                    class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors font-bold text-xs shadow-sm flex items-center gap-1.5 whitespace-nowrap">
                     <i class="fas fa-sync-alt"></i> Update tiến độ ngay
                 </button>
             </div>

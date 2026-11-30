@@ -1263,6 +1263,7 @@ class Sale extends Model
             'approved' => 'Đã duyệt',
             'shipping' => 'Đang giao',
             'completed' => 'Hoàn thành',
+            'pending_cancel_approval' => 'Chờ BOD duyệt hủy',
             'cancelled' => 'Đã hủy',
             default => 'Không xác định',
         };
@@ -1399,6 +1400,14 @@ class Sale extends Model
     }
 
     /**
+     * Yêu cầu BOD duyệt hủy đơn hàng bán
+     */
+    public function cancelRequests()
+    {
+        return $this->hasMany(SaleCancelRequest::class)->latest();
+    }
+
+    /**
      * Sales phụ trách đơn (P.I.C chính + P.I.C phụ) để gửi thông báo.
      *
      * @return int[]
@@ -1483,6 +1492,7 @@ class Sale extends Model
             'approved' => 'bg-blue-100 text-blue-800',
             'shipping' => 'bg-purple-100 text-purple-800',
             'completed' => 'bg-green-100 text-green-800',
+            'pending_cancel_approval' => 'bg-rose-100 text-rose-800 border border-rose-200',
             'cancelled' => 'bg-red-100 text-red-800',
             default => 'bg-gray-100 text-gray-800',
         };
@@ -1505,6 +1515,14 @@ class Sale extends Model
     {
         // 1. Cancelled
         if ($this->status === 'cancelled') return 'cancelled';
+
+        // 1b. Pending BOD Cancel Approval
+        $hasPendingCancelRequest = $this->relationLoaded('cancelRequests')
+            ? $this->cancelRequests->contains('status', SaleCancelRequest::STATUS_PENDING)
+            : $this->cancelRequests()->where('status', SaleCancelRequest::STATUS_PENDING)->exists();
+        if ($hasPendingCancelRequest) {
+            return 'pending_cancel_approval';
+        }
 
         // 2. PNL Status
         if ($this->pl_status === 'rejected') return 'pnl_rejected';
@@ -1572,6 +1590,11 @@ class Sale extends Model
                 ->exists();
         if ($pendingInvoiceExport) {
             return 'invoicing';
+        }
+
+        // Official invoice issued, waiting for warehouse export / delivery (not yet exported or fully paid)
+        if ($hasOfficialInvoice) {
+            return 'invoice_issued';
         }
 
         // 7. Check Procurement Stage (POs & Order Requests)
@@ -1660,8 +1683,10 @@ class Sale extends Model
             'received' => 'Hàng đã về',
             'pending_export_approval' => 'Chờ duyệt xuất kho',
             'invoicing' => 'Chờ KT xuất HĐ',
+            'invoice_issued' => 'Đã xuất HĐ - Chờ xuất kho',
             'invoiced' => $this->delivery_date ? 'Chờ thanh toán' : 'Giao hàng',
             'completed' => 'Hoàn thành',
+            'pending_cancel_approval' => 'Chờ BOD duyệt hủy',
             'cancelled' => 'Đã hủy',
             default => 'Không xác định',
         };
@@ -1690,8 +1715,10 @@ class Sale extends Model
             'received' => 'bg-emerald-100 text-emerald-800',
             'pending_export_approval' => 'bg-orange-100 text-orange-800',
             'invoicing' => 'bg-cyan-100 text-cyan-800',
+            'invoice_issued' => 'bg-teal-100 text-teal-800',
             'invoiced' => $this->delivery_date ? 'bg-orange-100 text-orange-800' : 'bg-amber-100 text-amber-800',
             'completed' => 'bg-green-100 text-green-800',
+            'pending_cancel_approval' => 'bg-rose-100 text-rose-800 border border-rose-200',
             'cancelled' => 'bg-red-100 text-red-800',
             default => 'bg-gray-100 text-gray-800',
         };
@@ -1719,9 +1746,11 @@ class Sale extends Model
             'received' => 4,
             'pending_export_approval' => 4,
             'invoicing' => 5,
+            'invoice_issued' => 5,
             'invoiced' => 6,
             'completed' => 7,
             'hold' => 3,
+            'pending_cancel_approval' => 0,
             'cancelled' => -1,
             default => 0,
         };

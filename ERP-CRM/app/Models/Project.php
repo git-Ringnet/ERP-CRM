@@ -628,16 +628,105 @@ class Project extends Model
     }
 
     /**
-     * Is Sales update overdue? (> 30 days since last update or registration)
+     * Check if this project belongs to Fortinet (FTN) / PO Team flow.
      */
-    public function getIsSalesUpdateOverdueAttribute(): bool
+    public function isFtnProject(): bool
     {
-        if (!in_array($this->registration_status, ['update_status', 'registered'])) {
+        if ($this->assigned_team === 'po_team') {
+            return true;
+        }
+        $vendor = $this->relationLoaded('vendor') ? $this->vendor : $this->vendor()->first();
+        if ($vendor && (stripos((string) $vendor->name, 'Fortinet') !== false || stripos((string) $vendor->code, 'FTN') !== false)) {
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * First vendor quote timestamp (used as 1-month timer start for non-FTN projects).
+     */
+    public function getFirstVendorQuoteAtAttribute(): ?\Carbon\Carbon
+    {
+        $firstQuote = $this->relationLoaded('vendorQuoteVersions')
+            ? $this->vendorQuoteVersions->sortBy('created_at')->first()
+            : $this->vendorQuoteVersions()->orderBy('created_at', 'asc')->first();
+
+        return $firstQuote?->created_at;
+    }
+
+    /**
+     * Whether this project requires monthly Sales status updates until converted to an order or cancelled.
+     */
+    public function isSalesUpdateEligible(): bool
+    {
+        if (in_array($this->registration_status, ['closed_won', 'closed_lost', 'cancelled', 'expired', 'vendor_rejected', 'duplicate'], true)) {
+            return false;
+        }
+        if (in_array($this->status, ['completed', 'cancelled'], true)) {
+            return false;
+        }
+        $hasActiveSale = $this->relationLoaded('sales')
+            ? $this->sales->where('status', '!=', 'cancelled')->isNotEmpty()
+            : $this->sales()->where('status', '!=', 'cancelled')->exists();
+        if ($hasActiveSale) {
             return false;
         }
 
-        $lastUpdate = $this->last_sales_updated_at ?? $this->created_at;
-        return now()->diffInDays($lastUpdate) >= 30;
+        if (in_array($this->registration_status, ['update_status', 'registered'], true)) {
+            return true;
+        }
+
+        // Non-FTN projects: also require monthly status update 1 month after first vendor quote
+        if (!$this->isFtnProject()) {
+            $hasQuoted = $this->registration_status === 'vendor_quoted' || $this->first_vendor_quote_at !== null;
+            if ($hasQuoted) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Anchor date for counting the 30-day Sales status update cycle.
+     */
+    public function getSalesUpdateAnchorDateAttribute(): ?\Carbon\Carbon
+    {
+        if ($this->last_sales_updated_at) {
+            return $this->last_sales_updated_at;
+        }
+
+        if (!$this->isFtnProject() && $this->first_vendor_quote_at) {
+            return $this->first_vendor_quote_at;
+        }
+
+        if (in_array($this->registration_status, ['update_status', 'registered'], true)) {
+            return $this->initial_processed_at ?? $this->updated_at ?? $this->created_at;
+        }
+
+        return null;
+    }
+
+    /**
+     * Days elapsed since last status update (or anchor date).
+     */
+    public function getSalesUpdateDaysSinceAnchorAttribute(): int
+    {
+        $anchor = $this->sales_update_anchor_date;
+        return $anchor ? (int) now()->diffInDays($anchor) : 0;
+    }
+
+    /**
+     * Is Sales update overdue? (>= 30 days since last update / first non-FTN vendor quote / DKDA completion)
+     */
+    public function getIsSalesUpdateOverdueAttribute(): bool
+    {
+        if (!$this->isSalesUpdateEligible()) {
+            return false;
+        }
+
+        $anchor = $this->sales_update_anchor_date;
+        return $anchor ? now()->diffInDays($anchor) >= 30 : false;
     }
 
     /**

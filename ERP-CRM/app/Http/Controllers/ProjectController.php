@@ -1486,9 +1486,13 @@ class ProjectController extends Controller
         $this->authorize('update', $project);
 
         $old = $project->getAttributes();
-        $project->update([
+        $completePayload = [
             'registration_status' => 'update_status',
-        ]);
+        ];
+        if (!$project->last_sales_updated_at && !$project->first_vendor_quote_at) {
+            $completePayload['last_sales_updated_at'] = now();
+        }
+        $project->update($completePayload);
         app(\App\Services\ActivityLogService::class)->logUpdated($project, $old, $project->fresh()->getAttributes());
 
         $project->notifyParticipants(
@@ -1532,6 +1536,7 @@ class ProjectController extends Controller
             'support_request_type' => $validated['support_request_type'] ?? null,
             'support_request_note' => $validated['support_request_note'] ?? null,
             'last_sales_updated_at' => $now,
+            'last_sales_reminded_at' => null,
             'missed_update_count' => 0, // Reset missed count
         ];
 

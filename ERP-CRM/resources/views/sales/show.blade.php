@@ -92,6 +92,28 @@
             </form>
             @endif
 
+            @php
+                $pendingCancelReq = $sale->cancelRequests->firstWhere('status', 'pending')
+                    ?? $sale->cancelRequests()->where('status', 'pending')->first();
+                $hasLegalApprovedOrAfter = $sale->pl_status === 'approved'
+                    || ($sale->pl_status === 'pending' && (int) $sale->current_approval_level >= 1)
+                    || $sale->status !== 'pending';
+                $canRequestSaleCancel = !in_array($sale->status, ['cancelled', 'completed'], true)
+                    && !$pendingCancelReq
+                    && $hasLegalApprovedOrAfter
+                    && (in_array(auth()->id(), $sale->salesRecipientIds(), true) || auth()->user()->hasAnyRole(['sales_manager', 'admin', 'super_admin']));
+            @endphp
+            @if($canRequestSaleCancel)
+            <form action="{{ route('sales.cancel-request.store', $sale->id) }}" method="POST" class="inline" id="saleCancelRequestForm">
+                @csrf
+                <input type="hidden" name="reason" value="">
+                <button type="button" onclick="saleCancelAction('request')"
+                        class="inline-flex items-center px-3.5 py-2 bg-rose-600 text-white text-sm font-semibold rounded-lg hover:bg-rose-700 transition-colors shadow-xs">
+                    <i class="fas fa-ban mr-2"></i> Hủy đơn
+                </button>
+            </form>
+            @endif
+
             @if($sale->status !== 'cancelled')
             <form action="{{ route('sales.email', $sale->id) }}" method="POST" class="inline" id="emailForm">
                 @csrf
@@ -559,6 +581,115 @@
         </script>
         @endif
 
+        {{-- Yêu cầu BOD duyệt hủy đơn hàng bán --}}
+        @php
+            $pendingCancelRequest = $sale->cancelRequests()->with('requester:id,name')->where('status', 'pending')->first();
+            $approvedCancelRequest = $sale->status === 'cancelled'
+                ? $sale->cancelRequests()->with(['requester:id,name', 'reviewer:id,name'])->where('status', 'approved')->first()
+                : null;
+            $lastRejectedCancelRequest = (!$pendingCancelRequest && $sale->status !== 'cancelled')
+                ? $sale->cancelRequests()->with('reviewer:id,name')->where('status', 'rejected')->first()
+                : null;
+            $canReviewSaleCancel = auth()->user()->hasAnyRole(\App\Models\SaleCancelRequest::REVIEWER_ROLES);
+        @endphp
+        @if($pendingCancelRequest || $approvedCancelRequest || $lastRejectedCancelRequest)
+        <div class="px-5 py-3 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs {{ $pendingCancelRequest ? 'bg-rose-50/70' : ($approvedCancelRequest ? 'bg-red-50/70' : 'bg-orange-50/60') }}">
+            <div class="flex-1 space-y-0.5">
+                @if($pendingCancelRequest)
+                    <div class="text-rose-800">
+                        <i class="fas fa-hourglass-half mr-1"></i>
+                        <strong>Đang chờ BOD duyệt hủy đơn</strong>
+                        ({{ $pendingCancelRequest->requester?->name ?? 'Sales' }}, {{ $pendingCancelRequest->created_at->format('d/m/Y H:i') }})
+                    </div>
+                    <div class="text-rose-700">
+                        Lý do hủy: <span class="italic font-medium">"{{ $pendingCancelRequest->reason }}"</span>
+                    </div>
+                @elseif($approvedCancelRequest)
+                    <div class="text-red-800">
+                        <i class="fas fa-ban mr-1"></i>
+                        <strong>Đơn hàng đã hủy (BOD đã duyệt)</strong>
+                        – Người yêu cầu: {{ $approvedCancelRequest->requester?->name ?? 'Sales' }}
+                        | Người duyệt: {{ $approvedCancelRequest->reviewer?->name ?? 'BOD' }}
+                        @if($approvedCancelRequest->reviewed_at)
+                            ({{ $approvedCancelRequest->reviewed_at->format('d/m/Y H:i') }})
+                        @endif
+                    </div>
+                    <div class="text-red-700">
+                        Lý do hủy: <span class="italic font-medium">"{{ $approvedCancelRequest->reason }}"</span>
+                        @if($approvedCancelRequest->review_note)
+                            <span class="ml-2 text-red-600">| Ghi chú BOD: "{{ $approvedCancelRequest->review_note }}"</span>
+                        @endif
+                    </div>
+                @elseif($lastRejectedCancelRequest)
+                    <div class="text-orange-800">
+                        <i class="fas fa-times-circle mr-1"></i>
+                        <strong>BOD từ chối yêu cầu hủy đơn</strong>
+                        ({{ $lastRejectedCancelRequest->reviewer?->name ?? 'BOD' }}):
+                        <span class="italic font-medium">"{{ $lastRejectedCancelRequest->review_note }}"</span>
+                    </div>
+                @endif
+            </div>
+            @if($pendingCancelRequest && $canReviewSaleCancel)
+            <div class="flex items-center gap-2 shrink-0">
+                <form method="POST" action="{{ route('sales.cancel-request.approve', $pendingCancelRequest) }}" id="saleCancelApproveForm">
+                    @csrf
+                    <input type="hidden" name="review_note" value="">
+                    <button type="button" onclick="saleCancelAction('approve')" class="px-3 py-1.5 bg-red-600 text-white font-bold rounded-lg hover:bg-red-700">
+                        <i class="fas fa-check mr-1"></i> Duyệt hủy
+                    </button>
+                </form>
+                <form method="POST" action="{{ route('sales.cancel-request.reject', $pendingCancelRequest) }}" id="saleCancelRejectForm">
+                    @csrf
+                    <input type="hidden" name="review_note" value="">
+                    <button type="button" onclick="saleCancelAction('reject')" class="px-3 py-1.5 bg-gray-600 text-white font-bold rounded-lg hover:bg-gray-700">
+                        <i class="fas fa-times mr-1"></i> Từ chối
+                    </button>
+                </form>
+            </div>
+            @endif
+        </div>
+        @endif
+
+        <script>
+            function saleCancelAction(action) {
+                const config = {
+                    request: { form: 'saleCancelRequestForm', field: 'reason', title: 'Yêu cầu hủy đơn hàng', label: 'Lý do hủy đơn hàng (bắt buộc)', required: true, requiredMsg: 'Vui lòng nhập lý do hủy đơn hàng.', confirm: 'Gửi yêu cầu hủy' },
+                    approve: { form: 'saleCancelApproveForm', field: 'review_note', title: 'Duyệt hủy đơn hàng?', label: 'Ghi chú cho Sales (không bắt buộc)', required: false, requiredMsg: '', confirm: 'Duyệt hủy' },
+                    reject: { form: 'saleCancelRejectForm', field: 'review_note', title: 'Từ chối yêu cầu hủy đơn', label: 'Lý do từ chối (bắt buộc)', required: true, requiredMsg: 'Vui lòng nhập lý do từ chối hủy đơn.', confirm: 'Từ chối' },
+                }[action];
+                const form = document.getElementById(config.form);
+                if (!form) return;
+                if (typeof Swal === 'undefined') {
+                    const value = prompt(config.label);
+                    if (value === null) return;
+                    if (config.required && value.trim().length < 3) {
+                        alert(config.requiredMsg);
+                        return;
+                    }
+                    form.querySelector(`input[name="${config.field}"]`).value = value.trim();
+                    form.submit();
+                    return;
+                }
+                Swal.fire({
+                    title: config.title,
+                    input: 'textarea',
+                    inputLabel: config.label,
+                    showCancelButton: true,
+                    confirmButtonText: config.confirm,
+                    cancelButtonText: 'Đóng',
+                    inputValidator: (value) => {
+                        if (config.required && (!value || value.trim().length < 3)) {
+                            return config.requiredMsg;
+                        }
+                    }
+                }).then((result) => {
+                    if (!result.isConfirmed) return;
+                    form.querySelector(`input[name="${config.field}"]`).value = (result.value || '').trim();
+                    form.submit();
+                });
+            }
+        </script>
+
         {{-- Order Status & Quick Actions --}}
         <div class="px-5 py-3 bg-white border-b border-gray-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div class="flex items-center gap-3">
@@ -570,6 +701,7 @@
                         
                         // Nhãn bước đầu tiên thay đổi theo trạng thái PNL
                         $firstStepLabel = match($dashStatus) {
+                            'pending_cancel_approval' => 'Chờ BOD duyệt hủy',
                             'pnl_rejected' => 'PNL Từ chối',
                             'pnl_need_revision' => 'Yêu cầu chỉnh sửa',
                             'pnl_pending' => 'Chờ duyệt PNL',
@@ -578,6 +710,7 @@
                             default => 'Nháp',
                         };
                         $firstStepColor = match($dashStatus) {
+                            'pending_cancel_approval' => 'red',
                             'pnl_rejected' => 'red',
                             'pnl_need_revision' => 'amber',
                             'pnl_pending' => 'orange',
@@ -625,7 +758,7 @@
                         ->contains(fn ($purchaseOrder) => in_array($purchaseOrder->status, ['partial_received', 'received'], true));
                     $hasPayment = $sale->hasPayment();
                 @endphp
-                @if(in_array($sale->status, ['pending', 'approved']) && !$hasGoodsReceived && !$hasPayment)
+                @if(auth()->user()->hasAnyRole(\App\Models\SaleCancelRequest::REVIEWER_ROLES) && !$pendingCancelRequest && in_array($sale->status, ['pending', 'approved']) && !$hasGoodsReceived && !$hasPayment)
                     <form action="{{ route('sales.updateStatus', $sale->id) }}" method="POST" class="inline">
                         @csrf @method('PATCH')
                         <input type="hidden" name="status" value="cancelled">

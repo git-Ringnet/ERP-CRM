@@ -1883,5 +1883,293 @@ if ($action === 'check_nov27') {
     exit(0);
 }
 
+if ($action === 'setup_nov30') {
+    $sales = ensureUser('e2e_sales_n30@test.local', 'E2E Sales N30', ['sales_staff']);
+    $salesMgr = ensureUser('e2e_smgr_n30@test.local', 'E2E SalesMgr N30', ['sales_manager']);
+    $legal = ensureUser('e2e_legal_n30@test.local', 'E2E Legal N30', ['legal_team']);
+    $bod = ensureUser('e2e_bod_n30@test.local', 'E2E BOD N30', ['director']);
+    $viewAllSalesId = Permission::where('slug', 'view_all_sales')->value('id');
+    if ($viewAllSalesId) {
+        $salesMgr->directPermissions()->syncWithoutDetaching([$viewAllSalesId]);
+        $legal->directPermissions()->syncWithoutDetaching([$viewAllSalesId]);
+    }
+    $ts = time();
+
+    $sup = Supplier::firstOrCreate(
+        ['code' => 'E2E-SUP-N30'],
+        ['name' => 'E2E Supplier N30', 'email' => 'e2e-sup-n30@test.local', 'phone' => '0900000730']
+    );
+    $prd = ensureProduct('N30');
+    $cust = Customer::create([
+        'code' => "E2E-CUS-N30-{$ts}",
+        'name' => "E2E Customer N30 {$ts}",
+        'tax_code' => "E2E-TAX-N30-{$ts}",
+        'debt_days' => 30,
+        'phone' => '0900000730',
+    ]);
+
+    // Sale already approved by Legal (P&L level 1, waiting BOD level 2)
+    $sale = Sale::create([
+        'code' => "E2E-SO-CXL-{$ts}",
+        'customer_id' => $cust->id,
+        'customer_name' => $cust->name,
+        'user_id' => $sales->id,
+        'date' => now()->toDateString(),
+        'status' => 'pending',
+        'pl_status' => 'pending',
+        'current_approval_level' => 1,
+        'subtotal' => 2000000,
+        'total' => 2000000,
+        'paid_amount' => 0,
+        'debt_amount' => 2000000,
+        'payment_status' => 'unpaid',
+    ]);
+    \App\Models\SaleItem::create([
+        'sale_id' => $sale->id,
+        'product_id' => $prd->id,
+        'supplier_id' => $sup->id,
+        'product_name' => $prd->name,
+        'quantity' => 2,
+        'price' => 1000000,
+        'total' => 2000000,
+    ]);
+
+    echo json_encode([
+        'ts' => $ts,
+        'saleId' => $sale->id,
+        'saleCode' => $sale->code,
+        'salesEmail' => $sales->email,
+        'salesId' => $sales->id,
+        'salesMgrEmail' => $salesMgr->email,
+        'legalEmail' => $legal->email,
+        'bodEmail' => $bod->email,
+        'bodId' => $bod->id,
+    ]);
+    exit(0);
+}
+
+if ($action === 'check_nov30') {
+    $saleId = (int) ($payload['saleId'] ?? 0);
+    $salesId = (int) ($payload['salesId'] ?? 0);
+    $bodId = (int) ($payload['bodId'] ?? 0);
+    $sale = Sale::find($saleId);
+    $bodNotifCount = \App\Models\Notification::where('user_id', $bodId)
+        ->where('type', 'sale_cancel_request')
+        ->where('message', 'like', '%' . ($sale?->code ?? '') . '%')
+        ->count();
+    $salesResultNotifs = \App\Models\Notification::where('user_id', $salesId)
+        ->where('type', 'sale_cancel_result')
+        ->where('message', 'like', '%' . ($sale?->code ?? '') . '%')
+        ->pluck('message')
+        ->all();
+
+    echo json_encode([
+        'saleStatus' => $sale?->status,
+        'dashboardStatus' => $sale?->dashboard_status,
+        'bodNotifCount' => $bodNotifCount,
+        'salesResultNotifs' => $salesResultNotifs,
+    ]);
+    exit(0);
+}
+
+if ($action === 'setup_project_remind') {
+    $sales = ensureUser('e2e_sales_pr@test.local', 'E2E Sales PR', ['sales_staff']);
+    $mgr = ensureUser('e2e_mgr_pr@test.local', 'E2E Mgr PR', ['sales_manager']);
+    $ts = time();
+    $sup = Supplier::firstOrCreate(
+        ['code' => 'E2E-SUP-CISCO'],
+        ['name' => 'E2E Cisco Supplier', 'email' => 'e2e-cisco@test.local', 'phone' => '0900000731']
+    );
+    $viewAllProjId = Permission::where('slug', 'view_all_projects')->value('id');
+    $viewOwnProjId = Permission::where('slug', 'view_projects')->value('id');
+    foreach (array_filter([$viewAllProjId, $viewOwnProjId]) as $pid) {
+        $sales->directPermissions()->syncWithoutDetaching([$pid]);
+        $mgr->directPermissions()->syncWithoutDetaching([$pid]);
+    }
+
+    // 1. Non-FTN project quoted 35 days ago -> overdue
+    $projQuoted = Project::create([
+        'code' => "E2E-PRJ-Q35-{$ts}",
+        'name' => "E2E NonFTN Quoted {$ts}",
+        'manager_id' => $sales->id,
+        'vendor_id' => $sup->id,
+        'assigned_team' => 'pm_team',
+        'status' => 'in_progress',
+        'intake_status' => 'registered',
+        'registration_status' => 'vendor_quoted',
+        'created_at' => now()->subDays(40),
+    ]);
+    $vq = \App\Models\ProjectVendorQuote::create([
+        'project_id' => $projQuoted->id,
+        'version_number' => 1,
+        'uploaded_by' => $mgr->id,
+        'note' => 'First vendor quote',
+    ]);
+    DB::table('project_vendor_quotes')->where('id', $vq->id)->update(['created_at' => now()->subDays(35)]);
+
+    // 2. Project completed DKDA (update_status) 32 days ago -> overdue
+    $projDkda = Project::create([
+        'code' => "E2E-PRJ-D32-{$ts}",
+        'name' => "E2E DKDA Completed {$ts}",
+        'manager_id' => $sales->id,
+        'vendor_id' => $sup->id,
+        'assigned_team' => 'pm_team',
+        'status' => 'in_progress',
+        'intake_status' => 'registered',
+        'registration_status' => 'update_status',
+        'initial_processed_at' => now()->subDays(32),
+        'created_at' => now()->subDays(35),
+    ]);
+
+    // 3. Project already converted to a Sale -> should NOT remind
+    $cust = Customer::create([
+        'code' => "E2E-CUS-PR-{$ts}",
+        'name' => "E2E Customer PR {$ts}",
+        'tax_code' => "E2E-TAX-PR-{$ts}",
+        'debt_days' => 30,
+        'phone' => '0900000731',
+    ]);
+    $projSold = Project::create([
+        'code' => "E2E-PRJ-SOLD-{$ts}",
+        'name' => "E2E Sold Project {$ts}",
+        'manager_id' => $sales->id,
+        'vendor_id' => $sup->id,
+        'assigned_team' => 'pm_team',
+        'status' => 'in_progress',
+        'intake_status' => 'registered',
+        'registration_status' => 'update_status',
+        'initial_processed_at' => now()->subDays(40),
+    ]);
+    Sale::create([
+        'code' => "E2E-SO-PR-{$ts}",
+        'project_id' => $projSold->id,
+        'customer_id' => $cust->id,
+        'customer_name' => $cust->name,
+        'user_id' => $sales->id,
+        'date' => now()->toDateString(),
+        'status' => 'approved',
+        'pl_status' => 'approved',
+        'subtotal' => 1000,
+        'total' => 1000,
+    ]);
+
+    \Illuminate\Support\Facades\Artisan::call('projects:check-update-deadlines');
+
+    $salesNotifs = \App\Models\Notification::where('user_id', $sales->id)->where('type', 'project_update_requested')->pluck('message')->all();
+    $mgrNotifs = \App\Models\Notification::where('user_id', $mgr->id)->where('type', 'project_update_requested')->pluck('message')->all();
+
+    echo json_encode([
+        'salesEmail' => $sales->email,
+        'projQuotedId' => $projQuoted->id,
+        'projQuotedCode' => $projQuoted->code,
+        'projDkdaId' => $projDkda->id,
+        'projDkdaCode' => $projDkda->code,
+        'projSoldCode' => $projSold->code,
+        'salesNotifs' => $salesNotifs,
+        'mgrNotifs' => $mgrNotifs,
+    ]);
+    exit(0);
+}
+
+if ($action === 'setup_export_dropdown') {
+    $wh = ensureUser('e2e_wh_exp@test.local', 'E2E Warehouse Exp', ['admin']);
+    $sales = ensureUser('e2e_sales_exp@test.local', 'E2E Sales Exp', ['sales_staff']);
+    $ts = time();
+    $sup = Supplier::firstOrCreate(
+        ['code' => 'E2E-SUP-EXP'],
+        ['name' => 'E2E Supplier Exp', 'email' => 'e2e-sup-exp@test.local', 'phone' => '0900000732']
+    );
+    $prd = ensureProduct('EXP');
+    $warehouse = Warehouse::first() ?: Warehouse::create(['code' => 'E2E-WH-EXP', 'name' => 'E2E WH Exp']);
+    $cust = Customer::create([
+        'code' => "E2E-CUS-EXP-{$ts}",
+        'name' => "E2E Customer Exp {$ts}",
+        'tax_code' => "E2E-TAX-EXP-{$ts}",
+        'debt_days' => 30,
+        'phone' => '0900000732',
+    ]);
+    $sale = Sale::create([
+        'code' => "E2E-SO-EXP-{$ts}",
+        'customer_id' => $cust->id,
+        'customer_name' => $cust->name,
+        'user_id' => $sales->id,
+        'date' => now()->toDateString(),
+        'status' => 'approved',
+        'pl_status' => 'approved',
+        'subtotal' => 5000000,
+        'total' => 5000000,
+    ]);
+    $saleItem = SaleItem::create([
+        'sale_id' => $sale->id,
+        'product_id' => $prd->id,
+        'supplier_id' => $sup->id,
+        'product_name' => $prd->name,
+        'quantity' => 3,
+        'price' => 1000000,
+        'total' => 3000000,
+    ]);
+    $sor = SaleOrderRequest::createWithGeneratedCode([
+        'sale_id' => $sale->id,
+        'created_by' => $sales->id,
+        'status' => SaleOrderRequest::STATUS_PROCESSING,
+        'sent_at' => now(),
+    ]);
+    $sorItem = SaleOrderRequestItem::create([
+        'sale_order_request_id' => $sor->id,
+        'sale_item_id' => $saleItem->id,
+        'product_id' => $prd->id,
+        'product_name' => $prd->name,
+        'quantity' => 3,
+        'unit_price' => 1000000,
+    ]);
+    $po = PurchaseOrder::create([
+        'code' => "E2E-PO-EXP-{$ts}",
+        'supplier_id' => $sup->id,
+        'user_id' => $wh->id,
+        'order_date' => now()->toDateString(),
+        'status' => 'confirmed',
+        'total_amount' => 2000000,
+    ]);
+    \App\Models\PurchaseOrderItem::create([
+        'purchase_order_id' => $po->id,
+        'sale_order_request_item_id' => $sorItem->id,
+        'product_id' => $prd->id,
+        'product_name' => $prd->name,
+        'quantity' => 3,
+        'unit_price' => 600000,
+        'total' => 1800000,
+    ]);
+    $export = Export::create([
+        'code' => "E2E-EXP-DRP-{$ts}",
+        'warehouse_id' => $warehouse->id,
+        'employee_id' => $wh->id,
+        'customer_id' => $cust->id,
+        'reference_type' => 'sale',
+        'reference_id' => $sale->id,
+        'date' => now()->toDateString(),
+        'status' => 'pending_admin',
+        'total_qty' => 3,
+        'total_amount' => 3000000,
+        'note' => 'E2E export dropdown note',
+    ]);
+    ExportItem::create([
+        'export_id' => $export->id,
+        'product_id' => $prd->id,
+        'warehouse_id' => $warehouse->id,
+        'quantity' => 3,
+        'unit_price' => 1000000,
+        'total' => 3000000,
+    ]);
+
+    echo json_encode([
+        'whEmail' => $wh->email,
+        'exportCode' => $export->code,
+        'saleCode' => $sale->code,
+        'poCode' => $po->code,
+        'productName' => $prd->name,
+    ]);
+    exit(0);
+}
+
 fwrite(STDERR, "Unknown action: {$action}\n");
 exit(1);

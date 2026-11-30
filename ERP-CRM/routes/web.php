@@ -217,6 +217,10 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/sales/{sale}/pnl-reopen-requests', [\App\Http\Controllers\PnlReopenRequestController::class, 'store'])->name('sales.pnl-reopen.store');
     Route::post('/pnl-reopen-requests/{reopenRequest}/approve', [\App\Http\Controllers\PnlReopenRequestController::class, 'approve'])->name('sales.pnl-reopen.approve');
     Route::post('/pnl-reopen-requests/{reopenRequest}/reject', [\App\Http\Controllers\PnlReopenRequestController::class, 'reject'])->name('sales.pnl-reopen.reject');
+    // Sales yêu cầu BOD duyệt hủy đơn hàng bán
+    Route::post('/sales/{sale}/cancel-requests', [\App\Http\Controllers\SaleCancelRequestController::class, 'store'])->name('sales.cancel-request.store');
+    Route::post('/sale-cancel-requests/{cancelRequest}/approve', [\App\Http\Controllers\SaleCancelRequestController::class, 'approve'])->name('sales.cancel-request.approve');
+    Route::post('/sale-cancel-requests/{cancelRequest}/reject', [\App\Http\Controllers\SaleCancelRequestController::class, 'reject'])->name('sales.cancel-request.reject');
     Route::post('/sales/{sale}/order-request', [SaleController::class, 'storeOrderRequest'])->name('sales.order-request.store');
     Route::get('/sales/{sale}/order-request/create', [SaleController::class, 'createOrderRequest'])->name('sales.order-request.create');
     Route::get('/sales/{sale}/order-request/{orderRequest}/edit', [SaleController::class, 'editOrderRequest'])->name('sales.order-request.edit');

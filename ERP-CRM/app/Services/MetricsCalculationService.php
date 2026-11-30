@@ -625,6 +625,7 @@ class MetricsCalculationService
             'in_transit' => 0,
             'hold' => 0,
             'received' => 0,
+            'invoice_issued' => 0,
             'invoiced' => 0,
             'completed' => 0,
         ];

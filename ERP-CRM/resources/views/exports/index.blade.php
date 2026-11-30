@@ -148,10 +148,11 @@
         </div>
 
 
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto" x-data="{ expanded: null }">
             <table class="w-full">
                 <thead class="bg-gray-50">
                     <tr>
+                        <th class="w-8 px-2 py-3"></th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Mã phiếu</th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Đơn hàng SO / PO / HĐ</th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Dự án / Khách hàng</th>
@@ -165,7 +166,21 @@
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200">
                     @forelse($exports as $export)
-                        <tr class="hover:bg-gray-50">
+                        @php
+                            $saleObj = $export->sale;
+                            if (!$saleObj && str_starts_with($export->code, 'SO-')) {
+                                $saleObj = \App\Models\Sale::with(['user', 'items.product', 'invoiceRequests', 'orderRequests.items.purchaseOrderItems.purchaseOrder.supplier', 'orderRequests.items.purchaseOrderItems.purchaseOrder.items.product'])
+                                    ->where('code', $export->code)->first();
+                            }
+                            $linkedPos = $saleObj ? ($saleObj->all_purchase_orders ?? collect()) : collect();
+                        @endphp
+                        <tr class="hover:bg-gray-50 cursor-pointer"
+                            @click="if (!$event.target.closest('a, button, form')) expanded = (expanded === {{ $export->id }} ? null : {{ $export->id }})">
+                            <td class="px-2 py-3 text-center">
+                                <button type="button" class="text-gray-400 hover:text-primary focus:outline-none" title="Xem nhanh chi tiết phiếu xuất, đơn hàng & PO">
+                                    <i class="fas fa-chevron-right transition-transform duration-200" :class="expanded === {{ $export->id }} ? 'rotate-90 text-primary' : 'text-gray-400'"></i>
+                                </button>
+                            </td>
                             <td class="px-4 py-3">
                                 <a href="{{ route('exports.show', $export) }}"
                                     class="text-orange-600 hover:text-orange-800 font-medium">
@@ -173,17 +188,9 @@
                                 </a>
                             </td>
                             <td class="px-4 py-3 text-sm">
-                                @php
-                                    $saleObj = $export->sale;
-                                    if (!$saleObj && str_starts_with($export->code, 'SO-')) {
-                                        $saleObj = \App\Models\Sale::where('code', $export->code)->first();
-                                    }
-                                @endphp
-
                                 @if($saleObj)
                                     @php
                                         $custPo = $saleObj->po_number;
-                                        $linkedPos = $saleObj->all_purchase_orders ?? collect();
                                         $linkedPoCodes = $linkedPos->pluck('code')->filter()->implode(', ');
                                     @endphp
                                     <div class="flex flex-col gap-1">
@@ -326,9 +333,130 @@
                                 </div>
                             </td>
                         </tr>
+                        <!-- Expandable Quick Detail Row (Export Items + Sale Order + POs) -->
+                        <tr x-show="expanded === {{ $export->id }}" x-cloak class="bg-gray-50">
+                            <td colspan="10" class="px-6 py-4">
+                                <div class="bg-white p-4 rounded-lg border border-gray-200 shadow-sm space-y-4">
+                                    <!-- 1. Sản phẩm trên phiếu xuất -->
+                                    <div>
+                                        <h4 class="font-bold text-xs uppercase tracking-wider mb-2 text-gray-700 flex items-center gap-1.5">
+                                            <i class="fas fa-boxes text-orange-500"></i> Chi tiết sản phẩm xuất kho ({{ $export->items->count() }} dòng)
+                                        </h4>
+                                        <div class="overflow-x-auto">
+                                            <table class="w-full text-xs border-collapse">
+                                                <thead class="bg-gray-100">
+                                                    <tr>
+                                                        <th class="border p-2 text-left">Sản phẩm</th>
+                                                        <th class="border p-2 text-center">Hãng</th>
+                                                        <th class="border p-2 text-center">Số lượng</th>
+                                                        <th class="border p-2 text-right">Đơn giá</th>
+                                                        <th class="border p-2 text-right">Thành tiền</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @forelse($export->items as $item)
+                                                        <tr>
+                                                            <td class="border p-2 font-medium">{{ $item->product->name ?? 'N/A' }} <span class="text-gray-400">({{ $item->product->code ?? 'N/A' }})</span></td>
+                                                            <td class="border p-2 text-center">{{ $item->product->brand ?? '-' }}</td>
+                                                            <td class="border p-2 text-center font-semibold">{{ number_format($item->quantity) }}</td>
+                                                            <td class="border p-2 text-right">{{ number_format($item->unit_price ?? 0, ($item->unit_price ?? 0) == floor($item->unit_price ?? 0) ? 0 : 2, '.', ',') }}</td>
+                                                            <td class="border p-2 text-right text-blue-600 font-medium">{{ number_format($item->total ?? ($item->quantity * ($item->unit_price ?? 0)), 0, '.', ',') }}</td>
+                                                        </tr>
+                                                    @empty
+                                                        <tr><td colspan="5" class="border p-2 text-center text-gray-400 italic">Chưa có dòng sản phẩm</td></tr>
+                                                    @endforelse
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+
+                                    <!-- 2. Thông tin cơ bản Đơn hàng bán (SO) & PO liên kết -->
+                                    @if($saleObj || $linkedPos->isNotEmpty())
+                                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                            @if($saleObj)
+                                                <div class="border border-indigo-200 rounded-lg p-3 bg-indigo-50/40">
+                                                    <div class="flex items-center justify-between mb-2">
+                                                        <h5 class="font-bold text-xs text-indigo-900 flex items-center gap-1.5">
+                                                            <i class="fas fa-shopping-cart text-indigo-600"></i>
+                                                            Đơn hàng: <a href="{{ route('sales.show', $saleObj) }}" class="underline hover:text-indigo-700">{{ $saleObj->code }}</a>
+                                                        </h5>
+                                                        <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full {{ $saleObj->dashboard_status_color }}">
+                                                            {{ $saleObj->dashboard_status_label }}
+                                                        </span>
+                                                    </div>
+                                                    <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-700 mb-2">
+                                                        <div><span class="text-gray-500">Khách hàng:</span> <span class="font-medium">{{ $saleObj->customer_name ?? $saleObj->customer?->name ?? '-' }}</span></div>
+                                                        <div><span class="text-gray-500">Sales PIC:</span> <span class="font-medium">{{ $saleObj->user?->name ?? '-' }}</span></div>
+                                                        <div><span class="text-gray-500">Ngày đơn:</span> <span class="font-medium">{{ $saleObj->date ? $saleObj->date->format('d/m/Y') : '-' }}</span></div>
+                                                        <div><span class="text-gray-500">Tổng giá trị:</span> <span class="font-bold text-indigo-700">{{ number_format($saleObj->total ?? 0, 0, '.', ',') }}</span></div>
+                                                    </div>
+                                                    @if($saleObj->items && $saleObj->items->isNotEmpty())
+                                                        <div class="max-h-36 overflow-y-auto border border-indigo-100 rounded bg-white">
+                                                            <table class="w-full text-[11px]">
+                                                                <thead class="bg-indigo-50 text-indigo-800">
+                                                                    <tr>
+                                                                        <th class="px-2 py-1 text-left">SP trong đơn hàng</th>
+                                                                        <th class="px-2 py-1 text-center">SL</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody class="divide-y divide-gray-100">
+                                                                    @foreach($saleObj->items as $si)
+                                                                        <tr>
+                                                                            <td class="px-2 py-1">{{ $si->product_name ?: ($si->product->name ?? 'N/A') }} @if($si->product?->code)<span class="text-gray-400">({{ $si->product->code }})</span>@endif</td>
+                                                                            <td class="px-2 py-1 text-center font-semibold">{{ number_format($si->quantity) }}</td>
+                                                                        </tr>
+                                                                    @endforeach
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    @endif
+                                                </div>
+                                            @endif
+
+                                            @if($linkedPos->isNotEmpty())
+                                                <div class="border border-purple-200 rounded-lg p-3 bg-purple-50/40">
+                                                    <h5 class="font-bold text-xs text-purple-900 mb-2 flex items-center gap-1.5">
+                                                        <i class="fas fa-truck-loading text-purple-600"></i>
+                                                        Đơn mua hàng liên kết ({{ $linkedPos->count() }} PO)
+                                                    </h5>
+                                                    <div class="space-y-2 max-h-52 overflow-y-auto">
+                                                        @foreach($linkedPos as $po)
+                                                            <div class="bg-white border border-purple-100 rounded p-2 text-xs">
+                                                                <div class="flex items-center justify-between mb-1">
+                                                                    <a href="{{ route('purchase-orders.show', $po->id) }}" class="font-bold text-purple-700 hover:underline">{{ $po->code }}</a>
+                                                                    <span class="text-[11px] text-gray-500">{{ $po->supplier->name ?? '-' }} • <strong class="text-purple-800">{{ $po->status_label ?? $po->status }}</strong></span>
+                                                                </div>
+                                                                @if($po->items && $po->items->isNotEmpty())
+                                                                    <table class="w-full text-[11px] border-t border-gray-100 mt-1">
+                                                                        <tbody>
+                                                                            @foreach($po->items as $pi)
+                                                                                <tr>
+                                                                                    <td class="py-0.5 pr-2">{{ $pi->product->name ?? $pi->product_name ?? 'N/A' }}</td>
+                                                                                    <td class="py-0.5 text-right whitespace-nowrap text-gray-600">Đặt: <strong>{{ number_format($pi->quantity) }}</strong></td>
+                                                                                </tr>
+                                                                            @endforeach
+                                                                        </tbody>
+                                                                    </table>
+                                                                @endif
+                                                            </div>
+                                                        @endforeach
+                                                    </div>
+                                                </div>
+                                            @endif
+                                        </div>
+                                    @endif
+
+                                    @if($export->note)
+                                        <div class="p-2 bg-yellow-50 rounded border border-yellow-100 text-xs text-yellow-800">
+                                            <strong>Ghi chú phiếu xuất:</strong> {{ $export->note }}
+                                        </div>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="px-4 py-8 text-center text-gray-500">
+                            <td colspan="10" class="px-4 py-8 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-2"></i>
                                 <p>Chưa có phiếu xuất kho nào.</p>
                             </td>

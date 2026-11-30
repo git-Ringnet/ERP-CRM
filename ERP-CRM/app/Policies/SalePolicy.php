@@ -213,8 +213,10 @@ class SalePolicy extends BasePolicy
             return true;
         }
 
-        // Chặn xóa nếu đơn hàng đã duyệt P&L trừ khi có quyền delete_approved_pnl_sales
-        if ($sale->pl_status === 'approved' && !$this->checkPermission($user, 'delete_approved_pnl_sales')) {
+        // Chặn xóa nếu đơn hàng đã được Legal/BOD duyệt P&L hoặc đang chờ duyệt hủy trừ khi có quyền delete_approved_pnl_sales
+        $isLegalOrBodApprovedPnl = $sale->pl_status === 'approved'
+            || ($sale->pl_status === 'pending' && (int) $sale->current_approval_level >= 1);
+        if (($isLegalOrBodApprovedPnl || $sale->cancelRequests()->where('status', 'pending')->exists()) && !$this->checkPermission($user, 'delete_approved_pnl_sales')) {
             return false;
         }
 
