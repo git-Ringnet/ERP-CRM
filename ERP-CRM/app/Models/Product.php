@@ -40,9 +40,18 @@ class Product extends Model
      * Tìm sản phẩm theo mã/tên Sales gõ tay (bỏ khoảng trắng thừa, khớp mã chuẩn hóa, rồi khớp tên);
      * không có thì tạo mới với mã = nội dung đã làm gọn, để dòng hàng luôn có mã xuất kho được.
      */
+    /**
+     * Bỏ nhãn "[SP Mới]" mà màn hình đơn bán / BOM gắn trước tên sản phẩm gõ tay
+     * (không phân biệt hoa thường / dấu: "[SP Mới]", "[SP MỚI]", "[SP MớI]", "[SP Moi]").
+     */
+    public static function stripNewProductLabel(?string $text): string
+    {
+        return trim((string) preg_replace('/^\s*\[\s*SP\s+M(?:ớ|o)i\s*\]\s*/iu', '', (string) $text));
+    }
+
     public static function resolveFromText(?string $text, bool $create = true, ?string $unit = null): ?self
     {
-        $clean = preg_replace('/\s+/u', ' ', trim((string) $text));
+        $clean = preg_replace('/\s+/u', ' ', static::stripNewProductLabel($text));
         if ($clean === '' || in_array(strtoupper($clean), ['N/A', 'NA', '-'], true)) {
             return null;
         }
