@@ -142,7 +142,26 @@ class Import extends Model
      */
     public function scopeByWarehouse($query, int $warehouseId)
     {
-        return $query->where('warehouse_id', $warehouseId);
+        // Phiếu nhiều kho (kho phiếu để trống) vẫn lọc ra được theo kho của từng dòng
+        return $query->where(fn ($q) => $q->where('warehouse_id', $warehouseId)
+            ->orWhereHas('items', fn ($iq) => $iq->where('warehouse_id', $warehouseId)));
+    }
+
+    /**
+     * Đồng bộ kho của phiếu theo kho các dòng hàng: cùng 1 kho → kho đó; nhiều kho → để trống ("Nhiều kho").
+     * Gọi sau khi sửa dòng hàng (đặc biệt sửa phiếu đã duyệt đổi kho) để danh sách / bộ lọc hiển thị đúng.
+     */
+    public function syncWarehouseFromItems(): void
+    {
+        $warehouseIds = $this->items()->whereNotNull('warehouse_id')->distinct()->pluck('warehouse_id');
+        if ($warehouseIds->isEmpty()) {
+            return;
+        }
+
+        $headerWarehouseId = $warehouseIds->count() === 1 ? (int) $warehouseIds->first() : null;
+        if ($this->warehouse_id !== $headerWarehouseId) {
+            $this->update(['warehouse_id' => $headerWarehouseId]);
+        }
     }
 
     /**

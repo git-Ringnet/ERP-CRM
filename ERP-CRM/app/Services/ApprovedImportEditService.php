@@ -77,6 +77,9 @@ class ApprovedImportEditService
                 'employee_id' => $data['employee_id'] ?? $import->employee_id,
             ]);
 
+            // Đổi kho dòng hàng → cập nhật kho của phiếu (cột "Kho nhập" ở danh sách & bộ lọc)
+            $import->syncWarehouseFromItems();
+
             foreach ($affected as $productId => $warehouses) {
                 foreach (array_keys($warehouses) as $warehouseId) {
                     $this->inventoryService->resyncStockFromItems($productId, $warehouseId);

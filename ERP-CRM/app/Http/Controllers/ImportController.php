@@ -58,7 +58,7 @@ class ImportController extends Controller
 
         // Filter by warehouse
         if ($request->filled('warehouse_id')) {
-            $query->where('warehouse_id', $request->warehouse_id);
+            $query->byWarehouse((int) $request->warehouse_id);
         }
 
         if ($request->filled('supplier_id')) {
@@ -92,6 +92,8 @@ class ImportController extends Controller
             $search = trim($request->search);
             $query->where(function($q) use ($search) {
                 $q->where('code', 'like', "%{$search}%")
+                  // Số PO nhập tay / import Excel (không liên kết PO trong hệ thống)
+                  ->orWhere('po_code', 'like', "%{$search}%")
                   ->orWhereHas('purchaseOrder', function($sq) use ($search) {
                       $sq->where('code', 'like', "%{$search}%");
                   })

@@ -17,6 +17,7 @@ class FixUnlinkedReceivedPoItems extends Command
      */
     protected $signature = 'purchase-orders:fix-unlinked-received-items
                             {--link=* : Chỉ định sản phẩm cho dòng PO không tự xác định được, dạng "ID_dòng_PO=MÃ_SẢN_PHẨM" (mã chưa có sẽ được tạo mới, tên lấy theo dòng PO)}
+                            {--include-deleted : Vẫn tạo lại phiếu nhập cho PO có phiếu nhập từng bị xóa (mặc định bỏ qua)}
                             {--pending : Tạo phiếu nhập ở trạng thái Chờ duyệt (kho kiểm tra & duyệt nhập), không tự cộng tồn kho}
                             {--dry-run : Chỉ liệt kê, không cập nhật}
                             {--force : Không hỏi xác nhận}';
@@ -49,14 +50,19 @@ class FixUnlinkedReceivedPoItems extends Command
             return self::SUCCESS;
         }
 
+        // PO có phiếu nhập từng bị xóa (VD phiếu sai bị từ chối rồi xóa): mặc định KHÔNG tạo lại
+        $includeDeleted = (bool) $this->option('include-deleted');
+        $deletedPoIds = $items->pluck('purchase_order_id')->unique()->filter(fn ($poId) => $this->hasDeletedImport((int) $poId))->values()->all();
+
         $this->table(
-            ['PO', 'Dòng PO', 'Mã/Tên hàng', 'Đã nhận', 'Serial trên PO'],
+            ['PO', 'Dòng PO', 'Mã/Tên hàng', 'Đã nhận', 'Serial trên PO', 'Ghi chú'],
             $items->map(fn ($i) => [
                 $i->purchaseOrder->code,
                 $i->id,
                 mb_strimwidth((string) $i->product_name, 0, 60, '…'),
                 $i->received_quantity,
                 count(json_decode((string) $i->serial_number, true) ?: []),
+                in_array($i->purchase_order_id, $deletedPoIds) ? ($includeDeleted ? 'Phiếu nhập từng bị xóa – SẼ tạo lại' : 'Phiếu nhập từng bị xóa – bỏ qua') : '',
             ])->all()
         );
 
@@ -77,6 +83,10 @@ class FixUnlinkedReceivedPoItems extends Command
         $rows = [];
         foreach ($items as $item) {
             $po = $item->purchaseOrder;
+            if (!$includeDeleted && in_array($item->purchase_order_id, $deletedPoIds)) {
+                $rows[] = [$po->code, $item->id, 'Bỏ qua: phiếu nhập của PO này từng bị xóa (chạy lại với --include-deleted nếu cần tạo lại)'];
+                continue;
+            }
             try {
                 $result = DB::transaction(function () use ($item, $po, $syncService, $links, $pending) {
                     // Sản phẩm chỉ định tay qua --link (VD license coterm chỉ có mô tả, không có mã)
@@ -129,5 +139,16 @@ class FixUnlinkedReceivedPoItems extends Command
         $this->table(['PO', 'Dòng PO', 'Kết quả'], $rows);
 
         return self::SUCCESS;
+    }
+
+    /** PO đã từng có phiếu nhập bị xóa (theo nhật ký hoạt động). */
+    private function hasDeletedImport(int $poId): bool
+    {
+        return \App\Models\ActivityLog::where('subject_type', \App\Models\Import::class)
+            ->where('action', 'deleted')
+            ->where(fn ($q) => $q->where('properties', 'like', '%"reference_id": ' . $poId . ',%')
+                ->orWhere('properties', 'like', '%"reference_id":' . $poId . ',%'))
+            ->where('properties', 'like', '%purchase_order%')
+            ->exists();
     }
 }
