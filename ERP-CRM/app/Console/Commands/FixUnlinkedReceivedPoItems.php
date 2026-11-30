@@ -18,7 +18,8 @@ class FixUnlinkedReceivedPoItems extends Command
     protected $signature = 'purchase-orders:fix-unlinked-received-items
                             {--link=* : Chỉ định sản phẩm cho dòng PO không tự xác định được, dạng "ID_dòng_PO=MÃ_SẢN_PHẨM" (mã chưa có sẽ được tạo mới, tên lấy theo dòng PO)}
                             {--include-deleted : Vẫn tạo lại phiếu nhập cho PO có phiếu nhập từng bị xóa (mặc định bỏ qua)}
-                            {--pending : Tạo phiếu nhập ở trạng thái Chờ duyệt (kho kiểm tra & duyệt nhập), không tự cộng tồn kho}
+                            {--approve : Duyệt luôn phiếu nhập & cộng tồn kho ngay (mặc định: tạo phiếu Chờ duyệt để kho kiểm tra)}
+                            {--pending : (Giữ tương thích) Tạo phiếu Chờ duyệt – nay là mặc định}
                             {--dry-run : Chỉ liệt kê, không cập nhật}
                             {--force : Không hỏi xác nhận}';
 
@@ -70,10 +71,11 @@ class FixUnlinkedReceivedPoItems extends Command
             $this->warn('DRY-RUN: chưa cập nhật. Chạy lại không có --dry-run để áp dụng.');
             return self::SUCCESS;
         }
-        $pending = (bool) $this->option('pending');
+        // Mặc định an toàn: phiếu Chờ duyệt. Chỉ duyệt luôn khi chỉ định rõ --approve
+        $pending = !$this->option('approve') || $this->option('pending');
         $this->line($pending
             ? 'Chế độ: tạo phiếu nhập CHỜ DUYỆT (kho duyệt mới cộng tồn kho).'
-            : 'Chế độ: tạo phiếu nhập và DUYỆT LUÔN (cộng tồn kho ngay). Dùng --pending để kho duyệt trước.');
+            : 'Chế độ: tạo phiếu nhập và DUYỆT LUÔN (cộng tồn kho ngay). PO đang có phiếu chưa duyệt vẫn giữ Chờ duyệt.');
 
         if (!$this->option('force') && !$this->confirm('Liên kết/tạo sản phẩm và bổ sung nhập kho cho các dòng trên?', false)) {
             $this->warn('Đã huỷ, không thay đổi dữ liệu.');
@@ -115,7 +117,12 @@ class FixUnlinkedReceivedPoItems extends Command
                     }
 
                     $po->load('items');
-                    $import = $syncService->createPartialImportFromPO($po, [$item->id => (float) $item->received_quantity], null, !$pending);
+                    // PO đã có phiếu nhập CHƯA duyệt (hoặc bị từ chối): chỉ thêm dòng, không tự duyệt cả phiếu
+                    // (tránh duyệt luôn các dòng khác kho chưa kiểm tra)
+                    $existingImport = \App\Models\Import::where('reference_type', 'purchase_order')->where('reference_id', $po->id)->first();
+                    $autoApprove = !$pending && (!$existingImport || $existingImport->status === 'completed');
+
+                    $import = $syncService->createPartialImportFromPO($po, [$item->id => (float) $item->received_quantity], null, $autoApprove);
 
                     // Phiếu tạo bù từ dòng lệnh: ngày nhập = ngày PO thực tế về, nhân viên = người tạo PO, ghi chú rõ nguồn gốc
                     if ($import && $import->wasRecentlyCreated) {
