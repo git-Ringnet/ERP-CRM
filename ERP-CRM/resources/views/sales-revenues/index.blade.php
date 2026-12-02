@@ -365,10 +365,20 @@
                                 <td colspan="9" class="px-2 py-2 text-right border border-gray-300 sticky left-0 bg-orange-50 z-10">TỔNG CỘNG</td>
                                 <td class="px-1 py-2 text-center border border-gray-300">{{ number_format($stats['total_quantity']) }}</td>
                                 <td colspan="5" class="border border-gray-300"></td>
-                                <td class="px-1 py-2 text-right border border-gray-300 text-primary">${{ number_format($stats['total_amount'], 2) }}</td>
+                                <td class="px-1 py-2 text-right border border-gray-300 text-primary">
+                                    <div>${{ number_format($stats['total_amount_usd'], 2, ',', '.') }}</div>
+                                    @if($stats['total_amount_vnd'] > 0)
+                                        <div>{{ number_format($stats['total_amount_vnd'], 0, ',', '.') }}đ</div>
+                                    @endif
+                                </td>
                                 <td class="border border-gray-300"></td>
                                 <td class="border border-gray-300"></td>
-                                <td class="px-1 py-2 text-right border border-gray-300">{{ number_format($stats['total_selling'], 0, ',', '.') }}đ</td>
+                                <td class="px-1 py-2 text-right border border-gray-300">
+                                    <div>{{ number_format($stats['total_selling_vnd'], 0, ',', '.') }}đ</div>
+                                    @if($stats['total_selling_usd'] > 0)
+                                        <div>${{ number_format($stats['total_selling_usd'], 2, ',', '.') }}</div>
+                                    @endif
+                                </td>
                                 <td colspan="6" class="border border-gray-300"></td>
                             </tr>
                         </tfoot>
