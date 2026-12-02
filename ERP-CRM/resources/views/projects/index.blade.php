@@ -83,6 +83,23 @@
                     </select>
                 </div>
                 <div class="w-44">
+                    <select name="forecast_stage"
+                        class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary text-sm">
+                        <option value="">-- Commit / Best Case --</option>
+                        <option value="commit" {{ request('forecast_stage') == 'commit' ? 'selected' : '' }}>Commit</option>
+                        <option value="best_case" {{ request('forecast_stage') == 'best_case' ? 'selected' : '' }}>Best Case</option>
+                        <option value="close_deal" {{ request('forecast_stage') == 'close_deal' ? 'selected' : '' }}>Close Deal</option>
+                    </select>
+                </div>
+                <div class="w-48">
+                    <select name="sla_alert"
+                        class="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary text-sm {{ request('sla_alert') ? 'border-red-400 bg-red-50 text-red-800 font-semibold' : 'border-gray-300' }}">
+                        <option value="">-- Cảnh báo SLA --</option>
+                        <option value="sales_update_overdue" {{ request('sla_alert') == 'sales_update_overdue' ? 'selected' : '' }}>Quá hạn cập nhật Status</option>
+                        <option value="sales_update_due_soon" {{ request('sla_alert') == 'sales_update_due_soon' ? 'selected' : '' }}>Sắp tới hạn cập nhật Status</option>
+                    </select>
+                </div>
+                <div class="w-44">
                     <select name="vendor_id"
                         class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary text-sm">
                         <option value="">-- Tất cả Hãng --</option>
@@ -277,6 +294,21 @@
                                     <span class="inline-block px-2.5 py-1 text-xs font-semibold rounded-full whitespace-nowrap {{ $project->registration_status_badge['color'] }}">
                                         {{ $project->registration_status_badge['label'] }}
                                     </span>
+                                    @if($project->forecast_stage)
+                                        @php
+                                            $forecastBadge = match($project->forecast_stage) {
+                                                'commit' => ['label' => 'Commit', 'class' => 'bg-emerald-100 text-emerald-800 border-emerald-200'],
+                                                'best_case' => ['label' => 'Best Case', 'class' => 'bg-amber-100 text-amber-800 border-amber-200'],
+                                                'close_deal' => ['label' => 'Close Deal', 'class' => 'bg-indigo-100 text-indigo-800 border-indigo-200'],
+                                                default => ['label' => $project->forecast_stage, 'class' => 'bg-gray-100 text-gray-700 border-gray-200'],
+                                            };
+                                        @endphp
+                                        <div class="mt-1">
+                                            <span class="inline-block px-2 py-0.5 text-[10px] font-semibold rounded border {{ $forecastBadge['class'] }}">
+                                                {{ $forecastBadge['label'] }}
+                                            </span>
+                                        </div>
+                                    @endif
                                 </td>
                                 <!-- 6. Cảnh báo SLA -->
                                 <td class="px-4 py-3 text-center whitespace-nowrap">
@@ -295,6 +327,10 @@
                                     @elseif($project->is_sales_update_overdue)
                                         <span class="px-2 py-1 text-xs font-bold bg-amber-100 text-amber-800 rounded-full border border-amber-300 whitespace-nowrap">
                                             ⚠️ Cần Sales update
+                                        </span>
+                                    @elseif($project->is_sales_update_due_soon)
+                                        <span class="px-2 py-1 text-xs font-bold bg-yellow-50 text-yellow-800 rounded-full border border-yellow-300 whitespace-nowrap">
+                                            ⏳ Sắp tới hạn update (còn {{ 30 - $project->sales_update_days_since_anchor }} ngày)
                                         </span>
                                     @else
                                         <span class="text-xs text-gray-400 whitespace-nowrap">Đúng SLA</span>

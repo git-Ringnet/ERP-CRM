@@ -768,6 +768,25 @@
 
                     <!-- Removed Stage and Budget -->
 
+                    <div class="bg-white rounded-lg border border-gray-200 p-5">
+                        <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wider mb-3 pb-2 border-b border-gray-100">
+                            <i class="fas fa-chart-line mr-1.5 text-indigo-600"></i> Dự báo doanh số
+                        </h3>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1.5">
+                            Trạng thái (Commit / Best Case) <span class="text-red-500">*</span>
+                        </label>
+                        <select name="forecast_stage" required
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary @error('forecast_stage') border-red-500 @enderror">
+                            <option value="">-- Chọn trạng thái --</option>
+                            <option value="commit" {{ old('forecast_stage', $project->forecast_stage) == 'commit' ? 'selected' : '' }}>Commit (Chắc chắn chốt trong quý)</option>
+                            <option value="best_case" {{ old('forecast_stage', $project->forecast_stage) == 'best_case' ? 'selected' : '' }}>Best Case (Có tiềm năng nhưng chưa chắc chắn)</option>
+                            @if($project->forecast_stage === 'close_deal')
+                                <option value="close_deal" {{ old('forecast_stage', $project->forecast_stage) == 'close_deal' ? 'selected' : '' }}>Close Deal (Đóng dự án)</option>
+                            @endif
+                        </select>
+                        @error('forecast_stage') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                    </div>
+
                     <input type="hidden" name="customer_id" value="{{ old('customer_id', $project->customer_id) }}">
                     <input type="hidden" name="manager_id" value="{{ $project->manager_id ?? auth()->id() }}" data-draft-ignore>
 

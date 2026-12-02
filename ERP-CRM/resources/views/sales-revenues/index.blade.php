@@ -79,11 +79,21 @@
             </div>
             <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg shadow-sm p-3">
                 <p class="text-xs opacity-80">Thành Tiền (PO)</p>
-                <p class="text-xl font-bold">${{ number_format($stats['total_amount'], 0, ',', '.') }}</p>
+                <div class="mt-0.5 space-y-0.5">
+                    <p class="text-lg font-bold leading-tight">${{ number_format($stats['total_amount_usd'], 2, ',', '.') }}</p>
+                    @if($stats['total_amount_vnd'] > 0)
+                        <p class="text-sm font-semibold leading-tight opacity-95">{{ number_format($stats['total_amount_vnd'], 0, ',', '.') }}đ</p>
+                    @endif
+                </div>
             </div>
             <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg shadow-sm p-3">
                 <p class="text-xs opacity-80">Giá Bán (SO)</p>
-                <p class="text-xl font-bold">{{ number_format($stats['total_selling'], 0, ',', '.') }}đ</p>
+                <div class="mt-0.5 space-y-0.5">
+                    <p class="text-lg font-bold leading-tight">{{ number_format($stats['total_selling_vnd'], 0, ',', '.') }}đ</p>
+                    @if($stats['total_selling_usd'] > 0)
+                        <p class="text-sm font-semibold leading-tight opacity-95">${{ number_format($stats['total_selling_usd'], 2, ',', '.') }}</p>
+                    @endif
+                </div>
             </div>
         </div>
 
@@ -240,17 +250,29 @@
                                     <span class="cell-value">{{ $rev->discount_percent > 0 ? $rev->discount_percent . '%' : '' }}</span>
                                 </td>
 
+                                @php
+                                    $poCur = $rev->poCurrencyDisplay();
+                                    $saleCur = $rev->saleCurrencyDisplay();
+                                @endphp
                                 {{-- Unit Price (AUTO from PO) --}}
                                 <td class="td-auto px-1 py-1 text-right font-medium text-[10px]">
                                     @if($rev->unit_price > 0)
-                                        ${{ number_format($rev->unit_price, 2) }}
+                                        @if($poCur['is_foreign'])
+                                            {{ $poCur['symbol'] }}{{ number_format($rev->unit_price, 2) }}
+                                        @else
+                                            {{ number_format($rev->unit_price, 0, ',', '.') }}đ
+                                        @endif
                                     @endif
                                 </td>
 
                                 {{-- Thành Tiền (AUTO from PO) --}}
                                 <td class="td-auto px-1 py-1 text-right font-bold text-primary text-[10px]">
                                     @if($rev->total_amount > 0)
-                                        ${{ number_format($rev->total_amount, 2) }}
+                                        @if($poCur['is_foreign'])
+                                            {{ $poCur['symbol'] }}{{ number_format($rev->total_amount, 2) }}
+                                        @else
+                                            {{ number_format($rev->total_amount, 0, ',', '.') }}đ
+                                        @endif
                                     @endif
                                 </td>
 
@@ -274,7 +296,15 @@
 
                                 {{-- Giá bán (AUTO from SaleItem.price) --}}
                                 <td class="td-auto cell-edit text-right" data-field="selling_price" data-id="{{ $rev->id }}" data-type="number">
-                                    <span class="cell-value">{{ $rev->selling_price > 0 ? number_format($rev->selling_price, 0, ',', '.') : '' }}</span>
+                                    <span class="cell-value">
+                                        @if($rev->selling_price > 0)
+                                            @if($saleCur['is_foreign'])
+                                                {{ $saleCur['symbol'] }}{{ number_format($rev->selling_price, 2) }}
+                                            @else
+                                                {{ number_format($rev->selling_price, 0, ',', '.') }}đ
+                                            @endif
+                                        @endif
+                                    </span>
                                 </td>
 
                                 {{-- End User/Partner (AUTO from Project) --}}

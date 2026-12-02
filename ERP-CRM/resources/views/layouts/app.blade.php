@@ -1322,9 +1322,7 @@
 
                 @if(auth()->check() && request()->routeIs('dashboard', 'dashboard.*', 'projects.*'))
                     @php
-                        $overdueSalesProjects = \App\Models\Project::with(['vendor', 'vendorQuoteVersions', 'sales'])
-                            ->whereNotIn('registration_status', ['closed_won', 'closed_lost', 'cancelled', 'expired', 'vendor_rejected', 'duplicate'])
-                            ->whereNotIn('status', ['completed', 'cancelled'])
+                        $overdueSalesProjects = \App\Models\Project::salesUpdateOverdueQuery()
                             ->when(!auth()->user()->hasAnyRole(['super_admin', 'admin', 'sales_manager']), fn ($q) => $q->where('manager_id', auth()->id()))
                             ->get()
                             ->filter(fn ($p) => $p->is_sales_update_overdue)
@@ -1350,8 +1348,12 @@
                                                 </a>
                                             @endforeach
                                             @if($overdueSalesProjects->count() > 5)
-                                                <a href="{{ route('projects.index') }}" class="text-xs font-bold underline text-red-700 self-center">
+                                                <a href="{{ route('projects.index', ['sla_alert' => 'sales_update_overdue']) }}" class="text-xs font-bold underline text-red-700 self-center">
                                                     +{{ $overdueSalesProjects->count() - 5 }} dự án khác
+                                                </a>
+                                            @else
+                                                <a href="{{ route('projects.index', ['sla_alert' => 'sales_update_overdue']) }}" class="text-xs font-bold underline text-red-700 self-center">
+                                                    <i class="fas fa-filter mr-0.5"></i>Xem tất cả
                                                 </a>
                                             @endif
                                         </div>

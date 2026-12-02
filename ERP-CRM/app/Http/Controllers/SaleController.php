@@ -406,13 +406,15 @@ class SaleController extends Controller
         });
         
         if ($user->can('view_all_sales') || $user->hasAnyRole(['super_admin', 'admin', 'director', 'accountant', 'order_management'])) {
-            $salespersons = \App\Models\User::where('status', 'active')
-                ->orWhereHas('sales')
+            $salespersons = \App\Models\User::whereHas('sales')
                 ->orderBy('name')
                 ->get();
         } elseif ($user->hasRole('sales_manager') || $user->leadingGroups()->where('status', 'active')->exists() || $user->can('view_group_sales')) {
             $managedIds = $user->getLeadGroupMemberIds();
-            $salespersons = \App\Models\User::whereIn('id', $managedIds)->orderBy('name')->get();
+            $salespersons = \App\Models\User::whereIn('id', $managedIds)
+                ->whereHas('sales')
+                ->orderBy('name')
+                ->get();
         } else {
             $salespersons = collect();
         }

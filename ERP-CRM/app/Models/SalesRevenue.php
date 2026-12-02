@@ -129,6 +129,48 @@ class SalesRevenue extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    /**
+     * Resolve currency display info for PO amounts (unit_price, total_amount).
+     */
+    public function poCurrencyDisplay(): array
+    {
+        if ($this->purchaseOrder) {
+            return $this->purchaseOrder->currencyDisplay();
+        }
+
+        $isVnd = (float) $this->unit_price >= 100000 || (float) $this->total_amount >= 1000000;
+
+        return [
+            'is_foreign' => !$isVnd,
+            'decimals' => $isVnd ? 0 : 2,
+            'symbol' => $isVnd ? 'đ' : '$',
+            'code' => $isVnd ? 'VND' : 'USD',
+        ];
+    }
+
+    /**
+     * Resolve currency display info for SO selling_price.
+     */
+    public function saleCurrencyDisplay(): array
+    {
+        $currency = $this->sale?->currency;
+        if ($currency && !$currency->is_base) {
+            return [
+                'is_foreign' => true,
+                'decimals' => 2,
+                'symbol' => $currency->code === 'USD' ? '$' : ($currency->symbol ?: $currency->code),
+                'code' => $currency->code,
+            ];
+        }
+
+        return [
+            'is_foreign' => false,
+            'decimals' => 0,
+            'symbol' => 'đ',
+            'code' => 'VND',
+        ];
+    }
+
     // ─── Auto-populate Methods ──────────────────────────────────────
 
     /**

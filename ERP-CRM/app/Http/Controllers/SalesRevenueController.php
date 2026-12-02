@@ -113,7 +113,7 @@ class SalesRevenueController extends Controller
             ->byYear($year)
             ->bySupplier($supplierId)
             ->search($search)
-            ->with(['purchaseOrder', 'sale', 'supplier', 'customer', 'project'])
+            ->with(['purchaseOrder.currency', 'purchaseOrder.items', 'sale.currency', 'supplier', 'customer', 'project'])
             ->orderBy('po_date', 'desc')
             ->orderBy('created_at', 'desc')
             ->paginate(100)
@@ -121,14 +121,45 @@ class SalesRevenueController extends Controller
 
         $suppliers = Supplier::orderBy('name')->get();
 
-        // Stats
-        $statsQuery = SalesRevenue::query()->byYear($year)->bySupplier($supplierId)->search($search);
-        $totalRecords = (clone $statsQuery)->count();
+        // Stats (separated by currency so USD and VND are never summed together)
+        $statsRows = SalesRevenue::query()
+            ->byYear($year)
+            ->bySupplier($supplierId)
+            ->search($search)
+            ->with(['purchaseOrder.currency', 'purchaseOrder.items', 'sale.currency'])
+            ->get(['id', 'purchase_order_id', 'sale_id', 'unit_price', 'total_amount', 'selling_price', 'quantity']);
+
+        $totalAmountUsd = 0.0;
+        $totalAmountVnd = 0.0;
+        $totalSellingUsd = 0.0;
+        $totalSellingVnd = 0.0;
+        $totalQuantity = 0;
+
+        foreach ($statsRows as $row) {
+            $totalQuantity += (int) $row->quantity;
+
+            $poCur = $row->poCurrencyDisplay();
+            if ($poCur['is_foreign']) {
+                $totalAmountUsd += (float) $row->total_amount;
+            } else {
+                $totalAmountVnd += (float) $row->total_amount;
+            }
+
+            $saleCur = $row->saleCurrencyDisplay();
+            if ($saleCur['is_foreign']) {
+                $totalSellingUsd += (float) $row->selling_price;
+            } else {
+                $totalSellingVnd += (float) $row->selling_price;
+            }
+        }
+
         $stats = [
-            'total_records' => $totalRecords,
-            'total_amount' => (clone $statsQuery)->sum('total_amount'),
-            'total_selling' => (clone $statsQuery)->sum('selling_price'),
-            'total_quantity' => (clone $statsQuery)->sum('quantity'),
+            'total_records' => $statsRows->count(),
+            'total_amount_usd' => $totalAmountUsd,
+            'total_amount_vnd' => $totalAmountVnd,
+            'total_selling_usd' => $totalSellingUsd,
+            'total_selling_vnd' => $totalSellingVnd,
+            'total_quantity' => $totalQuantity,
         ];
 
         $years = SalesRevenue::selectRaw('DISTINCT year')->orderBy('year', 'desc')->pluck('year');
@@ -263,7 +294,7 @@ class SalesRevenueController extends Controller
             ->byYear($year)
             ->bySupplier($supplierId)
             ->search($search)
-            ->with(['supplier'])
+            ->with(['purchaseOrder.currency', 'purchaseOrder.items', 'sale.currency', 'supplier'])
             ->orderBy('po_date', 'asc')
             ->orderBy('created_at', 'asc')
             ->get();
@@ -284,12 +315,13 @@ class SalesRevenueController extends Controller
                 'STT', 'CPQ', 'Tình trạng XHĐ', 'Ngày XHĐ chính thức', 'Hàng đã nhập kho (WH)',
                 'Đã Xuất POS (License)', 'Số PO', 'Ngày PO', 'Hàng hóa',
                 'SL', 'S.N', 'Quote ID', 'ListPrice', 'Discount',
-                'Unit Price', 'Thành Tiền', 'Expired date', 'Khách hàng',
+                'Unit Price', 'Thành Tiền', 'Loại tiền (PO)', 'Expired date', 'Khách hàng',
                 'Giá bán', 'End User/Partner (Project)', 'Equipment',
                 'Partner', 'EU', 'Industries'
             ]);
 
             foreach ($revenues as $i => $r) {
+                $poCur = $r->poCurrencyDisplay();
                 fputcsv($file, [
                     $i + 1,
                     $r->cpq_number,
@@ -307,6 +339,7 @@ class SalesRevenueController extends Controller
                     $r->discount_percent ? $r->discount_percent . '%' : '',
                     $r->unit_price,
                     $r->total_amount,
+                    $poCur['code'],
                     $r->expired_date?->format('d/m/Y'),
                     $r->customer_name,
                     $r->selling_price,

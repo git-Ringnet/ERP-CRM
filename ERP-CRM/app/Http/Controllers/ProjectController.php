@@ -71,6 +71,11 @@ class ProjectController extends Controller
             $query->where('registration_status', $request->registration_status);
         }
 
+        // Filter by forecast stage (Commit / Best Case / Close Deal)
+        if ($request->filled('forecast_stage')) {
+            $query->where('forecast_stage', $request->forecast_stage);
+        }
+
         // Filter by status
         if ($request->filled('status')) {
             $query->where('status', $request->status);
@@ -89,6 +94,11 @@ class ProjectController extends Controller
         // Filter by Sales / manager (PUR-FLT-002)
         if ($request->filled('manager_id')) {
             $query->where('manager_id', $request->manager_id);
+        }
+
+        // Filter by SLA alert: projects overdue for monthly Sales status update (same rule as the red banner)
+        if (in_array($request->sla_alert, ['sales_update_overdue', 'sales_update_due_soon'], true)) {
+            $query->whereIn('projects.id', Project::salesUpdateAlertIds($request->sla_alert));
         }
 
         // Filter by date range (Active during period)
@@ -1851,6 +1861,7 @@ class ProjectController extends Controller
             'bom_data' => ['nullable', 'string'],
             'net_to_tech_horizon' => ['nullable', 'numeric', 'min:0'],
             'stage' => ['nullable', 'string', 'max:50'],
+            'forecast_stage' => ['required', 'in:commit,best_case,close_deal'],
             'deal_type' => ['nullable', 'string', 'max:50'],
             'sn_numbers' => ['required_if:deal_type,trade_up', 'nullable', 'string'],
             'special_request_type' => ['nullable', 'string'],
@@ -2265,7 +2276,7 @@ class ProjectController extends Controller
     {
         $filters = $request->only([
             'search', 'status', 'customer_id', 'vendor_id', 'quarter', 'year',
-            'manager_id', 'initial_processed_by', 'registration_status', 'is_overdue_sla',
+            'manager_id', 'initial_processed_by', 'registration_status', 'forecast_stage', 'is_overdue_sla', 'sla_alert',
             'start_date', 'end_date', 'expiry_start_date', 'expiry_end_date'
         ]);
         $filters['export_type'] = 'detailed';
@@ -2314,6 +2325,10 @@ class ProjectController extends Controller
 
         if ($request->filled('registration_status')) {
             $query->where('registration_status', $request->registration_status);
+        }
+
+        if ($request->filled('forecast_stage')) {
+            $query->where('forecast_stage', $request->forecast_stage);
         }
 
         if ($request->filled('start_date')) {

@@ -717,6 +717,55 @@ class Project extends Model
     }
 
     /**
+     * Projects whose Sales status update is overdue (>= 30 days). Eligibility is computed in PHP,
+     * so pre-filter candidates in SQL and evaluate the accessor on each.
+     */
+    public static function salesUpdateOverdueQuery()
+    {
+        return static::with(['vendor', 'vendorQuoteVersions', 'sales'])
+            ->whereNotIn('registration_status', ['closed_won', 'closed_lost', 'cancelled', 'expired', 'vendor_rejected', 'duplicate'])
+            ->whereNotIn('status', ['completed', 'cancelled']);
+    }
+
+    public static function salesUpdateOverdueIds(): array
+    {
+        return static::salesUpdateAlertIds('sales_update_overdue');
+    }
+
+    /**
+     * IDs of projects matching a Sales-update SLA alert: 'sales_update_overdue' (>= 30 days)
+     * or 'sales_update_due_soon' (within SALES_UPDATE_DUE_SOON_DAYS days of the 30-day deadline).
+     */
+    public static function salesUpdateAlertIds(string $alert): array
+    {
+        return static::salesUpdateOverdueQuery()
+            ->get()
+            ->filter(fn ($p) => match ($alert) {
+                'sales_update_overdue' => $p->is_sales_update_overdue,
+                'sales_update_due_soon' => $p->is_sales_update_due_soon,
+                default => false,
+            })
+            ->pluck('id')
+            ->all();
+    }
+
+    /** Số ngày trước hạn 30 ngày được coi là "sắp tới hạn" cập nhật Status. */
+    public const SALES_UPDATE_DUE_SOON_DAYS = 7;
+
+    /**
+     * Sales update due soon? (eligible, not yet overdue, within SALES_UPDATE_DUE_SOON_DAYS of the 30-day deadline)
+     */
+    public function getIsSalesUpdateDueSoonAttribute(): bool
+    {
+        if (!$this->isSalesUpdateEligible() || !$this->sales_update_anchor_date) {
+            return false;
+        }
+
+        $days = $this->sales_update_days_since_anchor;
+        return $days >= 30 - self::SALES_UPDATE_DUE_SOON_DAYS && $days < 30;
+    }
+
+    /**
      * Is Sales update overdue? (>= 30 days since last update / first non-FTN vendor quote / DKDA completion)
      */
     public function getIsSalesUpdateOverdueAttribute(): bool
