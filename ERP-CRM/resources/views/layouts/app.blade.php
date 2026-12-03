@@ -1619,7 +1619,6 @@
     @include('partials.file-preview-modal')
     @include('partials.excel-column-filter')
     @include('partials.table-column-customizer')
-    @include('partials.table-column-customizer')
     @stack('modals')
     @stack('scripts')
 </body>

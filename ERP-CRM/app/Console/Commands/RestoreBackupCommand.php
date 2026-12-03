@@ -143,9 +143,9 @@ class RestoreBackupCommand extends Command
         }
 
         try {
-            // Gom INSERT vào transaction, tắt kiểm tra khóa ngoại / unique trong lúc nạp
+            // Tắt kiểm tra khóa ngoại / unique trong lúc nạp (không bọc cả file vào 1 transaction để tránh tràn redo/undo log)
             $source = str_replace('\\', '/', $sqlPath);
-            $sql = "SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0; SOURCE {$source}; COMMIT; SET unique_checks=1; SET foreign_key_checks=1;";
+            $sql = "SET unique_checks=0; SET foreign_key_checks=0; SOURCE {$source}; SET unique_checks=1; SET foreign_key_checks=1;";
 
             exec($base . ' ' . escapeshellarg($dbName) . ' -e ' . escapeshellarg($sql) . ' 2>&1', $output, $code);
             $errors = array_filter($output, fn ($l) => stripos($l, 'ERROR') !== false);

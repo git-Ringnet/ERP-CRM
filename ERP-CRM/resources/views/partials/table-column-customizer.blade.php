@@ -27,6 +27,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const STORAGE_PREFIX = 'erp_table_cols_v1:';
 
     document.querySelectorAll('table[data-module]').forEach((table) => {
+        if (table.dataset.colCustomizerInit) return;
+        table.dataset.colCustomizerInit = '1';
+
         const moduleName = table.getAttribute('data-module');
         if (!moduleName) return;
 

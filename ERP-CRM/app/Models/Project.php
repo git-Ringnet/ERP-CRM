@@ -562,20 +562,50 @@ class Project extends Model
         }
 
         if ($this->is_initial_overdue) {
-            $hoursOverdue = now()->diffInHours($this->initial_sla_due_at);
+            $overdueMinutes = max(1, (int) abs(now()->diffInMinutes($this->initial_sla_due_at)));
+            $overdueText = $this->formatHoursMinutes($overdueMinutes);
             return [
-                'label' => "🔴 Quá hạn tiếp nhận ({$hoursOverdue}h)",
+                'label' => "🔴 Quá hạn tiếp nhận ({$overdueText})",
                 'color' => 'bg-red-100 text-red-800 font-bold border border-red-300',
                 'is_overdue' => true,
             ];
         }
 
-        $remainingHours = ceil(now()->diffInMinutes($this->initial_sla_due_at, false) / 60);
+        if (!$this->initial_sla_due_at) {
+            return [
+                'label' => '⏳ Hạn tiếp nhận: --',
+                'color' => 'bg-amber-100 text-amber-800',
+                'is_overdue' => false,
+            ];
+        }
+
+        $remainingSeconds = max(0, now()->diffInSeconds($this->initial_sla_due_at, false));
+        $remainingMinutes = (int) ceil($remainingSeconds / 60);
+        $remainingText = $this->formatHoursMinutes($remainingMinutes);
         return [
-            'label' => "⏳ Hạn tiếp nhận: Còn {$remainingHours}h",
+            'label' => "⏳ Hạn tiếp nhận: Còn {$remainingText}",
             'color' => 'bg-amber-100 text-amber-800',
             'is_overdue' => false,
         ];
+    }
+
+    /**
+     * Format a duration in minutes into hours and minutes (e.g. "3h 15p", "3h", "45p").
+     */
+    private function formatHoursMinutes(int $totalMinutes): string
+    {
+        $totalMinutes = max(0, $totalMinutes);
+        $hours = intdiv($totalMinutes, 60);
+        $minutes = $totalMinutes % 60;
+
+        if ($hours > 0 && $minutes > 0) {
+            return "{$hours}h {$minutes}p";
+        }
+        if ($hours > 0) {
+            return "{$hours}h";
+        }
+
+        return "{$minutes}p";
     }
 
     /**

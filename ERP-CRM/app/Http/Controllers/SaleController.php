@@ -4231,7 +4231,7 @@ class SaleController extends Controller
                 'order_request_files.*' => 'file|max:20480',
             ], [
                 'order_request_items.*.pos_id.required' => 'Bắt buộc nhập POS-ID cho từng sản phẩm (trường hợp mới có thể nhập "New Partner").',
-                'other_distributor_name.required_if' => 'Đã tick "License từ NPP khác" thì phải nhập tên Nhà phân phối (VD: Vnet) để PO gom đúng nhóm NPP khác.',
+                'other_distributor_name.required_if' => 'Đã tick "License từ NPP khác" thì phải nhập tên Nhà phân phối (VD: VIETNET) để PO gom đúng nhóm NPP khác.',
                 'order_request_files.required' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
                 'order_request_files.min' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
             ]);
@@ -4412,7 +4412,7 @@ class SaleController extends Controller
             'order_request_files.*' => 'file|max:20480',
         ], [
             'order_request_items.*.pos_id.required' => 'Bắt buộc nhập POS-ID cho từng sản phẩm (trường hợp mới có thể nhập "New Partner").',
-                'other_distributor_name.required_if' => 'Đã tick "License từ NPP khác" thì phải nhập tên Nhà phân phối (VD: Vnet) để PO gom đúng nhóm NPP khác.',
+                'other_distributor_name.required_if' => 'Đã tick "License từ NPP khác" thì phải nhập tên Nhà phân phối (VD: VIETNET) để PO gom đúng nhóm NPP khác.',
             'order_request_files.required' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
             'order_request_files.min' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
         ]);
@@ -7583,6 +7583,10 @@ class SaleController extends Controller
         }
 
         $key = mb_strtolower(preg_replace('/\s+/u', '', $name));
+        if ($key === 'vnet') {
+            $name = 'VIETNET';
+            $key = 'vietnet';
+        }
         $supplier = \App\Models\Supplier::whereRaw("LOWER(REPLACE(name, ' ', '')) = ?", [$key])->first();
 
         if (!$supplier) {
