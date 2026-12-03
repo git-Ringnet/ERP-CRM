@@ -182,6 +182,7 @@
                         <th class="px-3 py-2.5 w-32">Mã Ticket</th>
                         <th class="px-3 py-2.5 max-w-xs md:max-w-md">Tiêu đề / Công việc</th>
                         <th class="px-3 py-2.5 w-40">Loại công việc</th>
+                        <th class="px-3 py-2.5 w-36">Người tạo</th>
                         <th class="px-3 py-2.5 w-36">Kỹ sư phụ trách</th>
                         <th class="px-3 py-2.5 text-center w-40">Trao đổi & Cập nhật</th>
                         <th class="px-3 py-2.5 text-center w-28">Độ ưu tiên</th>
@@ -207,6 +208,9 @@
                             </td>
                             <td class="px-3 py-2 text-gray-600 leading-snug">
                                 {{ $ticket->work_type_label }}
+                            </td>
+                            <td class="px-3 py-2 text-gray-700 font-medium leading-snug whitespace-nowrap">
+                                {{ $ticket->creator?->name ?: '-' }}
                             </td>
                             <td class="px-3 py-2 text-gray-700 font-medium leading-snug">
                                 @if($ticket->activeEngineers->count() > 0)
@@ -333,7 +337,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="10" class="px-6 py-10 text-center text-gray-400 italic">Không tìm thấy ticket kỹ thuật nào.</td>
+                            <td colspan="11" class="px-6 py-10 text-center text-gray-400 italic">Không tìm thấy ticket kỹ thuật nào.</td>
                         </tr>
                     @endforelse
                 </tbody>

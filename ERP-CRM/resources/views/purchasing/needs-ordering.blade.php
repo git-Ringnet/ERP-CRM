@@ -1399,7 +1399,7 @@
                                 <div class="flex items-center gap-2" @click.stop>
                                     @canany(['create_purchase_orders', 'create_needs_ordering'])
                                     <button type="button" 
-                                        onclick="openConfirmDraftModal('{{ $po->id }}', '{{ $po->code }}', '{{ $po->cpq_number }}', '{{ addslashes($po->note) }}', '{{ $po->payment_terms ?? (stripos($po->supplier->name ?? '', 'fortinet') !== false || stripos($po->supplier->name ?? '', 'ftn') !== false ? 'net45' : 'net30') }}')"
+                                        onclick="openConfirmDraftModal('{{ $po->id }}', '{{ $po->code }}', '{{ $po->cpq_number }}', '{{ addslashes($po->note) }}', '{{ $po->payment_terms ?? (stripos($po->supplier->name ?? '', 'fortinet') !== false || stripos($po->supplier->name ?? '', 'ftn') !== false ? 'net45' : 'net30') }}', @js($po->quote_id ?? ''), @js($po->tradeup_id ?? ''))"
                                         class="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 transition-colors text-sm font-bold shadow-sm flex items-center gap-1.5">
                                         <i class="fas fa-check-circle text-xs"></i> Xác nhận tạo PO
                                     </button>
@@ -1552,6 +1552,20 @@
                     <input type="text" name="cpq_number" id="draftCpqInput" required
                         class="w-full border-gray-300 rounded-lg text-sm px-4 py-2.5 focus:ring-teal-500 focus:border-teal-500"
                         placeholder="CPQ/non">
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Quote ID <span class="text-xs text-gray-400">(Renewal/Coterm/Newbuy)</span></label>
+                        <input type="text" name="quote_id" id="draftQuoteIdInput"
+                            class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-teal-500 focus:border-teal-500"
+                            placeholder="VD: Q-12345 hoặc Newbuy">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1.5">Tradeup ID <span class="text-xs text-gray-400">(Trade up)</span></label>
+                        <input type="text" name="tradeup_id" id="draftTradeupIdInput"
+                            class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-teal-500 focus:border-teal-500"
+                            placeholder="Nhập Tradeup ID nếu có...">
+                    </div>
                 </div>
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-2">Điều khoản thanh toán <span class="text-red-500">*</span></label>
@@ -1854,18 +1868,30 @@
         <div id="submitBar"
             class="hidden fixed bottom-6 left-1/2 transform -translate-x-1/2 w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-teal-100 p-5 z-40 transition-all duration-300">
             <div class="space-y-4">
-                <!-- Dòng 1: CPQ Đơn hàng & Điều khoản thanh toán -->
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Dòng 1: CPQ Đơn hàng, Quote ID, Tradeup ID & Điều khoản thanh toán -->
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
                     <div>
                         <label class="block text-xs font-bold text-gray-500 uppercase mb-1.5">CPQ đơn hàng <span class="text-red-500">*</span></label>
                         <input type="text" name="cpq_number" id="mainCpqInput" value=""
-                            class="w-full border-gray-300 rounded-lg text-sm px-4 py-2.5 focus:ring-teal-500 focus:border-teal-500"
+                            class="w-full border-gray-300 rounded-lg text-sm px-3 py-2.5 focus:ring-teal-500 focus:border-teal-500"
                             placeholder="CPQ/non">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1.5">Quote ID</label>
+                        <input type="text" name="quote_id" id="mainQuoteIdInput" value=""
+                            class="w-full border-gray-300 rounded-lg text-sm px-3 py-2.5 focus:ring-teal-500 focus:border-teal-500"
+                            placeholder="Mặc định Newbuy nếu trống">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 uppercase mb-1.5">Tradeup ID</label>
+                        <input type="text" name="tradeup_id" id="mainTradeupIdInput" value=""
+                            class="w-full border-gray-300 rounded-lg text-sm px-3 py-2.5 focus:ring-teal-500 focus:border-teal-500"
+                            placeholder="Nhập nếu là Trade up">
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-gray-500 uppercase mb-1.5">Điều khoản thanh toán <span class="text-red-500">*</span></label>
                         <select name="payment_terms" id="poPaymentTermsSelect"
-                            class="w-full border-gray-300 rounded-lg text-sm px-4 py-2.5 focus:ring-teal-500 focus:border-teal-500 bg-white">
+                            class="w-full border-gray-300 rounded-lg text-sm px-3 py-2.5 focus:ring-teal-500 focus:border-teal-500 bg-white">
                             <option value="net45">Công nợ 45 ngày (Net 45 - Fortinet mặc định)</option>
                             <option value="net30" selected>Công nợ 30 ngày (Net 30 - Mặc định)</option>
                             <option value="net15">Công nợ 15 ngày (Net 15)</option>
@@ -2266,9 +2292,11 @@
                 }
             }
 
-            function openConfirmDraftModal(poId, code, currentCpq, currentNote, defaultTerms) {
+            function openConfirmDraftModal(poId, code, currentCpq, currentNote, defaultTerms, currentQuoteId = '', currentTradeupId = '') {
                 document.getElementById('confirmDraftPoCode').innerText = code;
                 document.getElementById('draftCpqInput').value = currentCpq === 'CPQ/draft' ? '' : currentCpq;
+                document.getElementById('draftQuoteIdInput').value = currentQuoteId || '';
+                document.getElementById('draftTradeupIdInput').value = currentTradeupId || '';
                 document.getElementById('draftNoteTextarea').value = currentNote || '';
                 const termsSelect = document.getElementById('draftPaymentTermsSelect');
                 if (termsSelect && defaultTerms) {

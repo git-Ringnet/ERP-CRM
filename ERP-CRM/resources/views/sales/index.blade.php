@@ -60,7 +60,7 @@
             <script>
                 function applyFilters() {
                     const params = new URLSearchParams(window.location.search);
-                    const fields = ['status', 'type', 'project_id', 'customer_id', 'date_from', 'date_to', 'user_id', 'brand', 'license_vnet', 'trade_up'];
+                    const fields = ['status', 'type', 'payment_term_filter', 'project_id', 'customer_id', 'date_from', 'date_to', 'user_id', 'brand', 'license_vnet', 'trade_up'];
 
                     fields.forEach(field => {
                         const element = document.getElementById(field);
@@ -125,7 +125,7 @@
                     <option value="pending" {{ request('status') == 'pending' ? 'selected' : '' }}>Chờ duyệt đơn hàng</option>
                     <option value="pnl_need_revision" {{ request('status') == 'pnl_need_revision' ? 'selected' : '' }}>Cần sửa PNL</option>
                     <option value="pnl_rejected" {{ request('status') == 'pnl_rejected' ? 'selected' : '' }}>PNL bị từ chối</option>
-                    <option value="pending_payment" {{ request('status') == 'pending_payment' ? 'selected' : '' }}>Chờ xác nhận TT</option>
+                    <option value="pending_payment" {{ request('status') == 'pending_payment' ? 'selected' : '' }}>Chờ duyệt UNC / Xác nhận TT</option>
                     <option value="bank_guarantee" {{ request('status') == 'bank_guarantee' ? 'selected' : '' }}>Bảo lãnh thanh toán</option>
                     <option value="waiting_sales_order_request" {{ request('status') == 'waiting_sales_order_request' ? 'selected' : '' }}>Chờ Sales yêu cầu đặt hàng</option>
                     <option value="waiting_po_order" {{ request('status') == 'waiting_po_order' ? 'selected' : '' }}>Chờ Admin / PO Team xử lý</option>
@@ -150,6 +150,16 @@
                     <option value="">Loại đơn hàng</option>
                     <option value="retail" {{ request('type') == 'retail' ? 'selected' : '' }}>Bán lẻ</option>
                     <option value="project" {{ request('type') == 'project' ? 'selected' : '' }}>Bán theo dự án</option>
+                </select>
+
+                <!-- Filter by Payment Term / UNC / Bank Guarantee (SAL-FLT-004) -->
+                <select name="payment_term_filter" id="payment_term_filter" onchange="applyFilters()"
+                    class="h-10 border border-gray-300 rounded-lg pl-3 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-primary shadow-sm bg-white appearance-none cursor-pointer"
+                    style="background-image: url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23333%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E'); background-repeat: no-repeat; background-position: right 0.7rem center; background-size: 0.65em auto;">
+                    <option value="">Điều khoản TT / UNC</option>
+                    <option value="pending_unc" {{ request('payment_term_filter') == 'pending_unc' ? 'selected' : '' }}>Đang cần duyệt UNC</option>
+                    <option value="bank_guarantee" {{ request('payment_term_filter') == 'bank_guarantee' ? 'selected' : '' }}>Cần bảo lãnh thanh toán</option>
+                    <option value="no_bank_guarantee" {{ request('payment_term_filter') == 'no_bank_guarantee' ? 'selected' : '' }}>Không bảo lãnh thanh toán</option>
                 </select>
 
                 <label class="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-700 shadow-sm cursor-pointer">

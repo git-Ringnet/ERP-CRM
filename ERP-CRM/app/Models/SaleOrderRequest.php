@@ -21,6 +21,8 @@ class SaleOrderRequest extends Model
         'ticket_id',
         'created_by',
         'note',
+        'representative_user_id',
+        'representative_name',
         'is_license_from_other_distributor',
         'other_distributor_name',
         'sent_at',
@@ -59,6 +61,65 @@ class SaleOrderRequest extends Model
     public function getStatusLabelAttribute(): string
     {
         return self::getStatusLabels()[$this->status] ?? $this->status;
+    }
+
+    public function representativeUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'representative_user_id');
+    }
+
+    public function getRepresentativeDisplayAttribute(): ?string
+    {
+        return $this->representativeUser?->name ?: ($this->representative_name ?: null);
+    }
+
+    /**
+     * Active users belonging to PO Team (by role or department).
+     */
+    public static function poTeamMembers()
+    {
+        return User::where('status', 'active')
+            ->where(function ($q) {
+                $q->whereHas('roles', fn ($r) => $r->whereIn('slug', ['purchase_manager', 'purchase_staff']))
+                    ->orWhereIn('department', ['PO', 'PO Team']);
+            })
+            ->orderBy('name')
+            ->get(['id', 'name', 'department']);
+    }
+
+    /**
+     * Extract representative_user_id / representative_name from request.
+     */
+    public static function resolveRepresentativePayload(\Illuminate\Http\Request $request): array
+    {
+        $userId = $request->input('representative_user_id');
+        $otherName = trim((string) $request->input('representative_name', ''));
+
+        if ($userId === 'other') {
+            return [
+                'representative_user_id' => null,
+                'representative_name' => $otherName !== '' ? $otherName : 'Other',
+            ];
+        }
+
+        if ($userId && is_numeric($userId)) {
+            $rep = User::find((int) $userId);
+            if ($rep) {
+                return [
+                    'representative_user_id' => $rep->id,
+                    'representative_name' => $rep->name,
+                ];
+            }
+        }
+
+        if ($otherName !== '') {
+            return [
+                'representative_user_id' => null,
+                'representative_name' => $otherName,
+            ];
+        }
+
+        return [];
     }
 
     public function getStatusColorAttribute(): string

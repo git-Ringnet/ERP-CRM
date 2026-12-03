@@ -133,6 +133,16 @@ class SaleController extends Controller
             $query->where('user_id', $request->user_id);
         }
 
+        // Filter by payment term / UNC approval / bank guarantee (SAL-FLT-004)
+        if ($request->filled('payment_term_filter')) {
+            match ($request->payment_term_filter) {
+                'pending_unc' => $query->whereHas('paymentSchedules', fn ($q) => $q->where('status', 'pending_finance')),
+                'bank_guarantee' => $query->where('has_bank_guarantee', true),
+                'no_bank_guarantee' => $query->where(fn ($q) => $q->where('has_bank_guarantee', false)->orWhereNull('has_bank_guarantee')),
+                default => null,
+            };
+        }
+
         // Filter by brand / vendor (SAL-FLT-001)
         if ($request->filled('brand')) {
             $brandFilter = $request->brand;
@@ -4544,10 +4554,10 @@ class SaleController extends Controller
             return back()->with('error', 'Yêu cầu không ở trạng thái Chờ Admin duyệt.');
         }
 
-        $orderRequest->update([
+        $orderRequest->update(array_merge([
             'status' => \App\Models\SaleOrderRequest::STATUS_PROCESSING,
             'rejection_note' => null,
-        ]);
+        ], \App\Models\SaleOrderRequest::resolveRepresentativePayload($request)));
         // PO Team có thể đã đặt / gắn PO cho yêu cầu trước khi duyệt: tính lại để
         // yêu cầu đã đặt đủ chuyển thẳng sang Hoàn thành thay vì kẹt ở Đang xử lý.
         $orderRequest->refresh()->checkAndUpdateStatus();

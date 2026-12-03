@@ -178,7 +178,16 @@
                                     @endif
                                 </div>
                             </td>
-                            <td class="px-6 py-4 text-sm">{{ $request->creator->name }}</td>
+                            <td class="px-6 py-4 text-sm">
+                                <div>{{ $request->creator->name }}</div>
+                                @if($request->representative_display)
+                                    <div class="mt-1">
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200" title="Người đại diện xử lý (PO Team)">
+                                            <i class="fas fa-user-tie text-[9px]"></i> {{ $request->representative_display }}
+                                        </span>
+                                    </div>
+                                @endif
+                            </td>
                             <td class="px-6 py-4 text-sm text-gray-500">
                                 {{ $request->sent_at ? $request->sent_at->format('d/m/Y H:i') : 'N/A' }}</td>
                             <td class="px-6 py-4 text-sm max-w-xs">
@@ -231,13 +240,11 @@
                                     @endphp
 
                                     @if($request->status === \App\Models\SaleOrderRequest::STATUS_PENDING_ADMIN && $canApproveAdmin)
-                                        <form action="{{ route('sales.order-request.admin-approve', [$request->sale_id, $request->id]) }}" method="POST"
-                                            onsubmit="return confirm('Xác nhận duyệt yêu cầu đặt hàng này?')">
-                                            @csrf
-                                            <button type="submit" class="text-green-600 hover:text-green-800 p-1" title="Duyệt PR">
-                                                <i class="fas fa-check-circle text-lg"></i>
-                                            </button>
-                                        </form>
+                                        <button type="button"
+                                            onclick="openApprovePrModal('{{ route('sales.order-request.admin-approve', [$request->sale_id, $request->id]) }}', '{{ $request->code }}', false, '{{ $request->representative_user_id }}', @js($request->representative_name))"
+                                            class="text-green-600 hover:text-green-800 p-1" title="Duyệt PR">
+                                            <i class="fas fa-check-circle text-lg"></i>
+                                        </button>
                                         <button type="button"
                                             onclick="showAdminRejectModal('{{ $request->id }}', '{{ $request->code }}', '{{ $request->sale_id }}')"
                                             class="text-red-600 hover:text-red-800 p-1" title="Trả về Sales">
@@ -246,14 +253,11 @@
                                     @endif
 
                                     @if($request->status === \App\Models\SaleOrderRequest::STATUS_SUBMITTED && $canApprovePurchasing)
-                                        <form action="{{ route('purchase-requests.verify', $request->id) }}" method="POST"
-                                            onsubmit="return confirm('Duyệt yêu cầu này?')">
-                                            @csrf
-                                            <input type="hidden" name="action" value="approve">
-                                            <button type="submit" class="text-green-600 hover:text-green-800 p-1" title="Duyệt">
-                                                <i class="fas fa-check-circle text-lg"></i>
-                                            </button>
-                                        </form>
+                                        <button type="button"
+                                            onclick="openApprovePrModal('{{ route('purchase-requests.verify', $request->id) }}', '{{ $request->code }}', true, '{{ $request->representative_user_id }}', @js($request->representative_name))"
+                                            class="text-green-600 hover:text-green-800 p-1" title="Duyệt">
+                                            <i class="fas fa-check-circle text-lg"></i>
+                                        </button>
                                         <button type="button"
                                             onclick="showRejectModal('{{ $request->id }}', '{{ $request->code }}')"
                                             class="text-red-600 hover:text-red-800 p-1" title="Trả về">
@@ -789,10 +793,62 @@
         </script>
     @endpush
 
+<form id="approvePrForm" method="POST" class="hidden">
+    @csrf
+    <input type="hidden" name="action" value="approve">
+    <input type="hidden" name="representative_user_id">
+    <input type="hidden" name="representative_name">
+</form>
 <form id="editEuForm" method="POST" class="hidden">
     @csrf
     <input type="hidden" name="eu_name"><input type="hidden" name="eu_mst"><input type="hidden" name="eu_address">
 </form>
+<script>
+    const PO_TEAM_USERS = @js(($poTeamUsers ?? collect())->map(fn ($u) => ['id' => (string) $u->id, 'name' => $u->name])->values());
+    function openApprovePrModal(actionUrl, prCode, includeVerifyAction, curUserId, curName) {
+        const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const opts = ['<option value="">-- Không chỉ định / Chọn sau --</option>']
+            .concat(PO_TEAM_USERS.map(u => `<option value="${u.id}" ${String(curUserId) === u.id ? 'selected' : ''}>${esc(u.name)}</option>`))
+            .concat([`<option value="other" ${(!curUserId && curName) ? 'selected' : ''}>Other (Khác - nhập tên)</option>`])
+            .join('');
+        const showOther = (!curUserId && curName) ? '' : 'hidden';
+        Swal.fire({
+            title: `Duyệt PR ${esc(prCode)}`,
+            html: `<div class="text-left space-y-3">`
+                + `<label class="block text-xs font-semibold text-gray-700">Người đại diện xử lý (PO Team)</label>`
+                + `<select id="pr_rep_select" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">${opts}</select>`
+                + `<div id="pr_rep_other_wrap" class="${showOther}">`
+                + `<input id="pr_rep_other_input" type="text" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Nhập tên người đại diện khác..." value="${esc((!curUserId && curName) ? curName : '')}">`
+                + `</div></div>`,
+            showCancelButton: true,
+            confirmButtonText: 'Xác nhận duyệt',
+            cancelButtonText: 'Hủy',
+            didOpen: () => {
+                const sel = document.getElementById('pr_rep_select');
+                const wrap = document.getElementById('pr_rep_other_wrap');
+                sel.addEventListener('change', () => wrap.classList.toggle('hidden', sel.value !== 'other'));
+            },
+            preConfirm: () => {
+                const sel = document.getElementById('pr_rep_select').value;
+                const other = document.getElementById('pr_rep_other_input').value.trim();
+                if (sel === 'other' && !other) {
+                    Swal.showValidationMessage('Vui lòng nhập tên người đại diện khác');
+                    return false;
+                }
+                return { repUserId: sel, repName: other };
+            }
+        }).then((r) => {
+            if (!r.isConfirmed) return;
+            const form = document.getElementById('approvePrForm');
+            form.action = actionUrl;
+            const actionInput = form.querySelector('[name=action]');
+            actionInput.disabled = !includeVerifyAction;
+            form.querySelector('[name=representative_user_id]').value = r.value.repUserId;
+            form.querySelector('[name=representative_name]').value = r.value.repName;
+            form.submit();
+        });
+    }
+</script>
 <script>
     function openEditEuModal(prId, name, mst, address) {
         const esc = (s) => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

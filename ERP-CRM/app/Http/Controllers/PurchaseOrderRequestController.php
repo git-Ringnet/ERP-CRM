@@ -37,7 +37,7 @@ class PurchaseOrderRequestController extends Controller
         $note = $request->input('note');
         $source_type = $request->input('source_type');
 
-        $query = SaleOrderRequest::with(['sale', 'creator', 'items.vendor', 'items.saleItem', 'items.purchaseOrderItems.purchaseOrder', 'attachments', 'ticket']);
+        $query = SaleOrderRequest::with(['sale', 'creator', 'representativeUser', 'items.vendor', 'items.saleItem', 'items.purchaseOrderItems.purchaseOrder', 'attachments', 'ticket']);
 
         $user = auth()->user();
         $isAdmin = $user->hasRole('admin') || $user->hasRole('super_admin') || $user->hasRole('purchase_manager') || $user->hasRole('order_management');
@@ -99,8 +99,9 @@ class PurchaseOrderRequestController extends Controller
 
         $requests = $query->orderBy('created_at', 'desc')->paginate(20)->withQueryString();
         $statusLabels = SaleOrderRequest::getStatusLabels();
+        $poTeamUsers = SaleOrderRequest::poTeamMembers();
 
-        return view('purchasing.pr-list', compact('requests', 'statusLabels'));
+        return view('purchasing.pr-list', compact('requests', 'statusLabels', 'poTeamUsers'));
     }
 
     /**
@@ -114,6 +115,9 @@ class PurchaseOrderRequestController extends Controller
         if ($action === 'approve') {
             $pr->status = SaleOrderRequest::STATUS_PROCESSING;
             $pr->rejection_note = null;
+            foreach (SaleOrderRequest::resolveRepresentativePayload($request) as $k => $v) {
+                $pr->{$k} = $v;
+            }
             $pr->save();
 
             // Gửi thông báo cho Sales (người tạo PR) biết PR đã được duyệt
@@ -593,6 +597,8 @@ class PurchaseOrderRequestController extends Controller
             'items.*.quantity' => 'required|integer|min:1',
             'note' => 'nullable|string|max:2000',
             'cpq_number' => 'required|string|max:255',
+            'quote_id' => 'nullable|string|max:255',
+            'tradeup_id' => 'nullable|string|max:255',
             'currency_id' => 'required|exists:currencies,id',
             'exchange_rate' => 'required|numeric|min:0',
             'payment_terms' => 'nullable|string|max:50',
@@ -639,6 +645,8 @@ class PurchaseOrderRequestController extends Controller
             $po = PurchaseOrder::create([
                 'code' => PurchaseOrder::generateCode($vendor->name),
                 'cpq_number' => $validated['cpq_number'] ?? null,
+                'quote_id' => PurchaseOrder::resolveQuoteId($validated, $prItemsForCurrency),
+                'tradeup_id' => trim((string) ($validated['tradeup_id'] ?? '')) ?: null,
                 'supplier_id' => $vendor->id,
                 'order_date' => now(),
                 'status' => 'pending_approval', // Chờ duyệt PO
@@ -749,6 +757,8 @@ class PurchaseOrderRequestController extends Controller
             'items.*.quantity' => 'required|integer|min:1',
             'note' => 'nullable|string|max:2000',
             'cpq_number' => 'nullable|string|max:255',
+            'quote_id' => 'nullable|string|max:255',
+            'tradeup_id' => 'nullable|string|max:255',
             'currency_id' => 'required|exists:currencies,id',
             'exchange_rate' => 'required|numeric|min:0',
             'payment_terms' => 'nullable|string|max:50',
@@ -761,9 +771,13 @@ class PurchaseOrderRequestController extends Controller
             $paymentTerms = $validated['payment_terms'] ?? ($isFortinet ? 'net45' : 'net30');
             
             // Luôn tạo MỚI một đơn nháp (không tự gộp theo hãng)
+            $prItemsForQuote = SaleOrderRequestItem::whereIn('id', array_column($validated['items'], 'pr_item_id'))
+                ->with('saleItem', 'saleOrderRequest.sale')->get();
             $po = PurchaseOrder::create([
                 'code' => PurchaseOrder::generateCode($vendor->name),
                 'cpq_number' => $validated['cpq_number'] ?: 'CPQ/draft',
+                'quote_id' => PurchaseOrder::resolveQuoteId($validated, $prItemsForQuote),
+                'tradeup_id' => trim((string) ($validated['tradeup_id'] ?? '')) ?: null,
                 'supplier_id' => $vendor->id,
                 'order_date' => now(),
                 'status' => 'draft',
@@ -859,6 +873,8 @@ class PurchaseOrderRequestController extends Controller
     {
         $validated = $request->validate([
             'cpq_number' => 'required|string|max:255',
+            'quote_id' => 'nullable|string|max:255',
+            'tradeup_id' => 'nullable|string|max:255',
             'note' => 'nullable|string|max:2000',
             'payment_terms' => 'nullable|string|max:50',
         ]);
@@ -884,8 +900,13 @@ class PurchaseOrderRequestController extends Controller
             }
 
             // Cập nhật thông tin và đổi trạng thái sang pending_approval (chờ duyệt)
+            $prItemsForQuote = $po->items->map(fn ($it) => $it->saleOrderRequestItem)->filter();
             $updateData = [
                 'cpq_number' => $validated['cpq_number'],
+                'quote_id' => PurchaseOrder::resolveQuoteId($validated, $prItemsForQuote) ?? $po->quote_id,
+                'tradeup_id' => array_key_exists('tradeup_id', $validated)
+                    ? (trim((string) ($validated['tradeup_id'] ?? '')) ?: null)
+                    : $po->tradeup_id,
                 'note' => $validated['note'] ?: $po->note,
                 'status' => 'pending_approval',
                 'order_date' => now(), // Đặt ngày đặt hàng thực tế khi xác nhận

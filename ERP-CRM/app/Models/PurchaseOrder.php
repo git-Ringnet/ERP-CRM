@@ -13,7 +13,7 @@ class PurchaseOrder extends Model
     use HasFactory, LogsActivity;
 
     protected $fillable = [
-        'code', 'cpq_number', 'supplier_id', 'supplier_quotation_id', 'sale_id', 'awaiting_so_link', 'order_date', 'expected_delivery',
+        'code', 'cpq_number', 'quote_id', 'tradeup_id', 'supplier_id', 'supplier_quotation_id', 'sale_id', 'awaiting_so_link', 'order_date', 'expected_delivery',
         'actual_delivery', 'expected_arrival_date', 'manufacturer_release_date',
         'delivery_address', 'subtotal', 'discount_percent', 'discount_amount',
         'shipping_cost', 'other_cost', 'vat_percent', 'vat_amount', 'total', 'paid_amount',
@@ -92,6 +92,31 @@ class PurchaseOrder extends Model
     public function currency(): BelongsTo
     {
         return $this->belongsTo(Currency::class);
+    }
+
+    /**
+     * Resolve Quote ID from input; defaults to 'Newbuy' for pure Newbuy items when left blank.
+     */
+    public static function resolveQuoteId(array $validated, $prItems = null): ?string
+    {
+        $quoteId = trim((string) ($validated['quote_id'] ?? ''));
+        if ($quoteId !== '') {
+            return $quoteId;
+        }
+
+        if ($prItems && $prItems->isNotEmpty()) {
+            $hasSpecial = $prItems->contains(function ($item) {
+                $dealItemType = strtolower((string) ($item->saleItem?->deal_item_type ?? ''));
+                $dealType = strtolower((string) ($item->saleOrderRequest?->sale?->deal_type ?? ''));
+                return in_array($dealItemType, ['renewal', 'coterm', 'trade_up'], true)
+                    || in_array($dealType, ['renewal', 'coterm', 'trade_up'], true);
+            });
+            if (!$hasSpecial) {
+                return 'Newbuy';
+            }
+        }
+
+        return null;
     }
 
     public function supplier(): BelongsTo
