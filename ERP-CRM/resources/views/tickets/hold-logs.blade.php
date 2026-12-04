@@ -62,7 +62,7 @@
                 <i class="fas fa-user-lock text-blue-500 mr-2"></i>
                 Tổng hợp hàng đang giữ theo Sales
             </h3>
-            <span class="bg-blue-100 text-blue-800 text-xs font-bold px-2 py-0.5 rounded-full">{{ ($activeHolds ?? collect())->sum('quantity') }}</span>
+            <span class="bg-blue-100 text-blue-800 text-xs font-bold px-2 py-0.5 rounded-full">{{ number_format($activeHoldsTotalQty ?? 0) }}</span>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-sm text-left">
@@ -77,7 +77,7 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100">
-                    @forelse(($activeHolds ?? collect()) as $held)
+                    @forelse($activeHolds as $held)
                         <tr class="hover:bg-gray-50">
                             <td class="px-4 py-2.5 font-semibold text-blue-700">{{ $held->borrower }}</td>
                             <td class="px-4 py-2.5 font-mono text-gray-800">{{ $held->product?->code }}</td>
@@ -94,6 +94,11 @@
                 </tbody>
             </table>
         </div>
+        @if($activeHolds->hasPages())
+            <div class="px-4 py-3 border-t border-gray-200">
+                {{ $activeHolds->links() }}
+            </div>
+        @endif
     </div>
 
     <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">

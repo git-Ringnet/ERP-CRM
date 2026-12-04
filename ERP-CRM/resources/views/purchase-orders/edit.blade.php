@@ -35,22 +35,12 @@
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Quote ID</label>
-                <input type="text" name="quote_id" value="{{ old('quote_id', $purchaseOrder->quote_id) }}" placeholder="Quote ID / Newbuy"
+                <input type="text" name="quote_id" value="{{ old('quote_id', $purchaseOrder->quote_id) }}" placeholder="Renewal/Coterm hoặc Newbuy"
                     class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-purple-500 focus:border-purple-500">
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Tradeup ID</label>
-                <input type="text" name="tradeup_id" value="{{ old('tradeup_id', $purchaseOrder->tradeup_id) }}" placeholder="Tradeup ID"
-                    class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-purple-500 focus:border-purple-500">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Quote ID</label>
-                <input type="text" name="quote_id" value="{{ old('quote_id', $purchaseOrder->quote_id) }}"
-                    class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-purple-500 focus:border-purple-500">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Tradeup ID</label>
-                <input type="text" name="tradeup_id" value="{{ old('tradeup_id', $purchaseOrder->tradeup_id) }}"
+                <input type="text" name="tradeup_id" value="{{ old('tradeup_id', $purchaseOrder->tradeup_id) }}" placeholder="Nhập nếu là Trade up"
                     class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-purple-500 focus:border-purple-500">
             </div>
             <div>

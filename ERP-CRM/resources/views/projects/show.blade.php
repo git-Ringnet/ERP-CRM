@@ -3044,6 +3044,14 @@ Ghi chú dự án: {{ $project->note ?: 'Không có' }}
 - AM phụ trách (Distributor AM): {{ $project->manager->name ?? $project->distributor_am ?? 'N/A' }}
 - Ngày đăng ký (Deal Reg Date): {{ $project->created_at ? $project->created_at->format('d/m/Y') : '' }}
 - Dự kiến chốt (Expected Close Date): {{ $project->end_date ? $project->end_date->format('d/m/Y') : 'N/A' }}
+@if($project->deal_type)
+- Loại Deal (Deal Type): {{ $project->deal_type === 'new_buy' ? 'New Buy' : 'Trade Up' }}
+@endif
+@if($project->deal_type !== 'new_buy' && $project->sn_numbers)
+- S/N thiết bị cũ (Trade Up Serial Number): {{ preg_replace('/\s*[\r\n]+\s*/', ', ', trim($project->sn_numbers)) }}
+@elseif($project->sn_numbers)
+- Note (Fortinet Dealreg): {{ preg_replace('/\s*[\r\n]+\s*/', ', ', trim($project->sn_numbers)) }}
+@endif
 @if($project->net_to_tech_horizon)
 - Net to FTN: {{ number_format($project->net_to_tech_horizon, 2) }} USD
 @endif

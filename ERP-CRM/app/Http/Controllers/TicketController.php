@@ -157,7 +157,10 @@ class TicketController extends Controller
         if ($request->filled('product_id')) {
             $activeHoldsQuery->where('product_id', $request->product_id);
         }
-        $activeHolds = $activeHoldsQuery->orderBy('borrower')->orderBy('product_id')->get();
+        $activeHoldsTotalQty = (clone $activeHoldsQuery)->sum('quantity');
+        $activeHolds = $activeHoldsQuery->orderBy('borrower')->orderBy('product_id')->orderBy('id')
+            ->paginate(50, ['*'], 'holds_page')
+            ->withQueryString();
 
         $selectedProduct = $request->filled('product_id') ? Product::find($request->product_id, ['id', 'code', 'name']) : null;
         $users = User::whereIn('id', ProductItemBorrowLog::select('from_user_id')->whereNotNull('from_user_id'))
@@ -165,7 +168,7 @@ class TicketController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
-        return view('tickets.hold-logs', compact('logs', 'selectedProduct', 'users', 'activeHolds'));
+        return view('tickets.hold-logs', compact('logs', 'selectedProduct', 'users', 'activeHolds', 'activeHoldsTotalQty'));
     }
 
     /**

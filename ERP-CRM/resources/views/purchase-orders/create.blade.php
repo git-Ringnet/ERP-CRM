@@ -51,16 +51,6 @@
             </div>
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Quote ID</label>
-                <input type="text" name="quote_id" value="{{ old('quote_id') }}" placeholder="Quote ID / Newbuy"
-                    class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-purple-500 focus:border-purple-500">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Tradeup ID</label>
-                <input type="text" name="tradeup_id" value="{{ old('tradeup_id') }}" placeholder="Tradeup ID (nếu có)"
-                    class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-purple-500 focus:border-purple-500">
-            </div>
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1">Quote ID</label>
                 <input type="text" name="quote_id" value="{{ old('quote_id') }}" placeholder="Renewal/Coterm hoặc Newbuy"
                     class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-purple-500 focus:border-purple-500">
             </div>

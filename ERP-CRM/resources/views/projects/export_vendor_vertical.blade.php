@@ -121,7 +121,7 @@
     </tr>
     <tr>
         <td style="font-weight: bold; background-color: #F1F5F9;">Loại Deal (Deal Type)</td>
-        <td colspan="2">{{ $project->deal_type ? strtoupper($project->deal_type) : 'Standard' }}</td>
+        <td colspan="2">{{ $project->deal_type ? ($project->deal_type === 'new_buy' ? 'New Buy' : 'Trade Up') : 'N/A' }}</td>
         <td style="font-weight: bold; background-color: #F1F5F9;">Ngày chốt dự kiến (Close Date)</td>
         <td colspan="2">{{ $project->end_date ? $project->end_date->format('d/m/Y') : 'N/A' }}</td>
     </tr>
@@ -139,7 +139,7 @@
     @endif
     @if($project->sn_numbers)
     <tr>
-        <td style="font-weight: bold; background-color: #F1F5F9;">Note / Serial cũ (Trade-Up/Renewal)</td>
+        <td style="font-weight: bold; background-color: #F1F5F9;">{{ $project->deal_type === 'new_buy' ? 'Note (Fortinet Dealreg)' : 'S/N thiết bị cũ (Trade Up Serial Number)' }}</td>
         <td colspan="5">{{ $project->sn_numbers }}</td>
     </tr>
     @endif

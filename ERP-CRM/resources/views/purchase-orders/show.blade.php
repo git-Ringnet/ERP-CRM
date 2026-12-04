@@ -592,15 +592,6 @@
                     <p class="font-medium text-gray-800">{{ $purchaseOrder->tradeup_id ?: '-' }}</p>
                 </div>
                 <div>
-                    <p class="text-sm text-gray-500">Quote ID / Tradeup ID</p>
-                    <p class="font-medium text-gray-800 text-sm">
-                        {{ $purchaseOrder->quote_id ?: '-' }}
-                        @if($purchaseOrder->tradeup_id)
-                            <span class="block text-xs text-indigo-700">Tradeup: {{ $purchaseOrder->tradeup_id }}</span>
-                        @endif
-                    </p>
-                </div>
-                <div>
                     <p class="text-sm text-gray-500">Nhà cung cấp</p>
                     <p class="font-medium">{{ $purchaseOrder->supplier->name }}</p>
                 </div>

@@ -196,12 +196,6 @@ class SalesRevenue extends Model
         if ($po->quote_id || $po->tradeup_id) {
             $this->quote_id = $po->quote_id ?: $po->tradeup_id;
         }
-        if ($po->quote_id || $po->tradeup_id) {
-            $this->quote_id = $po->quote_id ?: $po->tradeup_id;
-        }
-        if ($po->quote_id || $po->tradeup_id) {
-            $this->quote_id = $po->quote_id ?: $po->tradeup_id;
-        }
 
         // Warehouse status from received quantity
         if ($poItem->received_quantity >= $poItem->quantity) {
