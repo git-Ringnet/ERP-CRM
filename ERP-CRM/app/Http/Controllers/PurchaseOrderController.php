@@ -181,6 +181,18 @@ class PurchaseOrderController extends Controller
             'cpq_number' => 'CPQ đơn hàng',
         ]);
 
+        // Chặn tạo PO cho đơn bán đang chờ BOD duyệt hủy / đã hủy
+        $reqItemIds = collect($validated['items'])->pluck('sale_order_request_item_id')->filter()->all();
+        $saleIdsForPo = \App\Models\SaleOrderRequestItem::whereIn('sale_order_request_items.id', $reqItemIds)
+            ->join('sale_order_requests', 'sale_order_requests.id', '=', 'sale_order_request_items.sale_order_request_id')
+            ->pluck('sale_order_requests.sale_id')
+            ->push($request->sale_id);
+        try {
+            \App\Services\SaleCancellationPurchaseGuard::assertCanOrder($saleIdsForPo);
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
         DB::beginTransaction();
         try {
             $order = PurchaseOrder::create([
@@ -476,6 +488,10 @@ class PurchaseOrderController extends Controller
             return back()->with('error', 'Đơn hàng không ở trạng thái nháp!');
         }
 
+        if ($blockedMsg = $this->saleCancellationBlockMessage($purchaseOrder)) {
+            return back()->with('error', $blockedMsg);
+        }
+
         $purchaseOrder->update([
             'status' => 'pending_approval',
             'order_date' => now(),
@@ -494,6 +510,10 @@ class PurchaseOrderController extends Controller
 
         if ($purchaseOrder->status !== 'pending_approval') {
             return back()->with('error', 'Đơn hàng không ở trạng thái chờ duyệt!');
+        }
+
+        if ($blockedMsg = $this->saleCancellationBlockMessage($purchaseOrder)) {
+            return back()->with('error', $blockedMsg);
         }
 
         $purchaseOrder->update([
@@ -753,6 +773,7 @@ class PurchaseOrderController extends Controller
                 if ($reqItem->is_cancelled) {
                     throw new \RuntimeException('Dòng yêu cầu này đã bị hủy.');
                 }
+                \App\Services\SaleCancellationPurchaseGuard::assertCanOrder([$reqItem->saleOrderRequest->sale_id]);
 
                 $qty = (float) ($item->ordered_quantity ?: $item->quantity);
                 $remaining = (float) $reqItem->remaining_order_quantity;
@@ -919,7 +940,7 @@ class PurchaseOrderController extends Controller
             // 🔥 Kiểm tra xem toàn bộ SO đã đủ hàng chưa → gửi notification tổng hợp
             $this->checkAndNotifyOrderComplete($purchaseOrder);
 
-            return back()->with('success', $msg);
+            return $this->withSaleCancellationWarning(back()->with('success', $msg), $purchaseOrder);
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage());
@@ -979,7 +1000,7 @@ class PurchaseOrderController extends Controller
 
             $this->checkAndNotifyOrderComplete($purchaseOrder);
 
-            return back()->with('success', 'Đã nhận đủ hàng thành công!');
+            return $this->withSaleCancellationWarning(back()->with('success', 'Đã nhận đủ hàng thành công!'), $purchaseOrder);
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage());
@@ -1000,6 +1021,12 @@ class PurchaseOrderController extends Controller
         $validated = $request->validate([
             'sale_id' => ['required', 'exists:sales,id'],
         ], [], ['sale_id' => 'Đơn hàng bán']);
+
+        try {
+            \App\Services\SaleCancellationPurchaseGuard::assertCanOrder([$validated['sale_id']]);
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         $purchaseOrder->update(['sale_id' => $validated['sale_id']]);
         $purchaseOrder->load('sale');
@@ -1404,6 +1431,32 @@ class PurchaseOrderController extends Controller
 
         $statusMsg = $isHold ? 'Đã đặt trạng thái Hold cho đơn mua hàng.' : 'Đã gỡ trạng thái Hold.';
         return back()->with('success', $statusMsg);
+    }
+
+    /**
+     * Thông báo lỗi nếu PO có hàng của đơn bán đang chờ BOD duyệt hủy / đã hủy (dùng cho PO chưa đặt NCC).
+     */
+    private function saleCancellationBlockMessage(PurchaseOrder $purchaseOrder): ?string
+    {
+        try {
+            \App\Services\SaleCancellationPurchaseGuard::assertCanOrder(
+                \App\Services\SaleCancellationPurchaseGuard::linkedSaleIds($purchaseOrder)
+            );
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        return null;
+    }
+
+    /**
+     * Cảnh báo nhập kho khi PO có hàng của đơn bán đang chờ duyệt hủy / đã hủy (vẫn cho nhập).
+     */
+    private function withSaleCancellationWarning($response, PurchaseOrder $purchaseOrder)
+    {
+        $warning = \App\Services\SaleCancellationPurchaseGuard::warningForPurchaseOrder($purchaseOrder);
+
+        return $warning ? $response->with('warning', e($warning)) : $response;
     }
 
     /**
@@ -2040,7 +2093,7 @@ class PurchaseOrderController extends Controller
                 ? "Đã xác nhận nhận {$updated} sản phẩm. Đơn hàng đã đủ hàng!" 
                 : "Đã xác nhận nhận {$updated} sản phẩm.";
 
-            return back()->with('success', $msg);
+            return $this->withSaleCancellationWarning(back()->with('success', $msg), $purchaseOrder);
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage());

@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Inventory;
 use App\Models\Warehouse;
 use App\Models\ProductItem;
+use App\Models\PurchaseOrder;
+use App\Models\Currency;
 use App\Models\InventoryCustomColumn;
 use App\Services\InventoryService;
 use Illuminate\Http\Request;
@@ -37,7 +39,9 @@ class InventoryController extends Controller
             'product', 
             'warehouse', 
             'import.supplier',
+            'import.items',
             'import.purchaseOrder.supplier',
+            'import.purchaseOrder.currency',
             'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.creator', 
             'import.purchaseOrder.sale.project'
         ])
@@ -54,6 +58,7 @@ class InventoryController extends Controller
             DB::raw('MAX(product_items.import_id) as import_id'),
             'product_items.warehouse_id',
             DB::raw('SUM(product_items.quantity) as quantity'),
+            DB::raw('MAX(product_items.cost_usd) as cost_usd'),
             DB::raw('GROUP_CONCAT(product_items.sku ORDER BY product_items.sku SEPARATOR ", ") as sku'),
             DB::raw('GROUP_CONCAT(product_items.id) as item_ids'),
             // id::S/N từng thiết bị, cho popup sửa Số PO riêng từng S/N
@@ -214,19 +219,19 @@ class InventoryController extends Controller
 
         // Paginate separate lists
         $projectItems = $activeTab === 'project' 
-            ? $projectQuery->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_project')
+            ? (clone $projectQuery)->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_project')
             : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'page_project']);
 
         $runrateItems = $activeTab === 'runrate' 
-            ? $runrateQuery->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_runrate')
+            ? (clone $runrateQuery)->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_runrate')
             : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'page_runrate']);
 
         $licenseItems = $activeTab === 'license' 
-            ? $licenseQuery->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_license')
+            ? (clone $licenseQuery)->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_license')
             : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'page_license']);
 
         $rmodelItems = $activeTab === 'rmodel' 
-            ? $rmodelQuery->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_rmodel')
+            ? (clone $rmodelQuery)->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_rmodel')
             : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'page_rmodel']);
 
         // Keep each visible page scannable. Project stock is arranged by its
@@ -247,6 +252,10 @@ class InventoryController extends Controller
                         $item->borrower_display = collect($allocations)
                             ->map(fn ($quantity, $label) => "{$label} ({$quantity})")
                             ->implode(', ');
+
+                        [$unitImportPrice, $isUsdImport] = $this->resolveItemImportPrice($item);
+                        $item->unit_import_price = $unitImportPrice;
+                        $item->import_price_is_usd = $isUsdImport;
 
                         return $item;
                     })
@@ -274,8 +283,32 @@ class InventoryController extends Controller
         // Chế độ "Theo PO" (danh sách chi tiết ở trên) vẫn giữ để xem PO, S/N.
         $runrateView = $request->get('runrate_view', 'model') === 'po' ? 'po' : 'model';
         $runrateModelRows = null;
+        $filteredSummary = [
+            'total_rows' => 0,
+            'total_quantity' => 0,
+            'total_held_qty' => 0,
+            'total_available_qty' => 0,
+            'total_import_usd' => 0.0,
+            'total_import_vnd' => 0.0,
+        ];
+
         if ($activeTab === 'runrate' && $runrateView === 'model' && $runrateWarehouseId) {
-            $runrateModelRows = $this->runrateModelSummary($request, $runrateWarehouseId);
+            [$runrateModelRows, $filteredSummary] = $this->runrateModelSummary($request, $runrateWarehouseId);
+        } elseif (isset($tabQueries[$activeTab])) {
+            $allFilteredRows = (clone $tabQueries[$activeTab])->get();
+            $filteredSummary['total_rows'] = $allFilteredRows->count();
+            foreach ($allFilteredRows as $row) {
+                $qty = (int) $row->quantity;
+                $filteredSummary['total_quantity'] += $qty;
+                [$unitPrice, $isUsd] = $this->resolveItemImportPrice($row);
+                if ($unitPrice > 0) {
+                    if ($isUsd) {
+                        $filteredSummary['total_import_usd'] += $qty * $unitPrice;
+                    } else {
+                        $filteredSummary['total_import_vnd'] += $qty * $unitPrice;
+                    }
+                }
+            }
         }
 
         // Load custom columns definitions
@@ -315,8 +348,36 @@ class InventoryController extends Controller
             'activeTab',
             'tabCounts',
             'runrateView',
-            'runrateModelRows'
+            'runrateModelRows',
+            'filteredSummary'
         ));
+    }
+
+    /**
+     * Resolve unit import price and currency flag for an inventory row.
+     */
+    private function resolveItemImportPrice($item): array
+    {
+        $costUsd = (float) ($item->cost_usd ?? 0);
+        if ($costUsd > 0) {
+            return [$costUsd, true];
+        }
+
+        $impItem = $item->import?->items?->firstWhere('product_id', $item->product_id);
+        $po = $item->import?->purchaseOrder;
+        $poPrice = (float) ($po?->items?->where('product_id', $item->product_id)->firstWhere('unit_price', '>', 0)?->unit_price ?? 0);
+
+        // Hàng từ PO: lấy đơn giá trên PO, loại tiền theo PO::isVndPriced (PO cũ lưu VND nhưng giá là USD vẫn tính USD).
+        // Không dùng giá trên phiếu nhập vì tuỳ luồng nhận hàng, giá đó lúc lưu theo tiền PO, lúc đã quy ra VND.
+        if ($poPrice > 0) {
+            return [$poPrice, !$po->isVndPriced()];
+        }
+
+        // Hàng không qua PO (nhập Excel / nhập tay): đơn giá < 100.000 là giá USD.
+        $unitPrice = (float) ($impItem?->cost ?: ($impItem?->warehouse_price ?: 0));
+        $isUsd = $unitPrice < PurchaseOrder::VND_PRICED_THRESHOLD;
+
+        return [$unitPrice, $isUsd];
     }
 
     /**
@@ -363,6 +424,38 @@ class InventoryController extends Controller
                 $q->where(fn ($w) => $w->where('i.supplier_id', $request->vendor_id)->orWhere('po.supplier_id', $request->vendor_id));
             });
 
+        $poPriceExpr = "(SELECT x.unit_price FROM purchase_order_items x WHERE x.purchase_order_id = po.id AND x.product_id = pi.product_id AND x.unit_price > 0 ORDER BY x.id LIMIT 1)";
+        $importPriceExpr = "(SELECT COALESCE(NULLIF(ii.cost, 0), ii.warehouse_price, 0) FROM import_items ii WHERE ii.import_id = pi.import_id AND ii.product_id = pi.product_id LIMIT 1)";
+        $unitPriceExpr = "COALESCE(NULLIF(pi.cost_usd, 0), {$poPriceExpr}, {$importPriceExpr}, 0)";
+        // Cùng quy tắc với resolveItemImportPrice / PurchaseOrder::isVndPriced
+        $baseCurrencyId = (int) Currency::getBaseCurrencyId();
+        $vndThreshold = PurchaseOrder::VND_PRICED_THRESHOLD;
+        $vndMinPrice = PurchaseOrder::VND_MIN_UNIT_PRICE;
+        $poIsVndExpr = "(COALESCE(po.currency_id, {$baseCurrencyId}) = {$baseCurrencyId} AND COALESCE(po.exchange_rate, 0) <= 1
+            AND COALESCE((SELECT MAX(x.unit_price) >= {$vndThreshold} AND MIN(x.unit_price) >= {$vndMinPrice}
+                FROM purchase_order_items x WHERE x.purchase_order_id = po.id AND x.unit_price > 0), 0) = 1)";
+        $isUsdExpr = "(COALESCE(pi.cost_usd, 0) > 0 OR (CASE WHEN {$poPriceExpr} IS NOT NULL THEN NOT {$poIsVndExpr} ELSE {$unitPriceExpr} < {$vndThreshold} END))";
+
+        $allMatchingSummary = $base()
+            ->select(
+                DB::raw('COUNT(DISTINCT p.id) as total_rows'),
+                DB::raw('COALESCE(SUM(pi.quantity), 0) as total_quantity'),
+                DB::raw("COALESCE({$heldQty}, 0) as total_held_qty"),
+                DB::raw("COALESCE({$cqQty}, 0) as total_cq_qty"),
+                DB::raw("COALESCE(SUM(CASE WHEN {$isUsdExpr} THEN pi.quantity * {$unitPriceExpr} ELSE 0 END), 0) as total_import_usd"),
+                DB::raw("COALESCE(SUM(CASE WHEN NOT {$isUsdExpr} THEN pi.quantity * {$unitPriceExpr} ELSE 0 END), 0) as total_import_vnd")
+            )
+            ->first();
+
+        $summary = [
+            'total_rows' => (int) ($allMatchingSummary->total_rows ?? 0),
+            'total_quantity' => (int) ($allMatchingSummary->total_quantity ?? 0),
+            'total_held_qty' => (int) ($allMatchingSummary->total_held_qty ?? 0),
+            'total_available_qty' => (int) ($allMatchingSummary->total_quantity ?? 0) - (int) ($allMatchingSummary->total_held_qty ?? 0) - (int) ($allMatchingSummary->total_cq_qty ?? 0),
+            'total_import_usd' => (float) ($allMatchingSummary->total_import_usd ?? 0),
+            'total_import_vnd' => (float) ($allMatchingSummary->total_import_vnd ?? 0),
+        ];
+
         $rows = $base()
             ->groupBy('p.id', 'p.code', 'p.name')
             ->select(
@@ -372,7 +465,10 @@ class InventoryController extends Controller
                 DB::raw('SUM(pi.quantity) as total_qty'),
                 DB::raw("{$heldQty} as held_qty"),
                 DB::raw("{$cqQty} as cq_qty"),
-                DB::raw("COUNT(DISTINCT {$poKey}) as po_count")
+                DB::raw("COUNT(DISTINCT {$poKey}) as po_count"),
+                // Tách giá USD / VND, không lấy trung bình lẫn 2 loại tiền
+                DB::raw("AVG(CASE WHEN {$isUsdExpr} THEN NULLIF({$unitPriceExpr}, 0) END) as avg_import_usd"),
+                DB::raw("AVG(CASE WHEN NOT {$isUsdExpr} THEN NULLIF({$unitPriceExpr}, 0) END) as avg_import_vnd")
             )
             ->orderBy('p.code')
             ->paginate(20, ['*'], 'page_runrate_model')
@@ -380,7 +476,7 @@ class InventoryController extends Controller
 
         $productIds = $rows->getCollection()->pluck('product_id')->all();
         if (empty($productIds)) {
-            return $rows;
+            return [$rows, $summary];
         }
 
         // Tính PO từng dòng ở truy vấn con rồi mới gom: ONLY_FULL_GROUP_BY không nhận GROUP BY theo biểu thức COALESCE
@@ -412,12 +508,14 @@ class InventoryController extends Controller
             $row->held_qty = (int) $row->held_qty;
             $row->cq_qty = (int) $row->cq_qty;
             $row->available_qty = $row->total_qty - $row->held_qty - $row->cq_qty;
+            $row->avg_import_usd = (float) ($row->avg_import_usd ?? 0);
+            $row->avg_import_vnd = (float) ($row->avg_import_vnd ?? 0);
             $row->po_breakdown = $byPo->get($row->product_id, collect());
             $row->holders = $byHolder->get($row->product_id, collect());
             return $row;
         });
 
-        return $rows;
+        return [$rows, $summary];
     }
 
     /**

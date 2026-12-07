@@ -34,7 +34,7 @@
         <!-- 1. STICKY HEADER FILTER BAR (BỘ LỌC ĐIỀU HÀNH 2 TẦNG CHUYÊN NGHIỆP) -->
         <!-- ========================================================================= -->
         <div
-            class="sticky top-0 z-40 bg-white/95 backdrop-blur-md shadow-md rounded-2xl p-5 border border-slate-200 transition-all duration-200 space-y-4">
+            class="sticky top-0 z-20 bg-white/95 backdrop-blur-md shadow-md rounded-2xl p-5 border border-slate-200 transition-all duration-200 space-y-4">
             <!-- TOP ROW: TITLE & QUICK PERIOD / ACTIONS -->
             <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
                 <!-- Left Info -->
@@ -1035,6 +1035,14 @@
                         </tbody>
                     </table>
                 </div>
+                <div class="p-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 flex flex-wrap justify-between items-center gap-3">
+                    <span>Hiển thị <strong x-text="filteredOrdersList.length"></strong> đơn hàng</span>
+                    <div class="flex flex-wrap items-center gap-4 font-bold text-slate-700">
+                        <span>Tổng doanh số: <span class="text-indigo-600" x-text="formatCurrency(calculateFilteredOrdersTotals().revenue)"></span></span>
+                        <span>Tổng Margin: <span class="text-emerald-600" x-text="formatCurrency(calculateFilteredOrdersTotals().margin)"></span></span>
+                        <span>Tổng công nợ: <span class="text-amber-600" x-text="formatCurrency(calculateFilteredOrdersTotals().debt)"></span></span>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -1193,6 +1201,13 @@
                             </template>
                         </tbody>
                     </table>
+                </div>
+                <div class="p-3 bg-slate-50 border-t border-slate-200 text-xs text-slate-600 flex flex-wrap justify-between items-center gap-3">
+                    <span>Hiển thị <strong x-text="(detailed_inventory.items || []).length"></strong> mặt hàng tồn kho</span>
+                    <div class="flex flex-wrap items-center gap-4 font-bold text-slate-700">
+                        <span>Tổng SL tồn: <span class="text-slate-900" x-text="calculateFilteredInventoryTotals().stock.toLocaleString('vi-VN')"></span></span>
+                        <span>Tổng giá trị tồn: <span class="text-teal-700" x-text="formatUSD(calculateFilteredInventoryTotals().value)"></span></span>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1781,6 +1796,23 @@
 
                 calculateFilteredDealsTotal() {
                     return this.filteredDealsList.reduce((acc, cur) => acc + (cur.deal_value || 0), 0);
+                },
+
+                calculateFilteredOrdersTotals() {
+                    return this.filteredOrdersList.reduce((acc, o) => {
+                        acc.revenue += Number(o.revenue || 0);
+                        acc.margin += Number(o.margin || 0);
+                        acc.debt += Number(o.debt || 0);
+                        return acc;
+                    }, { revenue: 0, margin: 0, debt: 0 });
+                },
+
+                calculateFilteredInventoryTotals() {
+                    return (this.detailed_inventory.items || []).reduce((acc, it) => {
+                        acc.stock += Number(it.stock || 0);
+                        acc.value += Number(it.total_value || 0);
+                        return acc;
+                    }, { stock: 0, value: 0 });
                 },
 
                 // Sales Orders Filters

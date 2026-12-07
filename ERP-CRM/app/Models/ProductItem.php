@@ -259,6 +259,9 @@ class ProductItem extends Model
             ->join('sale_order_request_items as cq_sori', 'cq_sori.id', '=', 'cq_poi.sale_order_request_item_id')
             ->join('sale_items as cq_si', 'cq_si.id', '=', 'cq_sori.sale_item_id')
             ->join('sale_order_requests as cq_sor', 'cq_sor.id', '=', 'cq_sori.sale_order_request_id')
+            // Đơn bán đã hủy thì nhả khoá: thiết bị thành hàng tồn tự do, giữ / xuất cho đơn khác được
+            ->join('sales as cq_s', 'cq_s.id', '=', 'cq_sor.sale_id')
+            ->where('cq_s.status', '<>', 'cancelled')
             ->whereColumn('cq_i.id', 'product_items.import_id')
             ->where('cq_i.reference_type', 'purchase_order')
             ->whereIn('cq_si.deal_item_type', self::PO_LOCKED_DEAL_ITEM_TYPES)

@@ -213,6 +213,43 @@
             @include('inventory.partials.runrate-view-toggle')
         @endif
 
+        @if(isset($filteredSummary))
+            <div id="inventory-filtered-summary" class="mx-4 mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    <p class="text-[11px] font-medium text-slate-500 uppercase">Tổng dòng (theo lọc)</p>
+                    <p class="text-base font-bold text-slate-900">{{ number_format($filteredSummary['total_rows'] ?? 0) }}</p>
+                </div>
+                <div class="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+                    <p class="text-[11px] font-medium text-blue-600 uppercase">Tổng SL tồn (theo lọc)</p>
+                    <p class="text-base font-bold text-blue-900">{{ number_format($filteredSummary['total_quantity'] ?? 0) }}</p>
+                </div>
+                @if($activeTab === 'runrate' && ($runrateView ?? 'model') === 'model')
+                    <div class="bg-teal-50 border border-teal-200 rounded-lg px-3 py-2">
+                        <p class="text-[11px] font-medium text-teal-600 uppercase">Đã giữ / Khả dụng</p>
+                        <p class="text-base font-bold text-teal-900">
+                            <span class="text-orange-700">{{ number_format($filteredSummary['total_held_qty'] ?? 0) }}</span>
+                            <span class="text-slate-400 mx-1">/</span>
+                            <span class="text-teal-700">{{ number_format($filteredSummary['total_available_qty'] ?? 0) }}</span>
+                        </p>
+                    </div>
+                @else
+                    <div class="bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
+                        <p class="text-[11px] font-medium text-indigo-600 uppercase">Tổng giá trị nhập (VND)</p>
+                        <p class="text-base font-bold text-indigo-900">{{ number_format($filteredSummary['total_import_vnd'] ?? 0, 0, ',', '.') }}đ</p>
+                    </div>
+                @endif
+                <div class="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                    <p class="text-[11px] font-medium text-emerald-600 uppercase">Tổng giá trị nhập (USD)</p>
+                    <p class="text-base font-bold text-emerald-900">
+                        ${{ number_format($filteredSummary['total_import_usd'] ?? 0, 2, ',', '.') }}
+                        @if($activeTab === 'runrate' && ($runrateView ?? 'model') === 'model' && ($filteredSummary['total_import_vnd'] ?? 0) > 0)
+                            <span class="block text-xs font-semibold text-emerald-700">{{ number_format($filteredSummary['total_import_vnd'], 0, ',', '.') }}đ</span>
+                        @endif
+                    </p>
+                </div>
+            </div>
+        @endif
+
         @if($activeTab === 'runrate' && ($runrateView ?? 'model') === 'model' && $runrateModelRows)
             @include('inventory.partials.runrate-model-summary', ['rows' => $runrateModelRows])
 
@@ -237,6 +274,7 @@
                             <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase w-12">STT</th>
                             <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase min-w-[200px]">Tên thiết bị</th>
                             <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase w-16">Số lượng</th>
+                            <th class="px-3 py-2.5 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Giá nhập</th>
                             <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase min-w-[120px]">Kho</th>
                             <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase min-w-[150px]">Hãng / NCC</th>
                             <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Người đặt hàng</th>
@@ -278,7 +316,7 @@
                         @php
                             $lastVendorKey = null;
                             $lastProjectStockGroupKey = null;
-                            $columnCount = 9 + (in_array($activeTab, ['runrate', 'license']) ? 2 : 0) + ($activeTab === 'license' ? 2 : 0) + $cols->count();
+                            $columnCount = 10 + (in_array($activeTab, ['runrate', 'license']) ? 2 : 0) + ($activeTab === 'license' ? 2 : 0) + $cols->count();
                             $canEditItemPoCode = auth()->user()?->hasAnyRole(['super_admin', 'admin']);
                         @endphp
                         @forelse($items as $item)
@@ -369,6 +407,17 @@
                                 </td>
                                 <td class="px-3 py-2 text-center text-gray-900 font-medium">
                                     {{ $item->quantity }}
+                                </td>
+                                <td class="px-3 py-2 text-right whitespace-nowrap text-gray-800 font-medium">
+                                    @if(($item->unit_import_price ?? 0) > 0)
+                                        @if($item->import_price_is_usd)
+                                            ${{ number_format($item->unit_import_price, 2, ',', '.') }}
+                                        @else
+                                            {{ number_format($item->unit_import_price, 0, ',', '.') }}đ
+                                        @endif
+                                    @else
+                                        <span class="text-gray-400">-</span>
+                                    @endif
                                 </td>
                                 <td class="px-3 py-2 text-gray-700 font-medium">
                                     <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700">
@@ -520,6 +569,7 @@
                             <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase w-12">STT</th>
                             <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase min-w-[200px]">Tên thiết bị</th>
                             <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase w-16">Số lượng</th>
+                            <th class="px-3 py-2.5 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Giá nhập</th>
                             <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase min-w-[120px]">Kho</th>
                             <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase">Người đặt hàng</th>
 
@@ -598,6 +648,17 @@
                                 </td>
                                 <td class="px-3 py-2 text-center text-gray-900 font-medium">
                                     {{ $item->quantity }}
+                                </td>
+                                <td class="px-3 py-2 text-right whitespace-nowrap text-gray-800 font-medium">
+                                    @if(($item->unit_import_price ?? 0) > 0)
+                                        @if($item->import_price_is_usd)
+                                            ${{ number_format($item->unit_import_price, 2, ',', '.') }}
+                                        @else
+                                            {{ number_format($item->unit_import_price, 0, ',', '.') }}đ
+                                        @endif
+                                    @else
+                                        <span class="text-gray-400">-</span>
+                                    @endif
                                 </td>
                                 <td class="px-3 py-2 text-gray-700 font-medium">
                                     <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700">

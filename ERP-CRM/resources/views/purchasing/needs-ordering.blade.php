@@ -234,8 +234,12 @@
                                                 data-search="{{ $soSearchStr }}"
                                                 @click="expandedSo === '{{ $soId }}' ? expandedSo = null : expandedSo = '{{ $soId }}'">
                                                 <td class="px-6 py-4 text-center" @click.stop>
+                                                    @if(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null))
+                                                    <span class="inline-flex text-red-500" title="{{ ($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'pending' ? 'Đơn bán đang chờ BOD duyệt hủy, tạm thời không tạo PO' : 'Đơn bán đã hủy' }}"><i class="fas fa-lock"></i></span>
+                                                    @else
                                                     <input type="checkbox" class="rounded text-teal-600 focus:ring-teal-500 so-checkbox"
                                                         data-vendor-id="{{ $vId }}" data-so-id="{{ $soId }}">
+                                                    @endif
                                                 </td>
                                                 <td class="px-6 py-4">
                                                     <div class="flex items-center gap-3">
@@ -250,6 +254,7 @@
                                                                 <div class="font-bold text-gray-800">{{ $so['code'] }}</div>
                                                             @endif
                                                             <div class="text-[10px] text-gray-400">{{ $so['pr_code'] }}</div>
+@if(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'pending')<span class="mt-1 inline-block rounded bg-red-100 border border-red-200 px-1.5 py-0.5 text-[10px] font-bold text-red-700"><i class="fas fa-hourglass-half"></i> Chờ BOD duyệt hủy</span>@elseif(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'cancelled')<span class="mt-1 inline-block rounded bg-red-100 border border-red-200 px-1.5 py-0.5 text-[10px] font-bold text-red-700"><i class="fas fa-ban"></i> Đơn bán đã hủy</span>@endif
                                                             @if($so['trade_up_matrix'] !== 'none')<span class="mt-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">Trade up {{ $so['trade_up_matrix'] === 'correct' ? 'đúng matrix' : 'không đúng matrix' }}</span>@endif
                                                             @if(!empty($so['is_license_from_other_distributor']))
                                                                 <span class="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-900 shadow-2xs" title="License từ NPP khác: {{ $so['other_distributor_name'] }}">
@@ -396,10 +401,14 @@
                                                                             data-product-id="{{ $product['id'] }}"
                                                                             data-search="{{ $pSearchStr }}">
                                                                             <td class="border-r border-gray-200 p-2 text-center" @click.stop>
+                                                                                @if(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null))
+                                                                                <span class="inline-flex text-red-500" title="{{ ($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'pending' ? 'Đơn bán đang chờ BOD duyệt hủy, tạm thời không tạo PO' : 'Đơn bán đã hủy' }}"><i class="fas fa-lock"></i></span>
+                                                                                @else
                                                                                 <input type="checkbox"
                                                                                     class="rounded text-teal-600 focus:ring-teal-500 item-checkbox"
                                                                                     data-vendor-id="{{ $vId }}" data-so-id="{{ $soId }}"
                                                                                     data-product-id="{{ $product['id'] }}">
+                                                                                @endif
                                                                             </td>
                                                                             <td class="border-r border-gray-200 p-2">
                                                                                 {{ $product['vendor_name'] ?: ($vendor['name'] ?? '-') }}
@@ -734,8 +743,12 @@
                                             data-search="{{ $soSearchStr }}"
                                             @click="expandedSo === '{{ $soId }}' ? expandedSo = null : expandedSo = '{{ $soId }}'">
                                             <td class="px-6 py-4 text-center" @click.stop>
+                                                @if(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null))
+                                                <span class="inline-flex text-red-500" title="{{ ($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'pending' ? 'Đơn bán đang chờ BOD duyệt hủy, tạm thời không tạo PO' : 'Đơn bán đã hủy' }}"><i class="fas fa-lock"></i></span>
+                                                @else
                                                 <input type="checkbox" class="rounded text-teal-600 focus:ring-teal-500 so-checkbox"
                                                     data-vendor-id="{{ $vId }}" data-so-id="{{ $soId }}">
+                                                @endif
                                             </td>
                                             <td class="px-6 py-4 font-semibold text-gray-900">
                                                 <div class="flex items-center gap-2">
@@ -816,10 +829,14 @@
                                                                         data-product-id="{{ $product['id'] }}"
                                                                         data-search="{{ $pSearchStr }}">
                                                                         <td class="border-r border-gray-200 p-2 text-center" @click.stop>
+                                                                            @if(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null))
+                                                                            <span class="inline-flex text-red-500" title="{{ ($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'pending' ? 'Đơn bán đang chờ BOD duyệt hủy, tạm thời không tạo PO' : 'Đơn bán đã hủy' }}"><i class="fas fa-lock"></i></span>
+                                                                            @else
                                                                             <input type="checkbox"
                                                                                 class="rounded text-teal-600 focus:ring-teal-500 item-checkbox"
                                                                                 data-vendor-id="{{ $vId }}" data-so-id="{{ $soId }}"
                                                                                 data-product-id="{{ $product['id'] }}">
+                                                                            @endif
                                                                         </td>
                                                                         <td class="border-r border-gray-200 p-2">
                                                                             {{ $product['vendor_name'] ?: ($vendor['name'] ?? '-') }}
@@ -1014,8 +1031,12 @@
                                             data-search="{{ $soSearchStr }}"
                                             @click="expandedSo === '{{ $soId }}' ? expandedSo = null : expandedSo = '{{ $soId }}'">
                                             <td class="px-6 py-4 text-center" @click.stop>
+                                                @if(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null))
+                                                <span class="inline-flex text-red-500" title="{{ ($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'pending' ? 'Đơn bán đang chờ BOD duyệt hủy, tạm thời không tạo PO' : 'Đơn bán đã hủy' }}"><i class="fas fa-lock"></i></span>
+                                                @else
                                                 <input type="checkbox" class="rounded text-amber-600 focus:ring-amber-500 so-checkbox"
                                                     data-vendor-id="{{ $vId }}" data-so-id="{{ $soId }}">
+                                                @endif
                                             </td>
                                             <td class="px-6 py-4">
                                                 <div class="flex items-center gap-3">
@@ -1030,6 +1051,7 @@
                                                             <div class="font-bold text-gray-800">{{ $so['code'] }}</div>
                                                         @endif
                                                         <div class="text-[10px] text-gray-400">{{ $so['pr_code'] }}</div>
+@if(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'pending')<span class="mt-1 inline-block rounded bg-red-100 border border-red-200 px-1.5 py-0.5 text-[10px] font-bold text-red-700"><i class="fas fa-hourglass-half"></i> Chờ BOD duyệt hủy</span>@elseif(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'cancelled')<span class="mt-1 inline-block rounded bg-red-100 border border-red-200 px-1.5 py-0.5 text-[10px] font-bold text-red-700"><i class="fas fa-ban"></i> Đơn bán đã hủy</span>@endif
                                                         <span class="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-900 shadow-2xs">
                                                             <i class="fas fa-certificate text-amber-600"></i> NPP: {{ $so['other_distributor_name'] ?: 'NPP trong nước' }}
                                                         </span>
@@ -1123,10 +1145,14 @@
                                                                         data-product-id="{{ $product['id'] }}"
                                                                         data-search="{{ $pSearchStr }}">
                                                                         <td class="border-r border-gray-200 p-2 text-center" @click.stop>
+                                                                            @if(($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null))
+                                                                            <span class="inline-flex text-red-500" title="{{ ($saleCancelBlocked[$so['sale_id'] ?? 0] ?? null) === 'pending' ? 'Đơn bán đang chờ BOD duyệt hủy, tạm thời không tạo PO' : 'Đơn bán đã hủy' }}"><i class="fas fa-lock"></i></span>
+                                                                            @else
                                                                             <input type="checkbox"
                                                                                 class="rounded text-amber-600 focus:ring-amber-500 item-checkbox"
                                                                                 data-vendor-id="{{ $vId }}" data-so-id="{{ $soId }}"
                                                                                 data-product-id="{{ $product['id'] }}">
+                                                                            @endif
                                                                         </td>
                                                                         <td class="border-r border-gray-200 p-2">
                                                                             {{ $product['vendor_name'] ?: ($vendor['name'] ?? '-') }}

@@ -7,6 +7,7 @@ use App\Models\Notification;
 use App\Models\Sale;
 use App\Models\SaleCancelRequest;
 use App\Models\User;
+use App\Services\SaleCancellationPurchaseGuard;
 use App\Services\SaleExportSyncService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +20,8 @@ use Illuminate\Support\Facades\DB;
 class SaleCancelRequestController extends Controller
 {
     public function __construct(
-        protected SaleExportSyncService $saleExportSyncService
+        protected SaleExportSyncService $saleExportSyncService,
+        protected SaleCancellationPurchaseGuard $purchaseGuard
     ) {}
 
     public function store(Request $request, Sale $sale)
@@ -65,6 +67,9 @@ class SaleCancelRequestController extends Controller
             "{$user->name} gửi yêu cầu hủy đơn hàng {$sale->code}. Lý do: \"{$cancelRequest->reason}\"",
             $sale
         );
+
+        // Báo PO Team, tự Hold các PO chỉ chứa hàng của đơn này
+        $this->purchaseGuard->onCancelRequested($cancelRequest);
 
         $reviewers = User::whereHas('roles', fn ($q) => $q->whereIn('slug', SaleCancelRequest::REVIEWER_ROLES))
             ->where('id', '!=', $user->id)
@@ -114,6 +119,9 @@ class SaleCancelRequestController extends Controller
 
             $this->saleExportSyncService->cancelExportFromSale($sale);
 
+            // Chuyển sản phẩm sang mục "Sản phẩm đã hủy" ở Gom đơn & báo PO Team xử lý PO
+            $this->purchaseGuard->onCancelApproved($cancelRequest);
+
             $this->recordActivityLog(
                 $user,
                 'sale_cancel_approved',
@@ -159,6 +167,9 @@ class SaleCancelRequestController extends Controller
             'review_note' => trim($validated['review_note']),
             'reviewed_at' => now(),
         ]);
+
+        // Gỡ Hold các PO do hệ thống tự Hold khi Sales gửi yêu cầu hủy
+        $this->purchaseGuard->onCancelRejected($cancelRequest);
 
         $this->recordActivityLog(
             $user,

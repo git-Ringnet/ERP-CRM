@@ -581,7 +581,12 @@ class PurchaseOrderRequestController extends Controller
         $searchKeyword = trim((string)$request->input('search', ''));
         $vendorFilter = trim((string)$request->input('vendor', ''));
 
-        return view('purchasing.needs-ordering', compact('vendorGroups', 'otherDistributorGroups', 'preloadVendorGroups', 'currencies', 'baseCurrencyId', 'cancelledItems', 'draftPos', 'zyxelSuppliers', 'allSuppliers', 'salesUsers', 'customers', 'searchKeyword', 'vendorFilter'));
+        // Đơn bán đang chờ BOD duyệt hủy / đã hủy: khóa chọn để tạo PO
+        $saleCancelBlocked = \App\Services\SaleCancellationPurchaseGuard::blockedSales(
+            $items->map(fn ($i) => $i->saleOrderRequest?->sale_id)
+        );
+
+        return view('purchasing.needs-ordering', compact('saleCancelBlocked', 'vendorGroups', 'otherDistributorGroups', 'preloadVendorGroups', 'currencies', 'baseCurrencyId', 'cancelledItems', 'draftPos', 'zyxelSuppliers', 'allSuppliers', 'salesUsers', 'customers', 'searchKeyword', 'vendorFilter'));
     }
 
     /**
@@ -605,6 +610,11 @@ class PurchaseOrderRequestController extends Controller
         ], [], [
             'cpq_number' => 'CPQ đơn hàng',
         ]);
+
+        // Chặn tạo PO cho đơn bán đang chờ BOD duyệt hủy / đã hủy
+        if ($blockedMsg = $this->saleCancellationBlockMessage(array_column($validated['items'], 'pr_item_id'))) {
+            return back()->with('error', $blockedMsg)->withInput();
+        }
 
         DB::beginTransaction();
         try {
@@ -764,6 +774,11 @@ class PurchaseOrderRequestController extends Controller
             'payment_terms' => 'nullable|string|max:50',
         ]);
 
+        // Chặn tạo PO cho đơn bán đang chờ BOD duyệt hủy / đã hủy
+        if ($blockedMsg = $this->saleCancellationBlockMessage(array_column($validated['items'], 'pr_item_id'))) {
+            return back()->with('error', $blockedMsg)->withInput();
+        }
+
         DB::beginTransaction();
         try {
             $vendor = Supplier::findOrFail($validated['vendor_id']);
@@ -884,6 +899,16 @@ class PurchaseOrderRequestController extends Controller
             $po = PurchaseOrder::with('items.saleOrderRequestItem.saleOrderRequest.sale')->findOrFail($id);
             if ($po->status !== 'draft') {
                 return back()->with('error', 'Đơn hàng không ở trạng thái nháp!');
+            }
+
+            // Chặn xác nhận PO nháp có hàng của đơn bán đang chờ BOD duyệt hủy / đã hủy
+            try {
+                \App\Services\SaleCancellationPurchaseGuard::assertCanOrder(
+                    \App\Services\SaleCancellationPurchaseGuard::linkedSaleIds($po)
+                );
+            } catch (\RuntimeException $e) {
+                DB::rollBack();
+                return back()->with('error', $e->getMessage());
             }
 
             // Check payment conditions of all linked sales
@@ -1115,6 +1140,24 @@ class PurchaseOrderRequestController extends Controller
             Log::error('Error deleting Draft PO Item: ' . $e->getMessage());
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Thông báo lỗi nếu có dòng yêu cầu đặt hàng thuộc đơn bán đang chờ BOD duyệt hủy / đã hủy.
+     */
+    private function saleCancellationBlockMessage(array $prItemIds): ?string
+    {
+        $saleIds = SaleOrderRequestItem::whereIn('sale_order_request_items.id', $prItemIds)
+            ->join('sale_order_requests', 'sale_order_requests.id', '=', 'sale_order_request_items.sale_order_request_id')
+            ->pluck('sale_order_requests.sale_id');
+
+        try {
+            \App\Services\SaleCancellationPurchaseGuard::assertCanOrder($saleIds);
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+
+        return null;
     }
 
     /**

@@ -570,6 +570,24 @@
                     </div>
                 </div>
             @endif
+            @php
+                $saleCancelWarning = $purchaseOrder->status !== 'cancelled'
+                    ? \App\Services\SaleCancellationPurchaseGuard::warningForPurchaseOrder($purchaseOrder)
+                    : null;
+            @endphp
+            @if($saleCancelWarning)
+                <div class="mt-3 bg-red-50 border border-red-200 rounded-lg p-3 flex items-start">
+                    <i class="fas fa-exclamation-triangle text-red-500 text-lg mr-2 mt-0.5"></i>
+                    <div class="text-sm text-red-700">
+                        <span class="font-semibold">Cảnh báo hủy đơn:</span> {{ $saleCancelWarning }}
+                        @if(in_array($purchaseOrder->status, \App\Services\SaleCancellationPurchaseGuard::NOT_ORDERED_STATUSES, true))
+                            <span class="block mt-1">PO chưa đặt với NCC nên tạm thời không xác nhận / duyệt được. Vui lòng bỏ các sản phẩm của đơn này khỏi PO hoặc chờ BOD xử lý.</span>
+                        @else
+                            <span class="block mt-1">Hàng về vẫn nhập kho được. Vui lòng liên hệ NCC nếu cần điều chỉnh đơn.</span>
+                        @endif
+                    </div>
+                </div>
+            @endif
         </div>
 
         <!-- Info Card -->

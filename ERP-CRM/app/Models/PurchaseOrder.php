@@ -18,7 +18,7 @@ class PurchaseOrder extends Model
         'delivery_address', 'subtotal', 'discount_percent', 'discount_amount',
         'shipping_cost', 'other_cost', 'vat_percent', 'vat_amount', 'total', 'paid_amount',
         'debt_amount', 'payment_status', 'payment_terms',
-        'status', 'awaiting_revision', 'revision_previous_status', 'revision_sale_order_request_ids', 'is_hold', 'hold_reason', 'note', 'created_by', 'approved_by', 'approved_at', 'sent_at', 'confirmed_at',
+        'status', 'awaiting_revision', 'revision_previous_status', 'revision_sale_order_request_ids', 'is_hold', 'hold_reason', 'hold_sale_cancel_request_id', 'note', 'created_by', 'approved_by', 'approved_at', 'sent_at', 'confirmed_at',
         'currency_id', 'exchange_rate', 'total_foreign',
         'paid_amount_foreign', 'debt_amount_foreign',
     ];

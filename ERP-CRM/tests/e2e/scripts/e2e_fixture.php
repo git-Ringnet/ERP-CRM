@@ -2171,5 +2171,69 @@ if ($action === 'setup_export_dropdown') {
     exit(0);
 }
 
+if ($action === 'setup_dec07') {
+    $admin = ensureUser('e2e_admin_d07@test.local', 'E2E Admin D07', ['super_admin']);
+    $bod = ensureUser('e2e_bod_d07@test.local', 'E2E BOD D07', ['director']);
+    $ts = time();
+    $sup = Supplier::firstOrCreate(
+        ['code' => 'E2E-SUP-D07'],
+        ['name' => 'E2E Supplier D07', 'email' => 'e2e-sup-d07@test.local', 'phone' => '0900000707']
+    );
+    $prd = ensureProduct("D07-{$ts}");
+    $whRunrate = Warehouse::firstOrCreate(['code' => 'WH_RUNRATE'], ['name' => 'Kho Runrate', 'status' => 'active']);
+    $import = \App\Models\Import::create([
+        'code' => "E2E-IMP-D07-{$ts}",
+        'warehouse_id' => $whRunrate->id,
+        'supplier_id' => $sup->id,
+        'employee_id' => $admin->id,
+        'date' => now()->toDateString(),
+        'status' => 'completed',
+    ]);
+    \App\Models\ImportItem::create([
+        'import_id' => $import->id,
+        'product_id' => $prd->id,
+        'warehouse_id' => $whRunrate->id,
+        'quantity' => 2,
+        'cost' => 1500,
+        'warehouse_price' => 1500,
+    ]);
+    for ($k = 1; $k <= 2; $k++) {
+        ProductItem::create([
+            'product_id' => $prd->id,
+            'import_id' => $import->id,
+            'warehouse_id' => $whRunrate->id,
+            'sku' => "E2E-SN-D07-{$ts}-{$k}",
+            'status' => ProductItem::STATUS_IN_STOCK,
+            'quantity' => 1,
+            'cost_usd' => 1500,
+            'po_code' => "E2E-PO-D07-{$ts}",
+        ]);
+    }
+    for ($k = 1; $k <= 2; $k++) {
+        \App\Models\SalesRevenue::create([
+            'year' => (int) now()->year,
+            'po_code' => "E2E-REV-D07-{$ts}-{$k}",
+            'po_date' => now()->toDateString(),
+            'supplier_id' => $sup->id,
+            'product_name' => "E2E Rev Product D07 {$ts}",
+            'quantity' => 2,
+            'unit_price' => 100,
+            'total_amount' => 200,
+            'selling_price' => 5000000,
+            'customer_name' => "E2E Rev Cust {$ts}",
+            'created_by' => $admin->id,
+        ]);
+    }
+
+    echo json_encode([
+        'ts' => $ts,
+        'adminEmail' => $admin->email,
+        'bodEmail' => $bod->email,
+        'prdCode' => $prd->code,
+        'revSearch' => "E2E-REV-D07-{$ts}",
+    ]);
+    exit(0);
+}
+
 fwrite(STDERR, "Unknown action: {$action}\n");
 exit(1);

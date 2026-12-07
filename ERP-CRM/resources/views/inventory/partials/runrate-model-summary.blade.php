@@ -16,6 +16,7 @@
                 <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Đã giữ</th>
                 <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase whitespace-nowrap" title="Hàng runrate yêu cầu CQ đã đặt riêng cho đơn bán: chỉ xuất cho đúng đơn đó, không giữ được">Khoá CQ</th>
                 <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Khả dụng</th>
+                <th class="px-3 py-2.5 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Giá nhập</th>
                 <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Số PO</th>
                 <th class="px-3 py-2.5 text-center text-xs font-semibold text-gray-600 uppercase w-48">Thao tác</th>
             </tr>
@@ -30,6 +31,18 @@
                     <td class="px-3 py-2.5 text-center font-semibold {{ $row->held_qty > 0 ? 'text-orange-700' : 'text-gray-400' }}">{{ $row->held_qty }}</td>
                     <td class="px-3 py-2.5 text-center font-semibold {{ $row->cq_qty > 0 ? 'text-cyan-700' : 'text-gray-400' }}">{{ $row->cq_qty }}</td>
                     <td class="px-3 py-2.5 text-center font-bold {{ $row->available_qty > 0 ? 'text-teal-700' : 'text-red-600' }}">{{ $row->available_qty }}</td>
+                    <td class="px-3 py-2.5 text-right whitespace-nowrap font-medium text-gray-800">
+                        @if(($row->avg_import_usd ?? 0) > 0 || ($row->avg_import_vnd ?? 0) > 0)
+                            @if(($row->avg_import_usd ?? 0) > 0)
+                                <span class="block">${{ number_format($row->avg_import_usd, 2, ',', '.') }}</span>
+                            @endif
+                            @if(($row->avg_import_vnd ?? 0) > 0)
+                                <span class="block">{{ number_format($row->avg_import_vnd, 0, ',', '.') }}đ</span>
+                            @endif
+                        @else
+                            <span class="text-gray-400">-</span>
+                        @endif
+                    </td>
                     <td class="px-3 py-2.5 text-center text-gray-600">{{ $row->po_count }}</td>
                     <td class="px-3 py-2.5 text-center whitespace-nowrap">
                         <div class="flex items-center justify-center gap-2 text-xs">
@@ -49,7 +62,7 @@
                     </td>
                 </tr>
                 <tr id="runrate_model_detail_{{ $row->product_id }}" class="hidden bg-gray-50/70">
-                    <td colspan="9" class="px-4 py-3">
+                    <td colspan="10" class="px-4 py-3">
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                             <div>
                                 <div class="text-xs font-bold text-gray-600 uppercase mb-1.5">Theo PO nhập</div>
