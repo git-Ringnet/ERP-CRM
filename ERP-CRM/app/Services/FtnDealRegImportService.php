@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Notification;
 use App\Models\Project;
 use Carbon\Carbon;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -9,15 +10,20 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 
 class FtnDealRegImportService
 {
+    private const FTN_TABS = ['Opportunity', 'Expired', 'Reject'];
+
     /**
-     * Parse and validate an uploaded FTN Deal Reg Excel/CSV file without persisting changes.
+     * Parse and validate an uploaded FTN Deal Reg Excel/CSV file (supports multi-tab Form update.xlsx
+     * with Opportunity / Expired / Reject tabs as well as single-sheet templates).
      *
-     * @return array{ok: bool, error?: string, valid: array, invalid: array}
+     * @return array{ok: bool, error?: string, valid: array, invalid: array, unmatched_total?: int}
      */
     public function parseAndPreview(string $filePath): array
     {
         try {
-            $spreadsheet = IOFactory::load($filePath);
+            $reader = IOFactory::createReaderForFile($filePath);
+            $reader->setReadDataOnly(true);
+            $spreadsheet = $reader->load($filePath);
         } catch (\Throwable $e) {
             return [
                 'ok' => false,
@@ -27,102 +33,173 @@ class FtnDealRegImportService
             ];
         }
 
-        // Prefer a sheet named FTN / Fortinet / Deal Reg if present, otherwise active sheet
-        $sheet = $spreadsheet->getActiveSheet();
+        // Determine which sheets to scan: Opportunity / Expired / Reject if present, else active sheet
+        $sheetsToScan = [];
         foreach ($spreadsheet->getAllSheets() as $candidate) {
-            $title = mb_strtolower(trim($candidate->getTitle()));
-            if (str_contains($title, 'ftn') || str_contains($title, 'fortinet') || str_contains($title, 'deal')) {
-                $sheet = $candidate;
-                break;
+            $title = trim($candidate->getTitle());
+            foreach (self::FTN_TABS as $tabName) {
+                if (strcasecmp($title, $tabName) === 0) {
+                    $sheetsToScan[$tabName] = $candidate;
+                    break;
+                }
             }
         }
-
-        $rows = $sheet->toArray(null, true, true, false);
-        if (count($rows) < 2) {
-            return [
-                'ok' => false,
-                'error' => 'File không đúng mẫu sheet FTN (không có dòng dữ liệu). Không có dữ liệu nào được cập nhật.',
-                'valid' => [],
-                'invalid' => [],
-            ];
+        if (empty($sheetsToScan)) {
+            $active = $spreadsheet->getActiveSheet();
+            $sheetsToScan[$active->getTitle() ?: 'Sheet1'] = $active;
         }
 
-        // Locate header row within first 5 rows
-        $headerIdx = null;
-        $colMap = [];
-        for ($i = 0; $i < min(5, count($rows)); $i++) {
-            $mapped = $this->mapHeaderColumns($rows[$i]);
-            if ($mapped !== null) {
-                $headerIdx = $i;
-                $colMap = $mapped;
-                break;
+        // Preload projects once for fast in-memory matching across thousands of rows
+        $projects = Project::all();
+        $byCode = [];
+        $byDealId = [];
+        $byName = [];
+        $byMst = [];
+        foreach ($projects as $p) {
+            if (!empty($p->code)) {
+                $byCode[mb_strtolower(trim($p->code))] = $p;
             }
-        }
-
-        if ($headerIdx === null) {
-            return [
-                'ok' => false,
-                'error' => 'File không đúng mẫu sheet FTN (thiếu cột bắt buộc: Mã dự án/Deal ID, Tình trạng dự án, Expired date, Next step). Không có dữ liệu nào được cập nhật.',
-                'valid' => [],
-                'invalid' => [],
-            ];
+            if (!empty($p->vendor_deal_id)) {
+                $byDealId[mb_strtolower(trim($p->vendor_deal_id))] = $p;
+            }
+            if (!empty($p->name)) {
+                $byName[mb_strtolower(trim($p->name))] = $p;
+            }
+            if (!empty($p->name_en)) {
+                $byName[mb_strtolower(trim($p->name_en))] = $p;
+            }
+            $mst = preg_replace('/\D+/', '', (string) $p->eu_tax_code);
+            if ($mst !== '') {
+                $byMst[$mst][] = $p;
+            }
         }
 
         $valid = [];
         $invalid = [];
+        $matchedAnyHeader = false;
+        $unmatchedCount = 0;
 
-        for ($r = $headerIdx + 1; $r < count($rows); $r++) {
-            $row = $rows[$r];
-            $excelRowNum = $r + 1;
-
-            // Skip completely empty rows
-            $nonEmpty = array_filter($row, fn ($v) => trim((string) $v) !== '');
-            if (empty($nonEmpty)) {
+        foreach ($sheetsToScan as $tabLabel => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if (count($rows) < 2) {
                 continue;
             }
 
-            $dealId = isset($colMap['deal_id']) ? trim((string) ($row[$colMap['deal_id']] ?? '')) : '';
-            $projectCode = isset($colMap['project_code']) ? trim((string) ($row[$colMap['project_code']] ?? '')) : '';
-            $projectName = isset($colMap['project_name']) ? trim((string) ($row[$colMap['project_name']] ?? '')) : '';
-            $ftnStatus = isset($colMap['status']) ? trim((string) ($row[$colMap['status']] ?? '')) : '';
-            $rawExpired = isset($colMap['expired_date']) ? $row[$colMap['expired_date']] ?? null : null;
-            $nextStep = isset($colMap['next_step']) ? trim((string) ($row[$colMap['next_step']] ?? '')) : '';
+            // Locate header row within first 6 rows
+            $headerIdx = null;
+            $colMap = [];
+            for ($i = 0; $i < min(6, count($rows)); $i++) {
+                $mapped = $this->mapHeaderColumns($rows[$i]);
+                if ($mapped !== null) {
+                    $headerIdx = $i;
+                    $colMap = $mapped;
+                    break;
+                }
+            }
 
-            $identifierLabel = $projectCode ?: ($dealId ?: ($projectName ?: '(Trống)'));
-            $project = $this->findMatchingProject($projectCode, $dealId, $projectName);
+            if ($headerIdx === null) {
+                continue;
+            }
+            $matchedAnyHeader = true;
 
-            if (!$project) {
-                $invalid[] = [
+            $tabLower = mb_strtolower($tabLabel);
+            $isRejectTab = str_contains($tabLower, 'reject');
+            $isExpiredTab = str_contains($tabLower, 'expired');
+
+            for ($r = $headerIdx + 1; $r < count($rows); $r++) {
+                $row = $rows[$r];
+                $excelRowNum = $r + 1;
+
+                // Quick empty row check
+                $hasData = false;
+                foreach ($row as $cell) {
+                    if ($cell !== null && trim((string) $cell) !== '') {
+                        $hasData = true;
+                        break;
+                    }
+                }
+                if (!$hasData) {
+                    continue;
+                }
+
+                $dealId = isset($colMap['deal_id']) ? trim((string) ($row[$colMap['deal_id']] ?? '')) : '';
+                $projectCode = isset($colMap['project_code']) ? trim((string) ($row[$colMap['project_code']] ?? '')) : '';
+                $projectName = isset($colMap['project_name']) ? trim((string) ($row[$colMap['project_name']] ?? '')) : '';
+                $taxCode = isset($colMap['tax_code']) ? preg_replace('/\D+/', '', (string) ($row[$colMap['tax_code']] ?? '')) : '';
+                $approvalStatus = isset($colMap['status']) ? trim((string) ($row[$colMap['status']] ?? '')) : '';
+                $stage = isset($colMap['stage']) ? trim((string) ($row[$colMap['stage']] ?? '')) : '';
+                $rawExpired = isset($colMap['expired_date']) ? ($row[$colMap['expired_date']] ?? null) : null;
+                $nextStep = isset($colMap['next_step']) ? trim((string) ($row[$colMap['next_step']] ?? '')) : '';
+                $note = isset($colMap['note']) ? trim((string) ($row[$colMap['note']] ?? '')) : '';
+
+                $identifierLabel = $projectCode ?: ($dealId ?: ($projectName ?: ($taxCode ?: '(Trống)')));
+
+                $project = $this->matchProjectInMemory(
+                    $projectCode,
+                    $dealId,
+                    $projectName,
+                    $taxCode,
+                    $byCode,
+                    $byDealId,
+                    $byName,
+                    $byMst
+                );
+
+                if (!$project) {
+                    $unmatchedCount++;
+                    if (count($invalid) < 50) {
+                        $invalid[] = [
+                            'tab' => $tabLabel,
+                            'row' => $excelRowNum,
+                            'identifier' => $identifierLabel,
+                            'reason' => 'Không tìm thấy dự án trên hệ thống',
+                        ];
+                    }
+                    continue;
+                }
+
+                $expiredDate = $this->parseExcelDate($rawExpired);
+                if ($expiredDate === null && !$isRejectTab) {
+                    $invalid[] = [
+                        'tab' => $tabLabel,
+                        'row' => $excelRowNum,
+                        'identifier' => "{$project->code} - {$project->name}",
+                        'reason' => 'Thiếu hoặc sai định dạng Expired date',
+                    ];
+                    continue;
+                }
+
+                $mappedRegStatus = $this->resolveRegistrationStatus($tabLabel, $approvalStatus, $stage);
+                $displayNewStatus = $isExpiredTab
+                    ? 'Expired'
+                    : ($isRejectTab ? 'Reject' : ($approvalStatus !== '' ? $approvalStatus : ($stage !== '' ? $stage : $tabLabel)));
+
+                $valid[] = [
+                    'tab' => $tabLabel,
                     'row' => $excelRowNum,
-                    'identifier' => $identifierLabel,
-                    'reason' => 'Không tìm thấy dự án trên hệ thống',
+                    'project_id' => $project->id,
+                    'project_code' => $project->code,
+                    'project_name' => $project->name,
+                    'ftn_project_code' => $projectCode ?: $dealId,
+                    'old_status' => $project->ftn_status ?: $project->registration_status_label,
+                    'new_status' => $displayNewStatus,
+                    'mapped_registration_status' => $mappedRegStatus,
+                    'old_expired_date' => $project->vendor_quote_valid_until ? $project->vendor_quote_valid_until->format('d/m/Y') : '-',
+                    'new_expired_date' => $expiredDate ? $expiredDate->format('Y-m-d') : null,
+                    'new_expired_date_display' => $expiredDate ? $expiredDate->format('d/m/Y') : '-',
+                    'old_next_step' => $project->next_step ?: '-',
+                    'new_next_step' => $nextStep,
+                    'note' => $note,
                 ];
-                continue;
             }
+        }
 
-            $expiredDate = $this->parseExcelDate($rawExpired);
-            if ($expiredDate === null) {
-                $invalid[] = [
-                    'row' => $excelRowNum,
-                    'identifier' => "{$project->code} - {$project->name}",
-                    'reason' => 'Thiếu hoặc sai định dạng Expired date',
-                ];
-                continue;
-            }
-
-            $valid[] = [
-                'row' => $excelRowNum,
-                'project_id' => $project->id,
-                'project_code' => $project->code,
-                'project_name' => $project->name,
-                'old_status' => $project->ftn_status ?: $project->registration_status_label,
-                'new_status' => $ftnStatus !== '' ? $ftnStatus : ($project->ftn_status ?: $project->registration_status_label),
-                'mapped_registration_status' => $this->mapRegistrationStatus($ftnStatus),
-                'old_expired_date' => $project->vendor_quote_valid_until ? $project->vendor_quote_valid_until->format('d/m/Y') : '-',
-                'new_expired_date' => $expiredDate->format('Y-m-d'),
-                'new_expired_date_display' => $expiredDate->format('d/m/Y'),
-                'old_next_step' => $project->next_step ?: '-',
-                'new_next_step' => $nextStep,
+        if (!$matchedAnyHeader) {
+            return [
+                'ok' => false,
+                'error' => 'File không đúng mẫu sheet FTN (thiếu cột bắt buộc: Project Code/Mã dự án, Approval Status/Tình trạng, Expired date, Next Step History). Không có dữ liệu nào được cập nhật.',
+                'valid' => [],
+                'invalid' => [],
             ];
         }
 
@@ -130,11 +207,12 @@ class FtnDealRegImportService
             'ok' => true,
             'valid' => $valid,
             'invalid' => $invalid,
+            'unmatched_total' => $unmatchedCount,
         ];
     }
 
     /**
-     * Apply validated preview rows to the database (each update is logged by Project::LogsActivity).
+     * Apply validated preview rows to the database (logged by Project::LogsActivity + notify Sales PIC).
      */
     public function applyUpdates(array $validRows): int
     {
@@ -145,22 +223,57 @@ class FtnDealRegImportService
                 continue;
             }
 
-            $updateData = [
-                'vendor_quote_valid_until' => $row['new_expired_date'],
-            ];
-
+            $updateData = [];
+            if (!empty($row['new_expired_date'])) {
+                $updateData['vendor_quote_valid_until'] = $row['new_expired_date'];
+            }
             if (($row['new_status'] ?? '') !== '') {
-                $updateData['ftn_status'] = $row['new_status'];
+                $tabPrefix = !empty($row['tab']) ? "[{$row['tab']}] " : '';
+                $updateData['ftn_status'] = $tabPrefix . $row['new_status'];
             }
             if (!empty($row['mapped_registration_status'])) {
                 $updateData['registration_status'] = $row['mapped_registration_status'];
             }
-            if (array_key_exists('new_next_step', $row) && $row['new_next_step'] !== '') {
+            if (($row['new_next_step'] ?? '') !== '') {
                 $updateData['next_step'] = $row['new_next_step'];
+            }
+            if (!empty($row['ftn_project_code']) && empty($project->vendor_deal_id)) {
+                $updateData['vendor_deal_id'] = $row['ftn_project_code'];
+            }
+
+            if (empty($updateData)) {
+                continue;
             }
 
             $project->update($updateData);
             $updatedCount++;
+
+            // Notify Sales PIC & Secondary PIC according to tab (Opportunity / Expired / Reject)
+            $recipients = array_unique(array_filter([$project->manager_id, $project->secondary_manager_id]));
+            $tab = $row['tab'] ?? 'FTN';
+            $color = match (mb_strtolower($tab)) {
+                'expired' => 'orange',
+                'reject' => 'red',
+                default => 'green',
+            };
+            $expDisplay = $row['new_expired_date_display'] ?? '-';
+            $msg = "Dự án {$project->code} ({$project->name}) được cập nhật từ tab {$tab} (FTN): Trạng thái: {$row['new_status']}, Expired date: {$expDisplay}";
+            if (!empty($row['new_next_step'])) {
+                $msg .= ", Next step: {$row['new_next_step']}";
+            }
+
+            foreach ($recipients as $userId) {
+                Notification::create([
+                    'user_id' => $userId,
+                    'type' => 'project_ftn_update',
+                    'title' => "Cập nhật ĐKDA từ file FTN ({$tab})",
+                    'message' => $msg,
+                    'link' => route('projects.show', $project->id),
+                    'icon' => 'file-excel',
+                    'color' => $color,
+                    'is_read' => false,
+                ]);
+            }
         }
 
         return $updatedCount;
@@ -171,53 +284,74 @@ class FtnDealRegImportService
         $map = [];
         foreach ($headerRow as $idx => $raw) {
             $h = mb_strtolower(trim((string) $raw));
-            $hNorm = preg_replace('/[\s_\-]+/', ' ', $h);
+            $hNorm = trim(preg_replace('/[\s_\-]+/', ' ', $h));
             if ($hNorm === '') {
                 continue;
             }
 
-            if (!isset($map['deal_id']) && (str_contains($hNorm, 'deal id') || str_contains($hNorm, 'dealreg') || str_contains($hNorm, 'deal reg') || $hNorm === 'id deal')) {
+            if (!isset($map['deal_id']) && (str_contains($hNorm, 'deal id') || str_contains($hNorm, 'dealreg') || str_contains($hNorm, 'deal reg'))) {
                 $map['deal_id'] = $idx;
-            } elseif (!isset($map['project_code']) && (str_contains($hNorm, 'mã dự án') || str_contains($hNorm, 'ma du an') || $hNorm === 'project code' || $hNorm === 'code')) {
+            } elseif (!isset($map['project_code']) && ($hNorm === 'project code' || str_contains($hNorm, 'mã dự án') || str_contains($hNorm, 'ma du an') || $hNorm === 'code')) {
                 $map['project_code'] = $idx;
-            } elseif (!isset($map['project_name']) && (str_contains($hNorm, 'tên dự án') || str_contains($hNorm, 'ten du an') || str_contains($hNorm, 'project name'))) {
+            } elseif (!isset($map['project_name']) && ($hNorm === 'project name' || str_contains($hNorm, 'tên dự án') || str_contains($hNorm, 'ten du an'))) {
                 $map['project_name'] = $idx;
-            } elseif (!isset($map['status']) && (str_contains($hNorm, 'tình trạng') || str_contains($hNorm, 'trạng thái') || $hNorm === 'status' || str_contains($hNorm, 'registration status'))) {
+            } elseif (!isset($map['tax_code']) && (str_contains($hNorm, 'tax code') || str_contains($hNorm, 'mst') || str_contains($hNorm, 'mã số thuế'))) {
+                $map['tax_code'] = $idx;
+            } elseif (!isset($map['status']) && (str_contains($hNorm, 'approval status') || str_contains($hNorm, 'tình trạng') || str_contains($hNorm, 'trạng thái') || $hNorm === 'status' || str_contains($hNorm, 'registration status'))) {
                 $map['status'] = $idx;
+            } elseif (!isset($map['stage']) && $hNorm === 'stage') {
+                $map['stage'] = $idx;
             } elseif (!isset($map['expired_date']) && (str_contains($hNorm, 'expired') || str_contains($hNorm, 'expiry') || str_contains($hNorm, 'hết hạn'))) {
                 $map['expired_date'] = $idx;
             } elseif (!isset($map['next_step']) && (str_contains($hNorm, 'next step') || str_contains($hNorm, 'nextstep') || str_contains($hNorm, 'bước tiếp'))) {
                 $map['next_step'] = $idx;
+            } elseif (!isset($map['note']) && $hNorm === 'note') {
+                $map['note'] = $idx;
             }
         }
 
-        $hasIdentifier = isset($map['deal_id']) || isset($map['project_code']) || isset($map['project_name']);
-        $hasRequiredFtnCols = isset($map['status']) && isset($map['expired_date']) && isset($map['next_step']);
+        $hasIdentifier = isset($map['deal_id']) || isset($map['project_code']) || isset($map['project_name']) || isset($map['tax_code']);
+        $hasRequiredFtnCols = (isset($map['status']) || isset($map['stage'])) && isset($map['expired_date']) && isset($map['next_step']);
 
         return ($hasIdentifier && $hasRequiredFtnCols) ? $map : null;
     }
 
-    private function findMatchingProject(string $code, string $dealId, string $name): ?Project
-    {
+    private function matchProjectInMemory(
+        string $code,
+        string $dealId,
+        string $name,
+        string $taxCode,
+        array $byCode,
+        array $byDealId,
+        array $byName,
+        array $byMst
+    ): ?Project {
         if ($code !== '') {
-            $p = Project::where('code', $code)->first();
-            if ($p) {
-                return $p;
+            $k = mb_strtolower($code);
+            if (isset($byCode[$k])) {
+                return $byCode[$k];
+            }
+            if (isset($byDealId[$k])) {
+                return $byDealId[$k];
             }
         }
         if ($dealId !== '') {
-            $p = Project::where('vendor_deal_id', $dealId)->first();
-            if ($p) {
-                return $p;
+            $k = mb_strtolower($dealId);
+            if (isset($byDealId[$k])) {
+                return $byDealId[$k];
+            }
+            if (isset($byCode[$k])) {
+                return $byCode[$k];
             }
         }
         if ($name !== '') {
-            $p = Project::whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
-                ->orWhereRaw('LOWER(name_en) = ?', [mb_strtolower($name)])
-                ->first();
-            if ($p) {
-                return $p;
+            $k = mb_strtolower($name);
+            if (isset($byName[$k])) {
+                return $byName[$k];
             }
+        }
+        if ($taxCode !== '' && isset($byMst[$taxCode]) && count($byMst[$taxCode]) === 1) {
+            return $byMst[$taxCode][0];
         }
 
         return null;
@@ -238,11 +372,12 @@ class FtnDealRegImportService
         }
 
         $str = trim((string) $value);
-        foreach (['d/m/Y', 'd-m-Y', 'Y-m-d', 'Y/m/d', 'm/d/Y'] as $fmt) {
-            try {
-                return Carbon::createFromFormat($fmt, $str);
-            } catch (\Throwable $e) {
-                // try next format
+        // Validate strictly without rollover (so '1/26/2027' parses as m/d/Y, not rolled-over d/m/Y)
+        foreach (['d/m/Y', 'j/n/Y', 'm/d/Y', 'n/j/Y', 'd-m-Y', 'Y-m-d', 'Y/m/d'] as $fmt) {
+            $dt = \DateTime::createFromFormat('!' . $fmt, $str);
+            $errors = \DateTime::getLastErrors();
+            if ($dt && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                return Carbon::instance($dt);
             }
         }
 
@@ -253,23 +388,31 @@ class FtnDealRegImportService
         }
     }
 
-    private function mapRegistrationStatus(string $status): ?string
+    private function resolveRegistrationStatus(string $tabLabel, string $approvalStatus, string $stage): ?string
     {
-        $s = mb_strtolower(trim($status));
-        if ($s === '') {
-            return null;
+        $tab = mb_strtolower(trim($tabLabel));
+        if (str_contains($tab, 'expired')) {
+            return 'expired';
+        }
+        if (str_contains($tab, 'reject')) {
+            return 'vendor_rejected';
+        }
+
+        $combined = mb_strtolower(trim($approvalStatus . ' ' . $stage));
+        if ($combined === '') {
+            return 'registered';
         }
 
         return match (true) {
-            str_contains($s, 'won') || str_contains($s, 'thắng') => 'closed_won',
-            str_contains($s, 'lost') || str_contains($s, 'thua') => 'closed_lost',
-            str_contains($s, 'reject') || str_contains($s, 'từ chối') => 'vendor_rejected',
-            str_contains($s, 'expir') || str_contains($s, 'hết hạn') => 'expired',
-            str_contains($s, 'cancel') || str_contains($s, 'hủy') => 'cancelled',
-            str_contains($s, 'quot') || str_contains($s, 'báo giá') => 'vendor_quoted',
-            str_contains($s, 'approv') || str_contains($s, 'register') || str_contains($s, 'đã đk') => 'registered',
-            str_contains($s, 'process') || str_contains($s, 'pending') || str_contains($s, 'chờ') => 'vendor_processing',
-            default => null,
+            str_contains($combined, 'won') || str_contains($combined, 'thắng') => 'closed_won',
+            str_contains($combined, 'lost') || str_contains($combined, 'thua') => 'closed_lost',
+            str_contains($combined, 'reject') || str_contains($combined, 'từ chối') => 'vendor_rejected',
+            str_contains($combined, 'expir') || str_contains($combined, 'hết hạn') => 'expired',
+            str_contains($combined, 'cancel') || str_contains($combined, 'hủy') => 'cancelled',
+            str_contains($combined, 'quot') || str_contains($combined, 'báo giá') => 'vendor_quoted',
+            str_contains($combined, 'approv') || str_contains($combined, 'register') || str_contains($combined, 'đã đk') => 'registered',
+            str_contains($combined, 'process') || str_contains($combined, 'pending') || str_contains($combined, 'chờ') => 'vendor_processing',
+            default => 'registered',
         };
     }
 }

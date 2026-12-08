@@ -702,6 +702,7 @@
                         <table class="w-full text-xs text-left">
                             <thead class="bg-gray-50 border-b">
                                 <tr>
+                                    <th class="px-3 py-2">Tab</th>
                                     <th class="px-3 py-2">Dòng</th>
                                     <th class="px-3 py-2">Dự án</th>
                                     <th class="px-3 py-2">Tình trạng (Cũ → Mới)</th>
@@ -775,7 +776,7 @@
             ftnPreviewToken = data.token || '';
             if (data.invalid && data.invalid.length) {
                 document.getElementById('ftnImportInvalidList').innerHTML = data.invalid
-                    .map(r => `<div>• Dòng <strong>${r.row}</strong> (${r.identifier}): <span class="text-red-700">${r.reason}</span></div>`)
+                    .map(r => `<div>• <strong>[${r.tab || 'Sheet'}]</strong> Dòng <strong>${r.row}</strong> (${r.identifier}): <span class="text-red-700">${r.reason}</span></div>`)
                     .join('');
                 invalidWrap.classList.remove('hidden');
             }
@@ -783,6 +784,7 @@
                 document.getElementById('ftnValidCount').textContent = data.valid.length;
                 document.getElementById('ftnImportValidBody').innerHTML = data.valid
                     .map(r => `<tr>
+                        <td class="px-3 py-2"><span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">${r.tab || '-'}</span></td>
                         <td class="px-3 py-2">${r.row}</td>
                         <td class="px-3 py-2 font-medium">${r.project_code} - ${r.project_name}</td>
                         <td class="px-3 py-2">${r.old_status} → <strong class="text-indigo-700">${r.new_status}</strong></td>
