@@ -1078,7 +1078,23 @@
                                         <tr x-show="expandedSo === '{{ $soId }}'" x-cloak class="bg-gray-50/50 so-detail-row" data-detail-for-so="{{ $soId }}">
                                             <td colspan="8" class="px-6 py-4">
                                                 <div class="bg-white p-4 rounded-lg border border-amber-200 shadow-sm">
-                                                    <h4 class="font-bold text-sm mb-3 text-gray-700">Chi tiết sản phẩm yêu cầu:</h4>
+                                                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                                        <h4 class="font-bold text-sm text-gray-700">Chi tiết sản phẩm yêu cầu:</h4>
+                                                        @if($canEditEu)
+                                                            @php
+                                                                $euFirst = collect($so['products'])->first(fn ($p) => !empty($p['eu_name_mst'])) ?? [];
+                                                                $euRaw = (string) ($euFirst['eu_name_mst'] ?? '');
+                                                                [$euNamePart, $euMstPart] = preg_match('/^(.*\S)\s+-\s+([0-9][0-9\-]{7,})$/u', $euRaw, $m)
+                                                                    ? [$m[1], $m[2]] : [$euRaw, ''];
+                                                            @endphp
+                                                            <button type="button"
+                                                                onclick="openEditEuModal({{ $so['id'] }}, @js($euNamePart), @js($euMstPart), @js($euFirst['eu_address'] ?? ''), @js($so['code']))"
+                                                                class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-700 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-200 rounded-lg transition-all shadow-2xs">
+                                                                <i class="fas fa-user-edit"></i>
+                                                                <span>Sửa thông tin EU (đồng bộ về đơn hàng)</span>
+                                                            </button>
+                                                        @endif
+                                                    </div>
                                                     <div class="mb-3 flex flex-wrap items-center gap-2">
                                                         @php
                                                             $soDealTypes = collect($so['products'])->pluck('deal_item_type')->filter()->unique();

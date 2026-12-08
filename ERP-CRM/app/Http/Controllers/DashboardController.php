@@ -17,7 +17,22 @@ class DashboardController extends Controller
     public function index(Request $request)
     {
         $user = auth()->user();
+        // Kỹ sư kỹ thuật không xem Dashboard điều hành của BOD/Manager; chuyển về Dashboard/Ticket kỹ thuật
+        if ($user && $user->hasRole('technical_engineer') && !$user->hasAnyRole(['super_admin', 'director', 'sales_manager', 'technical_lead'])) {
+            if ($user->can('view_technical_dashboard')) {
+                return redirect()->route('technical.dashboard');
+            }
+            if ($user->can('view_technical_tickets')) {
+                return redirect()->route('technical-tickets.index');
+            }
+        }
         if ($user && !$user->can('view_dashboard')) {
+            if ($user->can('view_technical_dashboard')) {
+                return redirect()->route('technical.dashboard');
+            }
+            if ($user->can('view_technical_tickets')) {
+                return redirect()->route('technical-tickets.index');
+            }
             if ($user->can('view_sales')) {
                 return redirect()->route('sales.index');
             }

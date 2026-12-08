@@ -8,6 +8,10 @@
         <!-- Header Actions -->
         <div class="flex flex-wrap gap-2 justify-end items-center">
             <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="openFtnImportModal()"
+                    class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors">
+                    <i class="fas fa-file-upload mr-2"></i> Cập nhật file FTN
+                </button>
                 <a href="{{ route('projects.export', request()->query()) }}"
                     class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors">
                     <i class="fas fa-file-excel mr-2"></i> Xuất Excel
@@ -666,6 +670,152 @@
                 toast.classList.add('opacity-0');
                 setTimeout(() => toast.remove(), 300);
             }, 2500);
+        }
+    </script>
+
+    <!-- Modal Upload & Preview FTN Deal Reg (SAL-PRJ-017..20) -->
+    <div id="ftnImportModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+        <div class="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 border-b border-gray-200 flex items-center justify-between bg-indigo-50">
+                <h3 class="text-base font-bold text-indigo-900">
+                    <i class="fas fa-file-excel mr-2 text-indigo-600"></i>Cập nhật tiến độ từ file FTN Deal Reg
+                </h3>
+                <button type="button" onclick="closeFtnImportModal()" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto flex-1">
+                <div class="flex flex-wrap items-center gap-3">
+                    <input type="file" id="ftnImportFile" accept=".xlsx,.xls,.csv" class="text-sm border border-gray-300 rounded-lg p-1.5 flex-1">
+                    <button type="button" onclick="previewFtnFile()" class="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700">
+                        <i class="fas fa-search mr-1"></i> Kiểm tra file
+                    </button>
+                </div>
+                <div id="ftnImportError" class="hidden p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"></div>
+                <div id="ftnImportInvalidWrap" class="hidden space-y-2">
+                    <h4 class="text-xs font-bold uppercase text-amber-700">Dòng không khớp / thiếu thông tin (sẽ bỏ qua):</h4>
+                    <div id="ftnImportInvalidList" class="text-xs bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-1 max-h-36 overflow-y-auto"></div>
+                </div>
+                <div id="ftnImportValidWrap" class="hidden space-y-2">
+                    <h4 class="text-xs font-bold uppercase text-emerald-700">Dự án hợp lệ sẽ cập nhật (<span id="ftnValidCount">0</span>):</h4>
+                    <div class="overflow-x-auto border border-gray-200 rounded-lg max-h-64 overflow-y-auto">
+                        <table class="w-full text-xs text-left">
+                            <thead class="bg-gray-50 border-b">
+                                <tr>
+                                    <th class="px-3 py-2">Dòng</th>
+                                    <th class="px-3 py-2">Dự án</th>
+                                    <th class="px-3 py-2">Tình trạng (Cũ → Mới)</th>
+                                    <th class="px-3 py-2">Expired date (Cũ → Mới)</th>
+                                    <th class="px-3 py-2">Next step</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ftnImportValidBody" class="divide-y"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="px-5 py-3 border-t border-gray-200 bg-gray-50 flex justify-end gap-2">
+                <button type="button" onclick="closeFtnImportModal()" class="px-4 py-2 text-sm border border-gray-300 rounded-lg bg-white hover:bg-gray-100">Đóng</button>
+                <button type="button" id="ftnConfirmBtn" onclick="confirmFtnUpdate()" disabled
+                    class="px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed">
+                    Xác nhận cập nhật
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ftnPreviewToken = '';
+        function openFtnImportModal() {
+            const modal = document.getElementById('ftnImportModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+        function closeFtnImportModal() {
+            const modal = document.getElementById('ftnImportModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        async function previewFtnFile() {
+            const fileInput = document.getElementById('ftnImportFile');
+            const errBox = document.getElementById('ftnImportError');
+            const validWrap = document.getElementById('ftnImportValidWrap');
+            const invalidWrap = document.getElementById('ftnImportInvalidWrap');
+            const confirmBtn = document.getElementById('ftnConfirmBtn');
+            errBox.classList.add('hidden');
+            validWrap.classList.add('hidden');
+            invalidWrap.classList.add('hidden');
+            confirmBtn.disabled = true;
+            ftnPreviewToken = '';
+
+            if (!fileInput.files.length) {
+                errBox.textContent = 'Vui lòng chọn file Excel/CSV trước khi kiểm tra.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            const fd = new FormData();
+            fd.append('ftn_file', fileInput.files[0]);
+
+            const res = await fetch('{{ route("projects.ftn-import.preview") }}', {
+                method: 'POST',
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                    'Accept': 'application/json',
+                },
+                body: fd
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                errBox.textContent = data.error || data.message || 'File không đúng mẫu sheet FTN.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            ftnPreviewToken = data.token || '';
+            if (data.invalid && data.invalid.length) {
+                document.getElementById('ftnImportInvalidList').innerHTML = data.invalid
+                    .map(r => `<div>• Dòng <strong>${r.row}</strong> (${r.identifier}): <span class="text-red-700">${r.reason}</span></div>`)
+                    .join('');
+                invalidWrap.classList.remove('hidden');
+            }
+            if (data.valid && data.valid.length) {
+                document.getElementById('ftnValidCount').textContent = data.valid.length;
+                document.getElementById('ftnImportValidBody').innerHTML = data.valid
+                    .map(r => `<tr>
+                        <td class="px-3 py-2">${r.row}</td>
+                        <td class="px-3 py-2 font-medium">${r.project_code} - ${r.project_name}</td>
+                        <td class="px-3 py-2">${r.old_status} → <strong class="text-indigo-700">${r.new_status}</strong></td>
+                        <td class="px-3 py-2">${r.old_expired_date} → <strong class="text-emerald-700">${r.new_expired_date_display}</strong></td>
+                        <td class="px-3 py-2">${r.new_next_step || '-'}</td>
+                    </tr>`)
+                    .join('');
+                validWrap.classList.remove('hidden');
+                confirmBtn.disabled = false;
+            } else {
+                errBox.textContent = 'Không có dòng dự án hợp lệ nào để cập nhật.';
+                errBox.classList.remove('hidden');
+            }
+        }
+        async function confirmFtnUpdate() {
+            if (!ftnPreviewToken) return;
+            const res = await fetch('{{ route("projects.ftn-import.confirm") }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({ token: ftnPreviewToken })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                showToast(data.error || 'Lỗi khi cập nhật dự án', 'error');
+                return;
+            }
+            closeFtnImportModal();
+            showToast(data.message, 'success');
+            setTimeout(() => window.location.reload(), 900);
         }
     </script>
 @endsection

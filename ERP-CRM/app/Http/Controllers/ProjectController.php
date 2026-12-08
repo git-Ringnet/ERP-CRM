@@ -2514,4 +2514,57 @@ class ProjectController extends Controller
             'special_request_note' => 'Ghi chú yêu cầu thêm',
         ];
     }
+
+    /**
+     * SAL-PRJ-017, 019, 20: Upload & preview FTN Deal Reg Excel before applying updates.
+     */
+    public function previewFtnImport(Request $request, \App\Services\FtnDealRegImportService $service)
+    {
+        $request->validate([
+            'ftn_file' => ['required', 'file', 'mimes:xlsx,xls,csv', 'max:10240'],
+        ], [
+            'ftn_file.required' => 'Vui lòng chọn file Excel/CSV mẫu FTN.',
+            'ftn_file.mimes' => 'File không đúng định dạng (.xlsx, .xls, .csv).',
+        ]);
+
+        $result = $service->parseAndPreview($request->file('ftn_file')->getRealPath());
+        if (!$result['ok']) {
+            return response()->json($result, 422);
+        }
+
+        $token = bin2hex(random_bytes(12));
+        session()->put("ftn_import_preview_{$token}", $result['valid']);
+
+        return response()->json([
+            'ok' => true,
+            'token' => $token,
+            'valid' => $result['valid'],
+            'invalid' => $result['invalid'],
+        ]);
+    }
+
+    /**
+     * SAL-PRJ-018, 019: Confirm & apply validated FTN Deal Reg updates (logged in Project History).
+     */
+    public function confirmFtnImport(Request $request, \App\Services\FtnDealRegImportService $service)
+    {
+        $token = (string) $request->input('token', '');
+        $sessionKey = "ftn_import_preview_{$token}";
+        $validRows = session()->pull($sessionKey, []);
+
+        if (empty($validRows)) {
+            return response()->json([
+                'ok' => false,
+                'error' => 'Không có dữ liệu hợp lệ để cập nhật hoặc phiên xem trước đã hết hạn.',
+            ], 422);
+        }
+
+        $updatedCount = $service->applyUpdates($validRows);
+
+        return response()->json([
+            'ok' => true,
+            'updated_count' => $updatedCount,
+            'message' => "Đã cập nhật thành công {$updatedCount} dự án từ file FTN.",
+        ]);
+    }
 }

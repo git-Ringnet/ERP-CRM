@@ -373,6 +373,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/projects/{project}/secondary-pic', [ProjectController::class, 'updateSecondaryPic'])->name('projects.secondary-pic');
     Route::post('/projects/{project}/followers', [ProjectController::class, 'updateFollowers'])->name('projects.followers');
     Route::match(['get', 'post'], '/projects/{project}/duplicate', [ProjectController::class, 'duplicate'])->name('projects.duplicate');
+    Route::post('/projects/ftn-import/preview', [ProjectController::class, 'previewFtnImport'])->name('projects.ftn-import.preview');
+    Route::post('/projects/ftn-import/confirm', [ProjectController::class, 'confirmFtnImport'])->name('projects.ftn-import.confirm');
     Route::resource('projects', ProjectController::class);
 
 

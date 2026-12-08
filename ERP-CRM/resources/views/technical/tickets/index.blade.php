@@ -47,8 +47,8 @@
                 <div>
                     <label for="status" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Trạng thái</label>
                     <select name="status" id="status" class="w-full border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-primary">
-                        <option value="" {{ request('status') === '' || request('status') === null ? 'selected' : '' }}>Đang xử lý (Mặc định)</option>
-                        <option value="all" {{ request('status') === 'all' ? 'selected' : '' }}>Tất cả trạng thái (gồm Hoàn thành & Đã đóng)</option>
+                        <option value="" {{ request('status') === '' || request('status') === null ? 'selected' : '' }}>Chưa đóng (Mặc định)</option>
+                        <option value="all" {{ request('status') === 'all' ? 'selected' : '' }}>Tất cả trạng thái (gồm Đã đóng)</option>
                         <option value="open" {{ request('status') === 'open' ? 'selected' : '' }}>Mới tạo</option>
                         <option value="assigned" {{ request('status') === 'assigned' ? 'selected' : '' }}>Đã phân công</option>
                         <option value="pending" {{ request('status') === 'pending' ? 'selected' : '' }}>Tạm ngưng</option>

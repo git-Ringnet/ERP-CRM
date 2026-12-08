@@ -161,11 +161,13 @@
             <!-- Navigation -->
             <nav class="mt-4 px-2">
                 @can('view_dashboard')
-                    <a href="{{ route('dashboard') }}"
-                        class="flex items-center px-4 py-3 text-gray-300 hover:bg-primary hover:text-white rounded-lg transition-colors {{ request()->routeIs('dashboard*') ? 'bg-primary text-white' : '' }}">
-                        <i class="fas fa-tachometer-alt w-6 flex-shrink-0"></i>
-                        <span class="ml-3 sidebar-text whitespace-nowrap">Dashboard</span>
-                    </a>
+                    @if(!auth()->user()->hasRole('technical_engineer') || auth()->user()->hasAnyRole(['super_admin', 'director', 'sales_manager', 'technical_lead']))
+                        <a href="{{ route('dashboard') }}"
+                            class="flex items-center px-4 py-3 text-gray-300 hover:bg-primary hover:text-white rounded-lg transition-colors {{ request()->routeIs('dashboard*') ? 'bg-primary text-white' : '' }}">
+                            <i class="fas fa-tachometer-alt w-6 flex-shrink-0"></i>
+                            <span class="ml-3 sidebar-text whitespace-nowrap">Dashboard</span>
+                        </a>
+                    @endif
                 @endcan
 
                 {{-- <div class="mt-4">

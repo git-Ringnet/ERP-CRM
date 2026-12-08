@@ -46,7 +46,7 @@ class TechnicalTicketController extends Controller
         $currentUser = auth()->user();
         $currentUserId = $currentUser->id;
         $isManagerOrAdmin = $currentUser->hasAnyRole(['super_admin', 'director', 'sales_manager']);
-        $isTechStaff = $currentUser->hasAnyRole(['technical_engineer', 'technical_lead']);
+        $isTechStaff = $currentUser->hasAnyRole(['technical_engineer', 'technical_lead']) || TechnicalTicket::isTechnicalStaff($currentUser);
         $pickupTypes = $this->pickupWorkTypesFor($currentUser);
 
         if (!$isManagerOrAdmin) {
@@ -114,10 +114,10 @@ class TechnicalTicketController extends Controller
                 $query->where('status', $request->input('status'));
             }
         } else {
-            // Mặc định: Ẩn các ticket Đã đóng (closed) và Hoàn thành (completed)
-            // Chỉ hiển thị khi người dùng tìm kiếm từ khóa hoặc chủ động lọc trạng thái
+            // Mặc định: Chỉ ẩn các ticket Đã đóng (closed); giữ ticket Hoàn thành (completed) để Sales yêu cầu đóng & Tech Lead đóng
+            // Chỉ hiển thị ticket Đã đóng khi người dùng tìm kiếm từ khóa hoặc chủ động lọc trạng thái
             if (!$request->filled('search')) {
-                $query->whereNotIn('status', ['completed', 'closed']);
+                $query->where('status', '!=', 'closed');
             }
         }
 

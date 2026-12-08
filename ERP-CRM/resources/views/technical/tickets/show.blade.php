@@ -68,6 +68,7 @@
                     id: '',
                     log_date: '{{ date('Y-m-d') }}',
                     user_id: '{{ Auth::id() }}',
+                    work_category: 'on_call',
                     serial_number: '',
                     support_content: '',
                     status: '{{ $ticket->status }}',
@@ -93,6 +94,7 @@
                         id: '',
                         log_date: '{{ date('Y-m-d') }}',
                         user_id: this.currentUserId,
+                        work_category: 'on_call',
                         serial_number: '',
                         support_content: '',
                         status: '{{ $ticket->status }}',
@@ -113,6 +115,7 @@
                         id: log.id,
                         log_date: log.log_date ? log.log_date.substring(0, 10) : '{{ date('Y-m-d') }}',
                         user_id: log.user_id,
+                        work_category: log.work_category || 'on_call',
                         serial_number: log.serial_number || '',
                         support_content: log.support_content || '',
                         status: log.status || '{{ $ticket->status }}',
@@ -1142,7 +1145,18 @@
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                            <!-- Work Category -->
+                            <div>
+                                <label for="log_work_category" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Loại công việc (*)</label>
+                                <select name="work_category" id="log_work_category" required
+                                    class="w-full border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-primary"
+                                    x-model="logData.work_category">
+                                    <option value="on_call">Trong giờ làm việc (On call)</option>
+                                    <option value="after_hours">Ngoài giờ làm việc</option>
+                                </select>
+                            </div>
+
                             <!-- Serial Number -->
                             <div>
                                 <label for="serial_number" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Số S/N</label>

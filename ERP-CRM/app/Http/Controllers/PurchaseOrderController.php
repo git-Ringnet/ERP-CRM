@@ -95,19 +95,55 @@ class PurchaseOrderController extends Controller
         ])->paginate(10)->withQueryString(); // giữ bộ lọc khi chuyển trang
         $suppliers = Supplier::orderBy('name')->get();
 
-        // Thống kê - apply same filtering
+        // Thống kê - áp dụng cùng phân quyền và bộ lọc đang chọn (search / supplier)
         $statsQuery = PurchaseOrder::query()->forUser($user);
+        if ($request->filled('search')) {
+            $terms = array_filter(preg_split('/\s+-\s+|\s*[,;]\s*/u', trim($request->search)), fn ($t) => trim($t) !== '');
+            foreach ($terms as $term) {
+                $like = '%' . trim($term) . '%';
+                $statsQuery->where(function ($q) use ($like) {
+                    $q->where('code', 'like', $like)
+                        ->orWhereHas('supplier', fn ($s) => $s->where('name', 'like', $like))
+                        ->orWhereHas('sale', fn ($s) => $s->where('code', 'like', $like)->orWhere('eu_name', 'like', $like))
+                        ->orWhereHas('items', fn ($i) => $i->where('serial_number', 'like', $like)
+                            ->orWhere('product_name', 'like', $like)
+                            ->orWhereHas('saleOrderRequestItem', fn ($sori) => $sori->where('serial_number', 'like', $like)
+                                ->orWhere('si_name', 'like', $like)
+                                ->orWhere('eu_name_mst', 'like', $like)
+                                ->orWhere('part_number', 'like', $like)
+                                ->orWhereHas('saleOrderRequest.sale', fn ($s) => $s->where('code', 'like', $like)->orWhere('eu_name', 'like', $like))))
+                        ->orWhereIn('id', \App\Models\Import::where('reference_type', 'purchase_order')
+                            ->whereIn('id', \App\Models\ProductItem::where('sku', 'like', $like)->select('import_id'))
+                            ->select('reference_id'));
+                });
+            }
+        }
+        if ($request->filled('supplier_id')) {
+            $statsQuery->where('supplier_id', $request->supplier_id);
+        }
 
-        $totalValue = (clone $statsQuery)
-            ->whereIn('purchase_orders.status', ['draft', 'pending_approval', 'approved', 'shipping', 'partial_received', 'received'])
-            ->selectRaw('SUM(COALESCE(purchase_orders.total_foreign, purchase_orders.total / COALESCE(NULLIF(purchase_orders.exchange_rate, 0), 1))) as total_val_usd')
-            ->value('total_val_usd') ?? 0;
+        $activeOrdersForStats = (clone $statsQuery)
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+            ->where('status', '!=', 'cancelled')
+            ->with(['currency', 'items'])
+            ->get(['id', 'status', 'currency_id', 'exchange_rate', 'total', 'total_foreign']);
+
+        $totalValueUsd = 0.0;
+        $totalValueVnd = 0.0;
+        foreach ($activeOrdersForStats as $poStats) {
+            if ($poStats->isVndPriced()) {
+                $totalValueVnd += (float) $poStats->total;
+            } else {
+                $totalValueUsd += (float) ($poStats->total_foreign ?? ($poStats->exchange_rate > 0 ? $poStats->total / $poStats->exchange_rate : $poStats->total));
+            }
+        }
 
         $stats = [
             'pending' => (clone $statsQuery)->whereIn('status', ['draft', 'pending_approval'])->count(),
             'sent' => (clone $statsQuery)->whereIn('status', ['approved', 'sent', 'confirmed', 'shipping', 'partial_received'])->count(),
             'received' => (clone $statsQuery)->where('status', 'received')->count(),
-            'total_value' => $totalValue,
+            'total_value' => $totalValueUsd,
+            'total_value_vnd' => $totalValueVnd,
         ];
 
         return view('purchase-orders.index', compact('orders', 'suppliers', 'stats'));

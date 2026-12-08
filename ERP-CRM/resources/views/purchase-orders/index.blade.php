@@ -22,7 +22,9 @@
         <div class="bg-white rounded-lg shadow p-4">
             <p class="text-sm text-gray-500">Tổng giá trị PO <span class="text-xs text-gray-400 font-normal">(không bao gồm PO đã hủy)</span></p>
             <p class="text-2xl font-bold text-primary">${{ number_format($stats['total_value'], 2) }}</p>
-
+            @if(($stats['total_value_vnd'] ?? 0) > 0)
+                <p class="text-sm font-semibold text-emerald-700 mt-0.5">{{ number_format($stats['total_value_vnd'], 0, ',', '.') }}đ</p>
+            @endif
         </div>
     </div>
 

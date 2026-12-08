@@ -133,6 +133,7 @@ class Project extends Model
         'duplicate_response_at',
         'duplicate_response_by',
         'registration_status',
+        'ftn_status',
         // Vendor Response SLA
         'vendor_submitted_at',
         'vendor_due_at',
@@ -146,6 +147,7 @@ class Project extends Model
         'forecast_stage',
         'support_request_type',
         'support_request_note',
+        'next_step',
         'last_sales_updated_at',
         'last_sales_reminded_at',
         'sales_reminder_count',
