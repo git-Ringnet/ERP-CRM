@@ -242,14 +242,14 @@
                     <div class="grid grid-cols-2 gap-2 mt-2">
                         <div>
                             <label class="block text-xs font-medium text-gray-700 mb-0.5">Tên tiếng Anh SI <span class="text-red-500">*</span></label>
-                            <input type="text" name="si_name_en" id="si_name_en" value="{{ old('si_name_en', $sale->customer?->name_en) }}" required maxlength="255"
+                            <input type="text" name="si_name_en" id="si_name_en" value="{{ old('si_name_en', $sale->si_name_en ?: $sale->customer?->name_en) }}" required maxlength="255"
                                    class="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary @error('si_name_en') border-red-500 @enderror"
                                    placeholder="English name của Partner/SI" {{ $isLocked ? 'readonly' : '' }}>
                             @error('si_name_en') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                         </div>
                         <div>
                             <label class="block text-xs font-medium text-gray-700 mb-0.5">POS-ID <span class="text-red-500">*</span></label>
-                            <input type="text" name="si_pos_id" id="si_pos_id" value="{{ old('si_pos_id', $sale->customer?->pos_id) }}" required maxlength="100"
+                            <input type="text" name="si_pos_id" id="si_pos_id" value="{{ old('si_pos_id', $sale->si_pos_id ?: $sale->customer?->pos_id) }}" required maxlength="100"
                                    class="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary @error('si_pos_id') border-red-500 @enderror"
                                    placeholder="Đối tác mới nhập: New Partner" {{ $isLocked ? 'readonly' : '' }}>
                             @error('si_pos_id') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror

@@ -151,9 +151,13 @@
 
                 // Lấy thông tin Project liên kết với đơn hàng hoặc các item
                 $project = $sale->project ?: ($sale->items->first(fn($i) => $i->project)?->project ?: null);
-                $partnerCustomer = ($project && $project->collaborate_type === 'partner')
+                // SI = Khách hàng (Partner/SI) chọn trên đơn bán: Tên tiếng Anh / POS-ID sale nhập khi tạo đơn
+                // được lưu vào danh mục Khách hàng của đơn, nên ưu tiên lấy từ đây. Chỉ dùng đối tác của ĐKDA khi
+                // khách hàng của đơn chưa có thông tin SI.
+                $saleSiCustomer = ($sale->customer && ($sale->customer->name_en || $sale->customer->pos_id)) ? $sale->customer : null;
+                $partnerCustomer = $saleSiCustomer ?: (($project && $project->collaborate_type === 'partner')
                     ? $project->collaborateCustomer
-                    : $sale->customer;
+                    : $sale->customer);
 
                 $cleanSaleEuName = !\App\Models\Sale::isPlaceholderEu($sale->eu_name) ? $sale->eu_name : null;
                 $cleanSaleEuTax = !\App\Models\Sale::isPlaceholderEu($sale->eu_tax_code) ? $sale->eu_tax_code : null;
@@ -165,11 +169,15 @@
                 $defaultAddress = $cleanSaleEuAddress ?: ($project ? ($project->address ?: ($project->eu_province ?: '')) : ($sale->customer?->address ?? ''));
 
                 $defaultSiName = $partnerCustomer?->name_en
-                    ?: (($project && $project->collaborate_type === 'partner')
+                    ?: ((!$saleSiCustomer && $project && $project->collaborate_type === 'partner')
                         ? ($project->collaborate_company ?: ($project->collaborateCustomer?->name ?: $sale->customer_name))
                         : ($sale->customer?->name_en ?: ($sale->customer_name ?: ($sale->customer?->name ?? ''))));
 
                 $defaultPosId = $partnerCustomer?->pos_id ?: '';
+
+                // SI lưu riêng trên đơn (nhập khi tạo/sửa đơn) luôn được ưu tiên
+                $defaultSiName = $sale->si_name_en ?: $defaultSiName;
+                $defaultPosId = $sale->si_pos_id ?: $defaultPosId;
             @endphp
             <div class="grid grid-cols-1 md:grid-cols-5 gap-4 bg-gray-50 p-3 rounded-lg border border-gray-200">
                 <div>
@@ -373,16 +381,18 @@
                                 $itemDefaultEuName = ($saleItem->project ? ($itemProject->eu_name_en ?: ($itemProject->eu_name_vi ?: ($itemProject->eu_name_abbr ?: ''))) : null) ?: $defaultEuName;
                                 $itemDefaultMst = ($saleItem->project ? ($itemProject->eu_tax_code ?: '') : null) ?: ($sale->eu_tax_code ?: $defaultMst);
                                 $itemDefaultAddress = ($saleItem->project ? ($itemProject->address ?: ($itemProject->eu_province ?: '')) : null) ?: ($sale->eu_address ?: $defaultAddress);
-                                $itemPartnerCustomer = ($itemProject && $itemProject->collaborate_type === 'partner')
+                                $itemPartnerCustomer = $saleSiCustomer ?: (($itemProject && $itemProject->collaborate_type === 'partner')
                                     ? $itemProject->collaborateCustomer
-                                    : $partnerCustomer;
+                                    : $partnerCustomer);
 
                                 $itemDefaultSiName = $itemPartnerCustomer?->name_en
-                                    ?: (($itemProject && $itemProject->collaborate_type === 'partner')
+                                    ?: ((!$saleSiCustomer && $itemProject && $itemProject->collaborate_type === 'partner')
                                         ? ($itemProject->collaborate_company ?: ($itemProject->collaborateCustomer?->name ?: $defaultSiName))
                                         : $defaultSiName);
 
                                 $itemDefaultPosId = $itemPartnerCustomer?->pos_id ?: ($savedGlobalPosId ?: ($defaultPosId ?: 'New Partner'));
+                                if ($sale->si_name_en) { $itemDefaultSiName = $sale->si_name_en; }
+                                if ($sale->si_pos_id) { $itemDefaultPosId = $sale->si_pos_id; }
 
                                 $savedSiName = $orItem ? $orItem->si_name : $itemDefaultSiName;
                                 $savedPosId = $orItem ? $orItem->pos_id : $itemDefaultPosId;

@@ -1090,7 +1090,25 @@
                             ?: ($sale->project?->address 
                                 ?: ($sale->project?->eu_province 
                                     ?: (!$isPh($firstEu['address'] ?? null) ? $firstEu['address'] : null)));
+                        // Partner/SI: Tên tiếng Anh + POS-ID nhập khi tạo đơn (lưu ở danh mục Khách hàng của đơn)
+                        $displaySiNameEn = $sale->si_name_en ?: $sale->customer?->name_en;
+                        $displaySiPosId = $sale->si_pos_id ?: $sale->customer?->pos_id;
                     @endphp
+                    @if($displaySiNameEn || $displaySiPosId)
+                    <div class="mt-3 pt-2.5 border-t border-gray-100 bg-emerald-50/50 p-2.5 rounded-lg border border-emerald-100/80 text-xs">
+                        <div class="font-bold text-emerald-900 mb-1.5 flex items-center gap-1">
+                            <i class="fas fa-handshake text-emerald-600"></i> Đối tác (Partner/SI):
+                        </div>
+                        <div class="space-y-1 text-gray-800">
+                            @if($displaySiNameEn)
+                                <div><span class="text-gray-500 font-medium">Tên tiếng Anh SI:</span> <span class="font-semibold text-gray-900">{{ $displaySiNameEn }}</span></div>
+                            @endif
+                            @if($displaySiPosId)
+                                <div><span class="text-gray-500 font-medium">POS-ID:</span> <span class="font-mono text-gray-800">{{ $displaySiPosId }}</span></div>
+                            @endif
+                        </div>
+                    </div>
+                    @endif
                     @if($displayEuName || $displayEuTax || $displayEuAddress)
                     <div class="mt-3 pt-2.5 border-t border-gray-100 bg-indigo-50/50 p-2.5 rounded-lg border border-indigo-100/80 text-xs">
                         <div class="font-bold text-indigo-900 mb-1.5 flex items-center gap-1">

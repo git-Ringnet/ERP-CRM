@@ -692,6 +692,15 @@ class SaleController extends Controller
             }
         }
         $this->syncSiInfoToCustomer($customer, $syncNameEn, $syncPosId);
+
+        // Lưu SI theo đơn (khách là nhà phân phối thì mỗi đơn có SI riêng)
+        $saleSi = array_filter([
+            'si_name_en' => $syncNameEn,
+            'si_pos_id' => $syncPosId,
+        ], fn ($v) => $v !== null && $v !== '');
+        if ($saleSi) {
+            $sale->forceFill($saleSi)->saveQuietly();
+        }
     }
 
     /**
@@ -957,6 +966,8 @@ class SaleController extends Controller
                 'customer_id' => $validated['customer_id'],
                 'contact_id' => $validated['contact_id'],
                 'customer_name' => $customer->name,
+                'si_name_en' => trim((string) ($validated['si_name_en'] ?? '')) ?: null,
+                'si_pos_id' => trim((string) ($validated['si_pos_id'] ?? '')) ?: null,
                 'user_id' => auth()->id(),
                 'date' => $validated['date'],
                 'delivery_address' => $validated['delivery_address'],
@@ -1560,6 +1571,8 @@ class SaleController extends Controller
                 'customer_id' => $validated['customer_id'],
                 'contact_id' => $validated['contact_id'],
                 'customer_name' => $customer->name,
+                'si_name_en' => trim((string) ($validated['si_name_en'] ?? '')) ?: null,
+                'si_pos_id' => trim((string) ($validated['si_pos_id'] ?? '')) ?: null,
                 'date' => $validated['date'],
                 'delivery_address' => $validated['delivery_address'],
                 'eu_name' => $validated['eu_name'] ?? null,

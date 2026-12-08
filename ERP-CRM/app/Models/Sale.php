@@ -24,6 +24,8 @@ class Sale extends Model
         'customer_id',
         'contact_id',
         'customer_name',
+        'si_name_en',
+        'si_pos_id',
         'eu_name',
         'eu_tax_code',
         'eu_address',
