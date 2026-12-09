@@ -266,7 +266,7 @@ class MarketingEventController extends Controller
                 $foundFund = MarketingSupplierFund::find($fundId);
                 if ($foundFund) {
                     if (!$supplierId) $supplierId = $foundFund->supplier_id;
-                    if (!$name) $name = ($foundFund->supplier->name ?? 'Hãng') . ' - ' . $foundFund->name;
+                    if (!$name) $name = $foundFund->owner_name . ' - ' . $foundFund->name;
                 }
             }
             if ($name || $planned > 0 || $fundId) {
@@ -468,7 +468,7 @@ class MarketingEventController extends Controller
                 $foundFund = MarketingSupplierFund::find($fundId);
                 if ($foundFund) {
                     if (!$supplierId) $supplierId = $foundFund->supplier_id;
-                    if (!$name) $name = ($foundFund->supplier->name ?? 'Hãng') . ' - ' . $foundFund->name;
+                    if (!$name) $name = $foundFund->owner_name . ' - ' . $foundFund->name;
                 }
             }
             if ($name || $planned > 0 || $fundId) {
@@ -789,7 +789,8 @@ class MarketingEventController extends Controller
         $this->normalizeMoneyFields($request, ['amount']);
 
         $validated = $request->validate([
-            'supplier_id' => 'required|exists:suppliers,id',
+            'fund_type'   => 'nullable|in:brand,union',
+            'supplier_id' => 'required_unless:fund_type,union|nullable|exists:suppliers,id',
             'name'        => 'required|string|max:255',
             'quarter'     => 'required|in:Q1,Q2,Q3,Q4',
             'year'        => 'required|integer|min:2020|max:2100',
@@ -799,8 +800,10 @@ class MarketingEventController extends Controller
 
         DB::beginTransaction();
         try {
+            $fundType = $validated['fund_type'] ?? MarketingSupplierFund::TYPE_BRAND;
             $fund = MarketingSupplierFund::create([
-                'supplier_id'      => $validated['supplier_id'],
+                'fund_type'        => $fundType,
+                'supplier_id'      => $fundType === MarketingSupplierFund::TYPE_UNION ? null : $validated['supplier_id'],
                 'name'             => $validated['name'],
                 'quarter'          => $validated['quarter'],
                 'year'             => $validated['year'],
@@ -817,16 +820,80 @@ class MarketingEventController extends Controller
                 'marketing_supplier_fund_id' => $fund->id,
                 'type'                       => 'incoming',
                 'amount'                     => $fund->amount,
-                'note'                       => "Khởi tạo quỹ hãng: " . $fund->name,
+                'note'                       => ($fund->isUnion() ? "Khởi tạo quỹ công đoàn: " : "Khởi tạo quỹ hãng: ") . $fund->name,
                 'created_by'                 => auth()->id(),
             ]);
 
             DB::commit();
             return redirect()->route('marketing-events.index', ['tab' => 'funds'])
-                ->with('success', 'Đã khai báo quỹ hãng thành công.');
+                ->with('success', $fund->isUnion() ? 'Đã khai báo Quỹ Công đoàn thành công.' : 'Đã khai báo quỹ hãng thành công.');
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Lỗi khi khai báo quỹ hãng: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Nhập tay công nợ hãng (công nợ đầu kỳ / phát sinh trước khi dùng hệ thống)
+     */
+    public function storeReceivable(Request $request)
+    {
+        $user = auth()->user();
+        if (!($user->hasRole('super_admin') || $user->hasRole('marketing') || $user->hasRole('accountant'))) {
+            abort(403, 'Bạn không có quyền nhập công nợ hãng.');
+        }
+
+        $this->normalizeMoneyFields($request, ['amount']);
+
+        $validated = $request->validate([
+            'supplier_id'                => 'required|exists:suppliers,id',
+            'marketing_supplier_fund_id' => 'nullable|exists:marketing_supplier_funds,id',
+            'marketing_event_id'         => 'nullable|exists:marketing_events,id',
+            'amount'                     => 'required|numeric|min:1',
+            'recorded_date'              => 'nullable|date|before_or_equal:today',
+            'status'                     => 'required|in:pending,collected',
+            'note'                       => 'required|string|max:1000',
+        ]);
+
+        $recordedAt = !empty($validated['recorded_date'])
+            ? \Carbon\Carbon::parse($validated['recorded_date'])->startOfDay()
+            : now();
+
+        DB::beginTransaction();
+        try {
+            $tx = new MarketingSupplierTransaction([
+                'supplier_id'                => $validated['supplier_id'],
+                'marketing_supplier_fund_id' => $validated['marketing_supplier_fund_id'] ?? null,
+                'marketing_event_id'         => $validated['marketing_event_id'] ?? null,
+                'type'                       => 'receivable',
+                'amount'                     => $validated['amount'],
+                'status'                     => $validated['status'],
+                'note'                       => '[Nợ đầu kỳ] ' . $validated['note'],
+                'created_by'                 => $user->id,
+            ]);
+            // Giữ đúng ngày phát sinh công nợ trong quá khứ
+            $tx->created_at = $recordedAt;
+            $tx->save();
+
+            // Nếu khoản nợ cũ đã được hãng trả, ghi luôn giao dịch thu hồi để lịch sử đầy đủ
+            if ($validated['status'] === 'collected') {
+                MarketingSupplierTransaction::create([
+                    'supplier_id'                => $tx->supplier_id,
+                    'marketing_supplier_fund_id' => $tx->marketing_supplier_fund_id,
+                    'marketing_event_id'         => $tx->marketing_event_id,
+                    'type'                       => 'collected',
+                    'amount'                     => $tx->amount,
+                    'note'                       => 'Hãng tất toán thanh toán công nợ: ' . $tx->note,
+                    'created_by'                 => $user->id,
+                ]);
+            }
+
+            DB::commit();
+            return redirect()->route('marketing-events.index', ['tab' => 'funds'])
+                ->with('success', 'Đã ghi nhận công nợ hãng.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withInput()->with('error', 'Lỗi khi ghi nhận công nợ hãng: ' . $e->getMessage());
         }
     }
 
@@ -873,7 +940,8 @@ class MarketingEventController extends Controller
         $this->normalizeMoneyFields($request, ['amount', 'top_up_amount']);
 
         $validated = $request->validate([
-            'supplier_id'        => 'required|exists:suppliers,id',
+            'fund_type'          => 'nullable|in:brand,union',
+            'supplier_id'        => 'required_unless:fund_type,union|nullable|exists:suppliers,id',
             'name'               => 'required|string|max:255',
             'quarter'            => 'required|in:Q1,Q2,Q3,Q4',
             'year'               => 'required|integer|min:2020|max:2100',
@@ -903,7 +971,8 @@ class MarketingEventController extends Controller
                 $newAmount = $setAmount;
             }
 
-            $fund->supplier_id = $validated['supplier_id'];
+            $fund->fund_type = $validated['fund_type'] ?? ($fund->fund_type ?: MarketingSupplierFund::TYPE_BRAND);
+            $fund->supplier_id = $fund->fund_type === MarketingSupplierFund::TYPE_UNION ? null : $validated['supplier_id'];
             $fund->name = $validated['name'];
             $fund->quarter = $validated['quarter'];
             $fund->year = $validated['year'];
@@ -1034,7 +1103,8 @@ class MarketingEventController extends Controller
             'fund' => [
                 'id'               => $fund->id,
                 'name'             => $fund->name,
-                'supplier_name'    => $fund->supplier->name ?? '—',
+                'supplier_name'    => $fund->owner_name,
+                'fund_type'        => $fund->fund_type,
                 'quarter'          => $fund->quarter,
                 'year'             => $fund->year,
                 'amount'           => (float)$fund->amount,

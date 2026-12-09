@@ -9,7 +9,11 @@ class MarketingSupplierFund extends Model
 {
     use HasFactory;
 
+    public const TYPE_BRAND = 'brand';
+    public const TYPE_UNION = 'union';
+
     protected $fillable = [
+        'fund_type',
         'supplier_id',
         'name',
         'quarter',
@@ -30,6 +34,24 @@ class MarketingSupplierFund extends Model
     public function supplier()
     {
         return $this->belongsTo(Supplier::class, 'supplier_id');
+    }
+
+    public function isUnion(): bool
+    {
+        return $this->fund_type === self::TYPE_UNION;
+    }
+
+    /**
+     * Tên chủ quỹ: tên hãng với Quỹ Hãng, "Quỹ Công đoàn" với quỹ công đoàn.
+     */
+    public function getOwnerNameAttribute(): string
+    {
+        return $this->isUnion() ? 'Quỹ Công đoàn' : ($this->supplier->name ?? 'Hãng');
+    }
+
+    public function getFundTypeLabelAttribute(): string
+    {
+        return $this->isUnion() ? 'Quỹ Công đoàn' : 'Quỹ Hãng';
     }
 
     public function creator()

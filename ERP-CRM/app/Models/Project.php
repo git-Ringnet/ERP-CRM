@@ -123,6 +123,7 @@ class Project extends Model
         'sn_numbers',
         // SLA Intake
         'initial_sla_due_at',
+        'submitted_at',
         'initial_processed_at',
         'initial_processed_by',
         'intake_status',
@@ -172,6 +173,7 @@ class Project extends Model
         'bom_file' => 'array',
         'vendor_quote_file' => 'array',
         'initial_sla_due_at' => 'datetime',
+        'submitted_at' => 'datetime',
         'initial_processed_at' => 'datetime',
         'vendor_submitted_at' => 'datetime',
         'vendor_due_at' => 'datetime',
@@ -720,6 +722,62 @@ class Project extends Model
     }
 
     /**
+     * SAL-PRJ-021..025: Dự án thuộc trạng thái Approved / Active cho luồng Forecast.
+     */
+    public function isActiveForecastEligible(): bool
+    {
+        if (in_array($this->registration_status, [
+            'submitted', 'pending', 'incomplete', 'processing',
+            'vendor_rejected', 'duplicate', 'closed_won', 'closed_lost', 'cancelled', 'expired',
+        ], true)) {
+            return false;
+        }
+
+        return !in_array($this->status, ['completed', 'cancelled'], true);
+    }
+
+    public function scopeActiveForecast(Builder $query): Builder
+    {
+        return $query
+            ->where(function ($q) {
+                $q->whereNull('registration_status')
+                    ->orWhereNotIn('registration_status', [
+                        'submitted', 'pending', 'incomplete', 'processing',
+                        'vendor_rejected', 'duplicate', 'closed_won', 'closed_lost', 'cancelled', 'expired',
+                    ]);
+            })
+            ->where(function ($q) {
+                $q->whereNull('status')
+                    ->orWhereNotIn('status', ['completed', 'cancelled']);
+            });
+    }
+
+    public function canUserEditForecast(?User $user = null): bool
+    {
+        $user = $user ?? auth()->user();
+        if (!$user || !$this->isActiveForecastEligible()) {
+            return false;
+        }
+
+        if ($user->hasAnyRole(['super_admin', 'admin', 'director', 'sales_manager'])) {
+            return true;
+        }
+
+        return (int) $this->manager_id === (int) $user->id
+            || (int) $this->secondary_manager_id === (int) $user->id;
+    }
+
+    public function getForecastStageLabelAttribute(): string
+    {
+        return match ($this->forecast_stage) {
+            'commit' => 'Commit',
+            'best_case' => 'Best Case',
+            'close_deal' => 'Close Deal',
+            default => 'Pipeline',
+        };
+    }
+
+    /**
      * Anchor date for counting the 30-day Sales status update cycle.
      */
     public function getSalesUpdateAnchorDateAttribute(): ?\Carbon\Carbon
@@ -752,6 +810,30 @@ class Project extends Model
      * Projects whose Sales status update is overdue (>= 30 days). Eligibility is computed in PHP,
      * so pre-filter candidates in SQL and evaluate the accessor on each.
      */
+    /**
+     * Dự án bị PO/PM Team trả về, đang chờ Sales điều chỉnh thông tin và gửi đăng ký lại.
+     */
+    public function scopeNeedsSalesRevision($query)
+    {
+        return $query->where(fn ($q) => $q->where('registration_status', 'incomplete')->orWhere('intake_status', 'incomplete'))
+            ->where('status', '!=', 'cancelled');
+    }
+
+    public function getNeedsSalesRevisionAttribute(): bool
+    {
+        return ($this->registration_status === 'incomplete' || $this->intake_status === 'incomplete')
+            && $this->status !== 'cancelled';
+    }
+
+    /**
+     * Đã từng được Sales gửi lại sau khi điều chỉnh (mốc gửi gần nhất muộn hơn lúc tạo).
+     */
+    public function getIsResubmittedAttribute(): bool
+    {
+        return $this->submitted_at && $this->created_at
+            && $this->submitted_at->gt($this->created_at->copy()->addMinute());
+    }
+
     public static function salesUpdateOverdueQuery()
     {
         return static::with(['vendor', 'vendorQuoteVersions', 'sales'])

@@ -209,7 +209,7 @@
                                                 <span class="text-3xs font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100" title="Nguồn kinh phí">
                                                     <i class="fas fa-coins text-3xs mr-0.5"></i> {{ $item->funding_source_label }}
                                                     @if($item->fund)
-                                                        ({{ $item->fund->supplier->name ?? $item->fund->fund_name }})
+                                                        ({{ $item->fund->isUnion() ? "Quỹ Công đoàn" : ($item->fund->supplier->name ?? $item->fund->fund_name) }})
                                                     @endif
                                                 </span>
                                             @endif
@@ -590,7 +590,7 @@
                     <select name="marketing_supplier_fund_id" x-model="proposalForm.marketing_supplier_fund_id"
                         class="w-full text-xs rounded-lg border-blue-300 bg-white focus:border-blue-500 focus:ring-blue-500 px-3 py-2">
                         <option value="">-- Chọn quỹ hãng tài trợ --</option>
-                        <template x-for="fund in supplierFunds" :key="fund.id">
+                        <template x-for="fund in supplierFunds.filter(f => f.fund_type !== 'union')" :key="fund.id">
                             <option :value="fund.id"
                                 x-text="(fund.supplier?.name ? (fund.supplier.name + ' - ') : '') + fund.fund_name + ' (Còn: ' + formatMoney(fund.remaining_amount) + ' đ' + (fund.remaining_amount < 0 ? ' - Đang âm / Hãng nợ' : '') + ')'"
                                 :selected="proposalForm.marketing_supplier_fund_id == fund.id">
@@ -1175,7 +1175,7 @@ function marketingItemsManager(config) {
                 unit_cost: 0,
                 min_stock_alert: 10,
                 funding_source: 'fund_supplier',
-                marketing_supplier_fund_id: (this.supplierFunds.length > 0 ? this.supplierFunds[0].id : ''),
+                marketing_supplier_fund_id: (this.supplierFunds.find(f => f.fund_type !== 'union')?.id || ''),
                 marketing_event_id: '',
                 purpose: '',
                 description: '',

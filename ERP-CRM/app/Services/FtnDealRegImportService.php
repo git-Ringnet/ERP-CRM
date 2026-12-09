@@ -50,7 +50,9 @@ class FtnDealRegImportService
         }
 
         // Preload projects once for fast in-memory matching across thousands of rows
-        $projects = Project::all();
+        // FTN import must only ever match Fortinet projects. Eager-loading the
+        // vendor also avoids a query for every row checked below.
+        $projects = Project::with('vendor')->get();
         $byCode = [];
         $byDealId = [];
         $byName = [];
@@ -60,13 +62,13 @@ class FtnDealRegImportService
                 $byCode[mb_strtolower(trim($p->code))] = $p;
             }
             if (!empty($p->vendor_deal_id)) {
-                $byDealId[mb_strtolower(trim($p->vendor_deal_id))] = $p;
+                $byDealId[mb_strtolower(trim($p->vendor_deal_id))][$p->id] = $p;
             }
             if (!empty($p->name)) {
-                $byName[mb_strtolower(trim($p->name))] = $p;
+                $byName[mb_strtolower(trim($p->name))][$p->id] = $p;
             }
             if (!empty($p->name_en)) {
-                $byName[mb_strtolower(trim($p->name_en))] = $p;
+                $byName[mb_strtolower(trim($p->name_en))][$p->id] = $p;
             }
             $mst = preg_replace('/\D+/', '', (string) $p->eu_tax_code);
             if ($mst !== '') {
@@ -152,7 +154,19 @@ class FtnDealRegImportService
                             'tab' => $tabLabel,
                             'row' => $excelRowNum,
                             'identifier' => $identifierLabel,
-                            'reason' => 'Không tìm thấy dự án trên hệ thống',
+                            'reason' => 'Không tìm thấy dự án hoặc thông tin khớp với nhiều dự án; cần đối chiếu mã dự án',
+                        ];
+                    }
+                    continue;
+                }
+
+                if (!$project->isFtnProject()) {
+                    if (count($invalid) < 50) {
+                        $invalid[] = [
+                            'tab' => $tabLabel,
+                            'row' => $excelRowNum,
+                            'identifier' => "{$project->code} - {$project->name}",
+                            'reason' => 'Dự án không thuộc hãng FTN/Fortinet; file FTN không áp dụng cho dự án này',
                         ];
                     }
                     continue;
@@ -219,7 +233,7 @@ class FtnDealRegImportService
         $updatedCount = 0;
         foreach ($validRows as $row) {
             $project = Project::find($row['project_id'] ?? 0);
-            if (!$project) {
+            if (!$project || !$project->isFtnProject()) {
                 continue;
             }
 
@@ -332,13 +346,13 @@ class FtnDealRegImportService
                 return $byCode[$k];
             }
             if (isset($byDealId[$k])) {
-                return $byDealId[$k];
+                return count($byDealId[$k]) === 1 ? reset($byDealId[$k]) : null;
             }
         }
         if ($dealId !== '') {
             $k = mb_strtolower($dealId);
             if (isset($byDealId[$k])) {
-                return $byDealId[$k];
+                return count($byDealId[$k]) === 1 ? reset($byDealId[$k]) : null;
             }
             if (isset($byCode[$k])) {
                 return $byCode[$k];
@@ -347,7 +361,7 @@ class FtnDealRegImportService
         if ($name !== '') {
             $k = mb_strtolower($name);
             if (isset($byName[$k])) {
-                return $byName[$k];
+                return count($byName[$k]) === 1 ? reset($byName[$k]) : null;
             }
         }
         if ($taxCode !== '' && isset($byMst[$taxCode]) && count($byMst[$taxCode]) === 1) {

@@ -89,6 +89,7 @@
                         <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Commit / Best Case</label>
                         <select name="forecast_stage" class="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary">
                             <option value="">-- Tất cả --</option>
+                            <option value="pipeline" {{ request('forecast_stage') == 'pipeline' ? 'selected' : '' }}>Pipeline</option>
                             <option value="commit" {{ request('forecast_stage') == 'commit' ? 'selected' : '' }}>Commit</option>
                             <option value="best_case" {{ request('forecast_stage') == 'best_case' ? 'selected' : '' }}>Best Case</option>
                             <option value="close_deal" {{ request('forecast_stage') == 'close_deal' ? 'selected' : '' }}>Close Deal</option>

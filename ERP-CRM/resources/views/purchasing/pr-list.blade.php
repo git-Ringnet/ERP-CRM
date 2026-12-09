@@ -335,6 +335,7 @@
                                             </div>
                                         </div>
                                     @endif
+                                    @include('purchasing.partials.pnl-approval-notes', ['notes' => $pnlApprovalNotesBySale[$request->sale_id] ?? collect()])
                                     @php
                                         $canEditEu = auth()->user()->hasAnyRole(['super_admin', 'admin', 'purchase_manager', 'purchase_staff', 'order_management'])
                                             || in_array(auth()->user()->department, ['PO', 'PO Team'], true);

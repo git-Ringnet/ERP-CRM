@@ -1364,6 +1364,45 @@
                             </div>
                         </div>
                     @endif
+
+                    @php
+                        // Dự án bị PO/PM Team trả về, chờ Sales điều chỉnh và gửi đăng ký lại
+                        $revisionProjects = \App\Models\Project::needsSalesRevision()
+                            ->when(!auth()->user()->hasAnyRole(['super_admin', 'admin', 'sales_manager']), fn ($q) => $q->where(fn ($w) => $w->where('manager_id', auth()->id())->orWhere('secondary_manager_id', auth()->id())))
+                            ->latest('initial_processed_at')
+                            ->get(['id', 'code', 'name', 'intake_note']);
+                    @endphp
+                    @if($revisionProjects->isNotEmpty())
+                        <div id="revision-project-alert-banner" class="mb-4 bg-yellow-50 border-2 border-yellow-400 text-yellow-900 px-4 py-3 rounded-xl shadow-md flex-shrink-0">
+                            <div class="flex items-center gap-2.5">
+                                <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-yellow-400 text-yellow-900 animate-pulse">
+                                    <i class="fas fa-edit"></i>
+                                </span>
+                                <div>
+                                    <p class="text-sm font-bold text-yellow-900">
+                                        Có {{ $revisionProjects->count() }} dự án bị trả về, cần điều chỉnh thông tin và gửi đăng ký lại!
+                                    </p>
+                                    <div class="flex flex-wrap gap-2 mt-1">
+                                        @foreach($revisionProjects->take(5) as $rp)
+                                            <a href="{{ route('projects.show', $rp->id) }}"
+                                               title="{{ $rp->intake_note ? 'Cần điều chỉnh: ' . $rp->intake_note : $rp->name }}"
+                                               class="inline-flex items-center gap-1 px-2.5 py-0.5 bg-yellow-400 hover:bg-yellow-500 text-yellow-950 text-xs font-semibold rounded-full shadow-xs">
+                                                <i class="fas fa-pen"></i>
+                                                {{ $rp->code }} – Điều chỉnh ngay
+                                            </a>
+                                        @endforeach
+                                        <a href="{{ route('projects.index', ['sla_alert' => 'needs_revision']) }}" class="text-xs font-bold underline text-yellow-800 self-center">
+                                            @if($revisionProjects->count() > 5)
+                                                +{{ $revisionProjects->count() - 5 }} dự án khác
+                                            @else
+                                                <i class="fas fa-filter mr-0.5"></i>Xem tất cả
+                                            @endif
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    @endif
                 @endif
 
                 @yield('content')

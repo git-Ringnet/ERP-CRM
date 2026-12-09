@@ -100,8 +100,9 @@ class PurchaseOrderRequestController extends Controller
         $requests = $query->orderBy('created_at', 'desc')->paginate(20)->withQueryString();
         $statusLabels = SaleOrderRequest::getStatusLabels();
         $poTeamUsers = SaleOrderRequest::poTeamMembers();
+        $pnlApprovalNotesBySale = $this->loadPnlApprovalNotesBySale($requests->pluck('sale_id'));
 
-        return view('purchasing.pr-list', compact('requests', 'statusLabels', 'poTeamUsers'));
+        return view('purchasing.pr-list', compact('requests', 'statusLabels', 'poTeamUsers', 'pnlApprovalNotesBySale'));
     }
 
     /**
@@ -582,11 +583,11 @@ class PurchaseOrderRequestController extends Controller
         $vendorFilter = trim((string)$request->input('vendor', ''));
 
         // Đơn bán đang chờ BOD duyệt hủy / đã hủy: khóa chọn để tạo PO
-        $saleCancelBlocked = \App\Services\SaleCancellationPurchaseGuard::blockedSales(
-            $items->map(fn ($i) => $i->saleOrderRequest?->sale_id)
-        );
+        $saleIdsForView = $items->map(fn ($i) => $i->saleOrderRequest?->sale_id);
+        $saleCancelBlocked = \App\Services\SaleCancellationPurchaseGuard::blockedSales($saleIdsForView);
+        $pnlApprovalNotesBySale = $this->loadPnlApprovalNotesBySale($saleIdsForView);
 
-        return view('purchasing.needs-ordering', compact('saleCancelBlocked', 'vendorGroups', 'otherDistributorGroups', 'preloadVendorGroups', 'currencies', 'baseCurrencyId', 'cancelledItems', 'draftPos', 'zyxelSuppliers', 'allSuppliers', 'salesUsers', 'customers', 'searchKeyword', 'vendorFilter'));
+        return view('purchasing.needs-ordering', compact('saleCancelBlocked', 'pnlApprovalNotesBySale', 'vendorGroups', 'otherDistributorGroups', 'preloadVendorGroups', 'currencies', 'baseCurrencyId', 'cancelledItems', 'draftPos', 'zyxelSuppliers', 'allSuppliers', 'salesUsers', 'customers', 'searchKeyword', 'vendorFilter'));
     }
 
     /**
@@ -1158,6 +1159,28 @@ class PurchaseOrderRequestController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * PUR-NOTE-001 & PUR-NOTE-002: Lấy ghi chú duyệt P&L (Legal / BOD) theo danh sách sale_id.
+     */
+    private function loadPnlApprovalNotesBySale(iterable $saleIds)
+    {
+        $ids = collect($saleIds)->filter()->unique()->values();
+        if ($ids->isEmpty()) {
+            return collect();
+        }
+
+        return \App\Models\ApprovalHistory::where('document_type', 'sale_pnl')
+            ->whereIn('document_id', $ids)
+            ->where('action', 'approved')
+            ->whereNotNull('comment')
+            ->where('comment', '!=', '')
+            ->orderBy('level')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn ($h) => filled(trim((string) $h->comment)))
+            ->groupBy('document_id');
     }
 
     /**

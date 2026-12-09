@@ -25,6 +25,8 @@
 function marketingEventsPage() {
     return {
         showAddFundModal: false,
+        addFundType: 'brand',
+        showAddReceivableModal: false,
         showImportFundModal: false,
         showEditFundModal: false,
         showFundHistoryModal: false,
@@ -36,6 +38,7 @@ function marketingEventsPage() {
         fundHistoryLoading: false,
         editFundData: {
             id: null,
+            fund_type: 'brand',
             supplier_id: '',
             name: '',
             quarter: 'Q1',
@@ -53,7 +56,8 @@ function marketingEventsPage() {
             const rem = parseFloat(fund.remaining_amount) || 0;
             this.editFundData = {
                 id: fund.id,
-                supplier_id: fund.supplier_id,
+                fund_type: fund.fund_type || 'brand',
+                supplier_id: fund.supplier_id || '',
                 name: fund.name,
                 quarter: fund.quarter,
                 year: fund.year,
@@ -824,7 +828,7 @@ function marketingEventsPage() {
                                         </div>
                                     @elseif($req->fund)
                                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                                            <i class="fas fa-wallet text-[9px]"></i> {{ $req->fund->supplier->name ?? 'Quỹ' }}: {{ $req->fund->name }}
+                                            <i class="fas fa-wallet text-[9px]"></i> {{ $req->fund->owner_name }}: {{ $req->fund->name }}
                                         </span>
                                     @elseif($req->funding_source)
                                         <span class="font-medium text-gray-700">{{ $req->funding_source }}</span>
@@ -1209,7 +1213,15 @@ function marketingEventsPage() {
                     <tbody class="divide-y divide-gray-100">
                         @forelse($supplierFunds as $fund)
                         <tr class="hover:bg-gray-50/50">
-                            <td class="px-4 py-2.5 font-semibold text-gray-900">{{ $fund->supplier->name ?? '—' }}</td>
+                            <td class="px-4 py-2.5 font-semibold text-gray-900">
+                                @if($fund->isUnion())
+                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                        <i class="fas fa-users-cog text-[10px]"></i> Quỹ Công đoàn
+                                    </span>
+                                @else
+                                    {{ $fund->supplier->name ?? '—' }}
+                                @endif
+                            </td>
                             <td class="px-4 py-2.5 text-purple-700 font-medium">{{ $fund->name }}</td>
                             <td class="px-4 py-2.5 text-center text-gray-600">{{ $fund->quarter }} - {{ $fund->year }}</td>
                             <td class="px-4 py-2.5 text-right font-semibold text-gray-800">{{ number_format($fund->amount) }} đ</td>
@@ -1219,7 +1231,7 @@ function marketingEventsPage() {
                                     <span class="text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded text-xs inline-flex items-center gap-1 font-black">
                                         <i class="fas fa-exclamation-circle text-rose-500 text-[10px]"></i>
                                         {{ number_format($fund->remaining_amount) }} đ
-                                        <span class="text-[10px] text-rose-600 font-semibold">(Âm / Hãng nợ)</span>
+                                        <span class="text-[10px] text-rose-600 font-semibold">{{ $fund->isUnion() ? '(Âm)' : '(Âm / Hãng nợ)' }}</span>
                                     </span>
                                 @else
                                     <span class="text-blue-600">{{ number_format($fund->remaining_amount) }} đ</span>
@@ -1246,7 +1258,7 @@ function marketingEventsPage() {
                                         @csrf @method('DELETE')
                                         <button type="submit"
                                             data-fund-name="{{ $fund->name }}"
-                                            data-fund-supplier="{{ $fund->supplier->name ?? '' }}"
+                                            data-fund-supplier="{{ $fund->owner_name }}"
                                             data-fund-period="{{ $fund->quarter }} - {{ $fund->year }}"
                                             data-fund-amount="{{ number_format($fund->amount) }} đ"
                                             onclick="return confirmDeleteFund(this)"
@@ -1270,9 +1282,17 @@ function marketingEventsPage() {
 
         {{-- Supplier Debt Ledger --}}
         <div class="bg-white rounded-lg shadow-sm p-4">
-            <h3 class="text-md font-bold text-gray-800 mb-3">
-                <i class="fas fa-hand-holding-usd text-red-500 mr-2"></i>Theo dõi Công nợ Hãng & Thu hồi
-            </h3>
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-md font-bold text-gray-800">
+                    <i class="fas fa-hand-holding-usd text-red-500 mr-2"></i>Theo dõi Công nợ Hãng & Thu hồi
+                </h3>
+                @if(auth()->user()->hasRole('super_admin') || auth()->user()->hasRole('marketing') || auth()->user()->hasRole('accountant'))
+                <button type="button" @click="showAddReceivableModal = true"
+                    class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold shadow-sm">
+                    <i class="fas fa-plus mr-1"></i> Nhập công nợ đầu kỳ
+                </button>
+                @endif
+            </div>
 
             <div class="overflow-x-auto">
                 <table class="w-full text-sm">
@@ -1337,11 +1357,87 @@ function marketingEventsPage() {
             </div>
         </div>
 
+        {{-- Add Opening Receivable Modal --}}
+        <div x-show="showAddReceivableModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 overflow-y-auto p-4" x-transition>
+            <div class="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden border border-gray-100" @click.away="showAddReceivableModal = false">
+                <div class="bg-red-600 px-4 py-3 flex justify-between items-center">
+                    <h4 class="text-white font-bold text-sm">Nhập Công nợ Hãng (đầu kỳ / phát sinh trước đó)</h4>
+                    <button type="button" @click="showAddReceivableModal = false" class="text-white hover:text-red-200 focus:outline-none">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <form action="{{ route('marketing-events.receivables.store') }}" method="POST" class="p-4 space-y-4">
+                    @csrf
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Hãng nợ <span class="text-red-500">*</span></label>
+                        <select name="supplier_id" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-red-400 bg-white">
+                            <option value="">-- Chọn nhà cung cấp / Hãng --</option>
+                            @foreach($suppliers as $supplier)
+                                <option value="{{ $supplier->id }}">{{ $supplier->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Thuộc quỹ (không bắt buộc)</label>
+                        <select name="marketing_supplier_fund_id" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-red-400 bg-white">
+                            <option value="">-- Không gắn quỹ --</option>
+                            @foreach(collect($supplierFunds)->reject(fn ($f) => $f->isUnion()) as $f)
+                                <option value="{{ $f->id }}">{{ $f->supplier->name ?? '' }} — {{ $f->name }} ({{ $f->quarter }}/{{ $f->year }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Sự kiện liên quan (không bắt buộc)</label>
+                        <select name="marketing_event_id" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-red-400 bg-white">
+                            <option value="">-- Không gắn sự kiện --</option>
+                            @foreach($allEventsForSelect as $ev)
+                                <option value="{{ $ev->id }}">{{ $ev->code }} - {{ $ev->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Số tiền nợ (VND) <span class="text-red-500">*</span></label>
+                            <input type="text" name="amount" required placeholder="VD: 50000000"
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-red-400">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Ngày phát sinh</label>
+                            <input type="date" name="recorded_date" max="{{ date('Y-m-d') }}" value="{{ date('Y-m-d') }}"
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-red-400">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Trạng thái <span class="text-red-500">*</span></label>
+                        <select name="status" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-red-400 bg-white">
+                            <option value="pending">Hãng chưa trả</option>
+                            <option value="collected">Hãng đã trả (chỉ lưu lịch sử)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Nội dung công nợ <span class="text-red-500">*</span></label>
+                        <textarea name="note" rows="3" required placeholder="VD: Hãng hỗ trợ hội thảo tháng 10/2026 chưa thanh toán"
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-red-400"></textarea>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-2 border-t">
+                        <button type="button" @click="showAddReceivableModal = false" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-xs font-bold">Huỷ</button>
+                        <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 text-xs font-bold">Ghi nhận</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         {{-- Add Fund Modal --}}
         <div x-show="showAddFundModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 overflow-y-auto p-4" x-transition>
             <div class="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden border border-gray-100" @click.away="showAddFundModal = false">
                 <div class="bg-purple-700 px-4 py-3 flex justify-between items-center">
-                    <h4 class="text-white font-bold text-sm">Khai báo Nguồn Quỹ Mới của Hãng</h4>
+                    <h4 class="text-white font-bold text-sm">Khai báo Nguồn Quỹ Mới</h4>
                     <button @click="showAddFundModal = false" class="text-white hover:text-purple-200 focus:outline-none">
                         <i class="fas fa-times"></i>
                     </button>
@@ -1349,8 +1445,22 @@ function marketingEventsPage() {
                 <form action="{{ route('marketing-events.funds.store') }}" method="POST" class="p-4 space-y-4">
                     @csrf
                     <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Loại quỹ <span class="text-red-500">*</span></label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="flex items-center gap-2 border rounded-lg px-3 py-2 text-xs cursor-pointer"
+                                :class="addFundType === 'brand' ? 'border-purple-500 bg-purple-50 text-purple-900 font-semibold' : 'border-gray-200 text-gray-600'">
+                                <input type="radio" name="fund_type" value="brand" x-model="addFundType" class="text-purple-600"> Quỹ Hãng
+                            </label>
+                            <label class="flex items-center gap-2 border rounded-lg px-3 py-2 text-xs cursor-pointer"
+                                :class="addFundType === 'union' ? 'border-amber-500 bg-amber-50 text-amber-900 font-semibold' : 'border-gray-200 text-gray-600'">
+                                <input type="radio" name="fund_type" value="union" x-model="addFundType" class="text-amber-600"> Quỹ Công đoàn
+                            </label>
+                        </div>
+                        <p x-show="addFundType === 'union'" class="text-[11px] text-amber-700 mt-1">Dùng cho các hoạt động nội bộ. Quỹ Công đoàn không gắn với hãng và không phát sinh công nợ hãng.</p>
+                    </div>
+                    <div x-show="addFundType === 'brand'">
                         <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Chọn Hãng cấp quỹ <span class="text-red-500">*</span></label>
-                        <select name="supplier_id" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-purple-400 bg-white">
+                        <select name="supplier_id" :required="addFundType === 'brand'" :disabled="addFundType !== 'brand'" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-purple-400 bg-white">
                             <option value="">-- Chọn nhà cung cấp / Hãng --</option>
                             @foreach($suppliers as $supplier)
                                 <option value="{{ $supplier->id }}">{{ $supplier->name }}</option>
@@ -1360,7 +1470,7 @@ function marketingEventsPage() {
 
                     <div>
                         <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Tên chương trình quỹ / Tên quỹ <span class="text-red-500">*</span></label>
-                        <input type="text" name="name" required placeholder="Ví dụ: Fortinet MDF Q3-2026, Cisco Support"
+                        <input type="text" name="name" required :placeholder="addFundType === 'union' ? 'Ví dụ: Quỹ Công đoàn năm 2026' : 'Ví dụ: Fortinet MDF Q3-2026, Cisco Support'"
                             class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-purple-400">
                     </div>
 
@@ -1493,8 +1603,15 @@ function marketingEventsPage() {
 
                     <div class="grid grid-cols-2 gap-3">
                         <div class="col-span-2">
+                            <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Loại quỹ</label>
+                            <select name="fund_type" x-model="editFundData.fund_type" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-400 bg-white">
+                                <option value="brand">Quỹ Hãng</option>
+                                <option value="union">Quỹ Công đoàn</option>
+                            </select>
+                        </div>
+                        <div class="col-span-2" x-show="editFundData.fund_type !== 'union'">
                             <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Chọn Hãng cấp quỹ <span class="text-red-500">*</span></label>
-                            <select name="supplier_id" x-model="editFundData.supplier_id" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-400 bg-white">
+                            <select name="supplier_id" x-model="editFundData.supplier_id" :required="editFundData.fund_type !== 'union'" :disabled="editFundData.fund_type === 'union'" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-400 bg-white">
                                 <option value="">-- Chọn nhà cung cấp / Hãng --</option>
                                 @foreach($suppliers as $supplier)
                                     <option value="{{ $supplier->id }}">{{ $supplier->name }}</option>
@@ -1600,7 +1717,7 @@ function marketingEventsPage() {
                             <h4 class="font-bold text-base" x-text="selectedFund?.name || 'Lịch sử Giao dịch Quỹ'"></h4>
                         </div>
                         <p class="text-xs text-purple-200 mt-1 flex items-center gap-1.5">
-                            <i class="fas fa-building text-[10px]"></i> Hãng tài trợ: <strong class="text-white" x-text="selectedFund?.supplier_name || selectedFund?.supplier?.name || '—'"></strong>
+                            <i class="fas fa-building text-[10px]"></i> <span x-text="selectedFund?.fund_type === 'union' ? 'Loại quỹ:' : 'Hãng tài trợ:'"></span> <strong class="text-white" x-text="selectedFund?.fund_type === 'union' ? 'Quỹ Công đoàn' : (selectedFund?.supplier_name || selectedFund?.supplier?.name || '—')"></strong>
                         </p>
                     </div>
                     <button @click="showFundHistoryModal = false" class="text-white/80 hover:text-white p-1 rounded-lg focus:outline-none">

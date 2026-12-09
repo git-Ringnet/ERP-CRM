@@ -800,6 +800,7 @@
                                                             </div>
                                                         </div>
                                                     @endif
+                                                    @include('purchasing.partials.pnl-approval-notes', ['notes' => $pnlApprovalNotesBySale[$so['sale_id'] ?? 0] ?? collect()])
 
                                                     <div class="overflow-x-auto">
                                                         <table class="w-full text-[10px] border-collapse border border-gray-200">
@@ -1132,6 +1133,7 @@
                                                             </div>
                                                         </div>
                                                     @endif
+                                                    @include('purchasing.partials.pnl-approval-notes', ['notes' => $pnlApprovalNotesBySale[$so['sale_id'] ?? 0] ?? collect()])
 
                                                     <div class="overflow-x-auto">
                                                         <table class="w-full text-[10px] border-collapse border border-gray-200">

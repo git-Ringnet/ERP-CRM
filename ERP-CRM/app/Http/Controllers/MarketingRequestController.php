@@ -211,7 +211,7 @@ class MarketingRequestController extends Controller
                     if ($fundId && !$name) {
                         $foundFund = MarketingSupplierFund::find($fundId);
                         if ($foundFund) {
-                            $name = ($foundFund->supplier->name ?? 'Hãng') . ' - ' . $foundFund->name;
+                            $name = $foundFund->owner_name . ' - ' . $foundFund->name;
                         }
                     }
                     if ($name || $allocAmount > 0 || $fundId) {
@@ -219,6 +219,10 @@ class MarketingRequestController extends Controller
                             $firstFundId = $fundId;
                         }
                         $debtChecked = !empty($alloc['debt_checked']) || !empty($alloc['supplier_debt_checked']);
+                        // Quỹ Công đoàn không phải tiền hãng nên không phát sinh công nợ hãng
+                        if ($debtChecked && $fundId && MarketingSupplierFund::whereKey($fundId)->where('fund_type', MarketingSupplierFund::TYPE_UNION)->exists()) {
+                            $debtChecked = false;
+                        }
                         if ($debtChecked) {
                             $hasAnyDebtChecked = true;
                         }
@@ -570,7 +574,8 @@ class MarketingRequestController extends Controller
                                             'created_by'                 => $user->id,
                                         ]);
 
-                                        if (!empty($alloc['supplier_debt_checked']) || $marketingRequest->supplier_debt_checked) {
+                                        // Chỉ ghi công nợ cho đúng dòng quỹ hãng được tích "Hãng hoàn trả sau"
+                                        if (!empty($alloc['supplier_debt_checked']) && !$fund->isUnion() && $fund->supplier_id) {
                                             MarketingSupplierTransaction::create([
                                                 'supplier_id'                => $fund->supplier_id,
                                                 'marketing_supplier_fund_id' => $fund->id,
@@ -607,7 +612,7 @@ class MarketingRequestController extends Controller
                             }
 
                             // 2. Ghi nhận công nợ hãng phải thu nếu tích chọn supplier_debt_checked
-                            if ($marketingRequest->supplier_debt_checked) {
+                            if ($marketingRequest->supplier_debt_checked && !($fund && $fund->isUnion())) {
                                 $supplierId = $fund->supplier_id ?? $marketingRequest->event->vendor_id;
                                 if (!$supplierId) {
                                     $firstSup = \App\Models\Supplier::first();

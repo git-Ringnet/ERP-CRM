@@ -4,8 +4,9 @@
         return [
             'id' => $f->id,
             'supplier_id' => $f->supplier_id,
-            'supplier_name' => $f->supplier->name ?? 'Hãng',
-            'name' => ($f->supplier->name ?? 'Hãng') . ' - ' . $f->name,
+            'fund_type' => $f->fund_type ?: 'brand',
+            'supplier_name' => $f->owner_name,
+            'name' => $f->owner_name . ' - ' . $f->name,
             'fund_name' => $f->name,
             'remaining_amount' => (float)$f->remaining_amount,
             'amount' => (float)$f->amount,
@@ -423,7 +424,7 @@
                     <template x-for="(source, index) in fundingSources" :key="index">
                         <tr class="hover:bg-gray-50/50 transition-colors" :class="source.source_type === 'brand' && source.fund_id && parseFloat((source.planned_amount + '').replace(/[^\d.-]/g, '')) > parseFloat(source.remaining_amount || 0) ? 'bg-amber-50/30' : ''">
                             <td class="p-2.5 align-top">
-                                <select x-model="source.source_type" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+                                <select x-model="source.source_type" @change="source.fund_id = ''; source.remaining_amount = 0" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white">
                                     <option value="brand">Hãng tài trợ</option>
                                     <option value="union">Quỹ Công đoàn</option>
                                     <option value="company">Ngân sách Công ty</option>
@@ -431,19 +432,19 @@
                                 </select>
                             </td>
                             <td class="p-2.5 align-top">
-                                <template x-if="source.source_type === 'brand'">
+                                <template x-if="source.source_type === 'brand' || source.source_type === 'union'">
                                     <div class="space-y-1.5">
                                         <select x-model="source.fund_id" @change="onFundSelect(source, $event.target.value)"
                                             class="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:ring-1 focus:ring-purple-400">
-                                            <option value="">-- Chọn Quỹ Hãng đã khai báo --</option>
-                                            <template x-for="f in availableFunds" :key="f.id">
+                                            <option value="" x-text="source.source_type === 'union' ? '-- Chọn Quỹ Công đoàn đã khai báo --' : '-- Chọn Quỹ Hãng đã khai báo --'"></option>
+                                            <template x-for="f in availableFunds.filter(f => (f.fund_type || 'brand') === (source.source_type === 'union' ? 'union' : 'brand'))" :key="f.id">
                                                 <option :value="f.id" :selected="source.fund_id == f.id" x-text="f.name + ' (Số dư: ' + formatMoney(f.remaining_amount) + ' đ' + (f.remaining_amount < 0 ? ' - Đang âm / Hãng nợ' : '') + ')'"></option>
                                             </template>
                                         </select>
                                         <div x-show="!source.fund_id">
                                             <input type="text" x-model="source.name"
                                                 class="w-full border border-gray-300 rounded-lg px-2.5 py-1 text-xs focus:ring-1 focus:ring-purple-400"
-                                                placeholder="Hoặc tự gõ tên Hãng (VD: Fortinet, Cisco...)">
+                                                :placeholder="source.source_type === 'union' ? 'Hoặc tự gõ tên nguồn (VD: Quỹ Công đoàn)' : 'Hoặc tự gõ tên Hãng (VD: Fortinet, Cisco...)'">
                                         </div>
                                         <template x-if="source.fund_id">
                                             <div class="flex items-center gap-1.5 text-[11px]" :class="source.remaining_amount < 0 ? 'text-rose-600 font-semibold' : 'text-gray-500'">
@@ -454,7 +455,7 @@
                                         </template>
                                     </div>
                                 </template>
-                                <template x-if="source.source_type !== 'brand'">
+                                <template x-if="source.source_type !== 'brand' && source.source_type !== 'union'">
                                     <input type="text" x-model="source.name"
                                         class="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:ring-1 focus:ring-purple-400"
                                         placeholder="Nhập tên nguồn tiền...">

@@ -8,10 +8,12 @@
         <!-- Header Actions -->
         <div class="flex flex-wrap gap-2 justify-end items-center">
             <div class="flex flex-wrap gap-2">
+                @if(!request('team') || request('team') === 'po_team')
                 <button type="button" onclick="openFtnImportModal()"
                     class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors">
                     <i class="fas fa-file-upload mr-2"></i> Cập nhật file FTN
                 </button>
+                @endif
                 <a href="{{ route('projects.export', request()->query()) }}"
                     class="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors">
                     <i class="fas fa-file-excel mr-2"></i> Xuất Excel
@@ -40,6 +42,10 @@
             <a href="{{ route('projects.index', array_merge(request()->query(), ['team' => 'pm_team'])) }}"
                class="px-4 py-2 text-sm font-semibold border-b-2 transition-all {{ request('team') === 'pm_team' ? 'border-blue-600 text-blue-700 bg-blue-50' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
                 <i class="fas fa-briefcase mr-1.5 text-blue-600"></i> PM Team (Non-FTN)
+            </a>
+            <a href="{{ route('projects.index', array_merge(request()->query(), ['team' => 'active_forecast'])) }}"
+               class="px-4 py-2 text-sm font-semibold border-b-2 transition-all {{ request('team') === 'active_forecast' ? 'border-emerald-600 text-emerald-700 bg-emerald-50' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+                <i class="fas fa-chart-line mr-1.5 text-emerald-600"></i> Dự án Active (Forecast)
             </a>
             <a href="{{ route('projects.index', array_merge(request()->query(), ['team' => 'duplicate'])) }}"
                class="px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 {{ request('team') === 'duplicate' ? 'border-orange-600 text-orange-700 bg-orange-50' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
@@ -89,9 +95,10 @@
                 <div class="w-44">
                     <select name="forecast_stage"
                         class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary text-sm">
-                        <option value="">-- Commit / Best Case --</option>
-                        <option value="commit" {{ request('forecast_stage') == 'commit' ? 'selected' : '' }}>Commit</option>
+                        <option value="">-- Forecast Category --</option>
+                        <option value="pipeline" {{ request('forecast_stage') == 'pipeline' ? 'selected' : '' }}>Pipeline</option>
                         <option value="best_case" {{ request('forecast_stage') == 'best_case' ? 'selected' : '' }}>Best Case</option>
+                        <option value="commit" {{ request('forecast_stage') == 'commit' ? 'selected' : '' }}>Commit</option>
                         <option value="close_deal" {{ request('forecast_stage') == 'close_deal' ? 'selected' : '' }}>Close Deal</option>
                     </select>
                 </div>
@@ -101,6 +108,7 @@
                         <option value="">-- Cảnh báo SLA --</option>
                         <option value="sales_update_overdue" {{ request('sla_alert') == 'sales_update_overdue' ? 'selected' : '' }}>Quá hạn cập nhật Status</option>
                         <option value="sales_update_due_soon" {{ request('sla_alert') == 'sales_update_due_soon' ? 'selected' : '' }}>Sắp tới hạn cập nhật Status</option>
+                        <option value="needs_revision" {{ request('sla_alert') == 'needs_revision' ? 'selected' : '' }}>Bị trả về - Cần Sales điều chỉnh</option>
                     </select>
                 </div>
                 <div class="w-44">
@@ -213,6 +221,11 @@
                                         @endif
                                     </div>
                                     <span class="block text-[11px] text-gray-400 mt-0.5">{{ $project->created_at ? $project->created_at->format('d/m/Y H:i') : '' }}</span>
+                                    @if($project->is_resubmitted)
+                                        <span class="block text-[11px] font-semibold text-purple-700 mt-0.5" title="Sales đã điều chỉnh và gửi đăng ký lại">
+                                            <i class="fas fa-redo-alt text-[9px] mr-0.5"></i>Gửi lại: {{ $project->submitted_at->format('d/m/Y H:i') }}
+                                        </span>
+                                    @endif
                                 </td>
                                 <!-- 2. Tên dự án (Vi/En) -->
                                 <td class="px-4 py-3">
@@ -298,13 +311,34 @@
                                     <span class="inline-block px-2.5 py-1 text-xs font-semibold rounded-full whitespace-nowrap {{ $project->registration_status_badge['color'] }}">
                                         {{ $project->registration_status_badge['label'] }}
                                     </span>
-                                    @if($project->forecast_stage)
+                                    @if(request('team') === 'active_forecast' && $project->canUserEditForecast())
                                         @php
-                                            $forecastBadge = match($project->forecast_stage) {
+                                            $currForecast = $project->forecast_stage ?: 'pipeline';
+                                        @endphp
+                                        <div class="mt-1.5 space-y-1 text-left">
+                                            <select class="forecast-inline-select w-full text-[11px] border border-emerald-300 rounded px-1.5 py-1 bg-white"
+                                                data-project-id="{{ $project->id }}"
+                                                data-orig="{{ $currForecast }}">
+                                                <option value="pipeline" {{ $currForecast === 'pipeline' ? 'selected' : '' }}>Pipeline</option>
+                                                <option value="best_case" {{ $currForecast === 'best_case' ? 'selected' : '' }}>Best Case</option>
+                                                <option value="commit" {{ $currForecast === 'commit' ? 'selected' : '' }}>Commit</option>
+                                                <option value="close_deal" {{ $currForecast === 'close_deal' ? 'selected' : '' }}>Close Deal</option>
+                                            </select>
+                                            <input type="date" class="close-date-inline-input w-full text-[11px] border border-gray-300 rounded px-1.5 py-0.5 bg-white"
+                                                data-project-id="{{ $project->id }}"
+                                                data-orig="{{ $project->end_date ? $project->end_date->format('Y-m-d') : '' }}"
+                                                value="{{ $project->end_date ? $project->end_date->format('Y-m-d') : '' }}"
+                                                title="Expected Close Date">
+                                        </div>
+                                    @elseif($project->forecast_stage || $project->isActiveForecastEligible())
+                                        @php
+                                            $effStage = $project->forecast_stage ?: 'pipeline';
+                                            $forecastBadge = match($effStage) {
                                                 'commit' => ['label' => 'Commit', 'class' => 'bg-emerald-100 text-emerald-800 border-emerald-200'],
                                                 'best_case' => ['label' => 'Best Case', 'class' => 'bg-amber-100 text-amber-800 border-amber-200'],
                                                 'close_deal' => ['label' => 'Close Deal', 'class' => 'bg-indigo-100 text-indigo-800 border-indigo-200'],
-                                                default => ['label' => $project->forecast_stage, 'class' => 'bg-gray-100 text-gray-700 border-gray-200'],
+                                                'pipeline' => ['label' => 'Pipeline', 'class' => 'bg-sky-50 text-sky-700 border-sky-200'],
+                                                default => ['label' => $effStage, 'class' => 'bg-gray-100 text-gray-700 border-gray-200'],
                                             };
                                         @endphp
                                         <div class="mt-1">
@@ -320,6 +354,12 @@
                                         <span class="px-2 py-1 text-xs font-bold bg-orange-100 text-orange-800 rounded-full border border-orange-300 whitespace-nowrap">
                                             ⚠️ Dự án trùng
                                         </span>
+                                    @elseif($project->needs_sales_revision)
+                                        <a href="{{ route('projects.show', $project->id) }}"
+                                            class="inline-block px-2 py-1 text-xs font-bold bg-yellow-300 text-yellow-900 rounded-full border border-yellow-500 whitespace-nowrap hover:bg-yellow-400"
+                                            title="{{ $project->intake_note ? 'Nội dung cần điều chỉnh: ' . $project->intake_note : 'PO/PM Team yêu cầu bổ sung thông tin' }}">
+                                            ✏️ Cần điều chỉnh &amp; gửi lại
+                                        </a>
                                     @elseif($project->intake_status === 'pending')
                                         <span class="px-2 py-1 text-xs font-bold rounded-full border whitespace-nowrap {{ $project->initial_sla_status['color'] }}">
                                             {{ $project->initial_sla_status['label'] }}
@@ -328,7 +368,8 @@
                                         <span class="px-2 py-1 text-xs font-bold bg-red-100 text-red-800 rounded-full border border-red-300 whitespace-nowrap">
                                             🔴 Quá hạn Hãng
                                         </span>
-                                    @elseif($project->is_sales_update_overdue)
+                                    @endif
+                                    @if($project->is_sales_update_overdue)
                                         <span class="px-2 py-1 text-xs font-bold bg-amber-100 text-amber-800 rounded-full border border-amber-300 whitespace-nowrap">
                                             ⚠️ Cần Sales update
                                         </span>
@@ -336,7 +377,7 @@
                                         <span class="px-2 py-1 text-xs font-bold bg-yellow-50 text-yellow-800 rounded-full border border-yellow-300 whitespace-nowrap">
                                             ⏳ Sắp tới hạn update (còn {{ 30 - $project->sales_update_days_since_anchor }} ngày)
                                         </span>
-                                    @else
+                                    @elseif($project->registration_status !== 'duplicate' && !$project->needs_sales_revision && $project->intake_status !== 'pending' && !$project->is_vendor_overdue)
                                         <span class="text-xs text-gray-400 whitespace-nowrap">Đúng SLA</span>
                                     @endif
                                 </td>
@@ -400,6 +441,17 @@
             </div>
 
             <!-- Pagination -->
+            @if(request('team') === 'active_forecast' && $projects->count() > 0)
+                <div class="px-4 py-3 bg-emerald-50 border-t border-emerald-200 flex items-center justify-between">
+                    <span class="text-xs text-emerald-800 font-medium">
+                        <i class="fas fa-info-circle mr-1"></i>Chỉnh trực tiếp <strong>Forecast Category</strong> và <strong>Expected Close Date</strong> rồi bấm Lưu hàng loạt.
+                    </span>
+                    <button type="button" onclick="saveBulkForecastUpdates()"
+                        class="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700 shadow-sm">
+                        <i class="fas fa-save mr-1"></i> Lưu thay đổi hàng loạt
+                    </button>
+                </div>
+            @endif
             @if($projects->hasPages())
                 <div class="px-4 py-3 border-t">
                     {{ $projects->withQueryString()->links() }}
@@ -818,6 +870,44 @@
             closeFtnImportModal();
             showToast(data.message, 'success');
             setTimeout(() => window.location.reload(), 900);
+        }
+
+        async function saveBulkForecastUpdates() {
+            const selects = document.querySelectorAll('.forecast-inline-select');
+            const rows = [];
+            selects.forEach(sel => {
+                const pid = sel.getAttribute('data-project-id');
+                const dateInput = document.querySelector(`.close-date-inline-input[data-project-id="${pid}"]`);
+                const origStage = sel.getAttribute('data-orig');
+                const origDate = dateInput ? dateInput.getAttribute('data-orig') : '';
+                const newStage = sel.value;
+                const newDate = dateInput ? dateInput.value : '';
+                if (newStage !== origStage || newDate !== origDate) {
+                    rows.push({ project_id: Number(pid), forecast_stage: newStage, end_date: newDate || null });
+                }
+            });
+
+            if (!rows.length) {
+                showToast('Chưa có thay đổi nào để lưu', 'error');
+                return;
+            }
+
+            const res = await fetch('{{ route("projects.bulk-forecast-update") }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'),
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({ rows })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                showToast(data.message || 'Lỗi khi lưu Forecast hàng loạt', 'error');
+                return;
+            }
+            showToast(data.message, 'success');
+            setTimeout(() => window.location.reload(), 800);
         }
     </script>
 @endsection

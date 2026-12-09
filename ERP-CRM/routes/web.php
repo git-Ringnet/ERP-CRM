@@ -375,6 +375,7 @@ Route::middleware(['auth'])->group(function () {
     Route::match(['get', 'post'], '/projects/{project}/duplicate', [ProjectController::class, 'duplicate'])->name('projects.duplicate');
     Route::post('/projects/ftn-import/preview', [ProjectController::class, 'previewFtnImport'])->name('projects.ftn-import.preview');
     Route::post('/projects/ftn-import/confirm', [ProjectController::class, 'confirmFtnImport'])->name('projects.ftn-import.confirm');
+    Route::post('/projects/bulk-forecast-update', [ProjectController::class, 'bulkForecastUpdate'])->name('projects.bulk-forecast-update');
     Route::resource('projects', ProjectController::class);
 
 
@@ -735,6 +736,7 @@ Route::middleware(['auth'])->group(function () {
     Route::put('/marketing-events/funds/{fund}', [\App\Http\Controllers\MarketingEventController::class, 'updateFund'])->name('marketing-events.funds.update');
     Route::delete('/marketing-events/funds/{fund}', [\App\Http\Controllers\MarketingEventController::class, 'destroyFund'])->name('marketing-events.funds.destroy');
     Route::get('/marketing-events/funds/{fund}/transactions', [\App\Http\Controllers\MarketingEventController::class, 'fundTransactions'])->name('marketing-events.funds.transactions');
+    Route::post('/marketing-events/receivables', [\App\Http\Controllers\MarketingEventController::class, 'storeReceivable'])->name('marketing-events.receivables.store');
     Route::post('/marketing-events/transactions/{transaction}/collect', [\App\Http\Controllers\MarketingEventController::class, 'collectDebt'])->name('marketing-events.transactions.collect');
 
     // =========================================================================

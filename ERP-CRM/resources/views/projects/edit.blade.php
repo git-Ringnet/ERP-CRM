@@ -778,6 +778,7 @@
                         <select name="forecast_stage" required
                             class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary @error('forecast_stage') border-red-500 @enderror">
                             <option value="">-- Chọn trạng thái --</option>
+                            <option value="pipeline" {{ old('forecast_stage', $project->forecast_stage ?: 'pipeline') == 'pipeline' ? 'selected' : '' }}>Pipeline</option>
                             <option value="commit" {{ old('forecast_stage', $project->forecast_stage) == 'commit' ? 'selected' : '' }}>Commit (Chắc chắn chốt trong quý)</option>
                             <option value="best_case" {{ old('forecast_stage', $project->forecast_stage) == 'best_case' ? 'selected' : '' }}>Best Case (Có tiềm năng nhưng chưa chắc chắn)</option>
                             @if($project->forecast_stage === 'close_deal')

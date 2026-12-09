@@ -3071,10 +3071,12 @@
                     @endphp
 
                     @if($canApprovePnl)
-                    {{-- Approve --}}
-                    <form action="{{ route('sales.approvePnL', $sale) }}" method="POST" class="inline" id="approveForm">
+                    {{-- Approve (BOD-PNL2-004: cho phép nhập ghi chú duyệt không bắt buộc) --}}
+                    <form action="{{ route('sales.approvePnL', $sale) }}" method="POST" class="inline-flex flex-wrap items-center gap-2" id="approveForm">
                         @csrf
-                        <input type="hidden" name="comment" id="approveComment" value="">
+                        <input type="text" name="comment" id="approveComment" maxlength="500"
+                            placeholder="Ghi chú duyệt (không bắt buộc)..."
+                            class="border border-blue-200 rounded-md px-3 py-1.5 text-xs w-64 focus:outline-none focus:ring-2 focus:ring-blue-400 bg-white">
                         <button type="submit"
                             class="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-blue-700 transition ease-in-out duration-150">
                             <i class="fas fa-check mr-2"></i> Duyệt P&L

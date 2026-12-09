@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Notification;
+use App\Models\PurchaseOrder;
+use Illuminate\Support\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -39,6 +41,7 @@ class NotificationController extends Controller
         }
 
         $notifications = $query->paginate(20)->withQueryString();
+        $this->refreshPurchaseOrderCodes($notifications->getCollection());
 
         return view('notifications.index', compact('notifications', 'filter'));
     }
@@ -78,6 +81,8 @@ class NotificationController extends Controller
             ->take(self::RECENT_DISPLAY_LIMIT)
             ->values();
 
+        $this->refreshPurchaseOrderCodes($accessibleNotifications);
+
         return response()->json([
             'notifications' => $accessibleNotifications,
             'unreadCount' => $this->countUnread($user->id),
@@ -90,6 +95,40 @@ class NotificationController extends Controller
     private function countUnread(int $userId): int
     {
         return Notification::where('user_id', $userId)->unread()->count();
+    }
+
+    /** Use current PO codes for the known approval messages, without changing history. */
+    private function refreshPurchaseOrderCodes(Collection $notifications): void
+    {
+        $ids = [];
+        foreach ($notifications as $notification) {
+            if (!in_array($notification->type, ['purchase_order_approval', 'purchase_order_approval_result'], true)) {
+                continue;
+            }
+            $dataId = data_get($notification->data, 'purchase_order_id');
+            $path = parse_url((string) $notification->getRawOriginal('link'), PHP_URL_PATH) ?: '';
+            $linkId = preg_match('~^/purchase-orders/(\d+)/?$~', $path, $matches) ? $matches[1] : null;
+            if ($dataId && $linkId && (string) $dataId !== (string) $linkId) {
+                continue;
+            }
+            $id = $dataId ?: $linkId;
+            if (is_numeric($id) && (int) $id > 0) {
+                $ids[$notification->id] = (int) $id;
+            }
+        }
+
+        $codes = PurchaseOrder::query()->whereIn('id', array_values($ids))->pluck('code', 'id');
+        foreach ($notifications as $notification) {
+            $code = $codes->get($ids[$notification->id] ?? 0);
+            if (!$code) {
+                continue;
+            }
+            $message = $notification->message;
+            $pattern = $notification->type === 'purchase_order_approval'
+                ? '/^PO .+?(?= vừa được gửi duyệt\.)/u'
+                : '/^PO .+?(?= đã được duyệt và sẵn sàng để gửi hãng\/theo dõi hàng về\.)/u';
+            $notification->setAttribute('message', preg_replace_callback($pattern, fn () => 'PO ' . $code, $message, 1));
+        }
     }
 
     /**

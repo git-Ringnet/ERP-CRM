@@ -33,6 +33,14 @@ class Kernel extends ConsoleKernel
         // Kiểm tra dự án đến hạn update 30 ngày hoặc quá hạn 90 ngày tự động chuyển Expired mỗi ngày lúc 8h30
         $schedule->command('projects:check-update-deadlines')->dailyAt('08:30');
 
+        // SAL-PRJ-023: Nhắc Sales cập nhật Forecast (từ ngày 25 đến cuối tháng)
+        $schedule->command('projects:remind-monthly-forecast')
+            ->dailyAt('08:30')
+            ->when(fn () => now()->day >= 25);
+
+        // SAL-PRJ-024: Ngày 01 hàng tháng reset dự án Best Case / Commit về Pipeline
+        $schedule->command('projects:reset-monthly-forecast')->monthlyOn(1, '00:05');
+
         // Tự động sao lưu toàn diện hệ thống (Database + File đính kèm mọi ổ đĩa) mỗi 1 tiếng 1 lần
         $schedule->command('backup:system --scope=full')
             ->hourly()

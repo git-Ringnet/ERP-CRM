@@ -59,9 +59,18 @@ class ProjectController extends Controller
             $query->search($request->search);
         }
 
-        // Filter by team or duplicate tab
+        // Filter by team, duplicate tab, or Active Forecast tab (SAL-PRJ-021..025)
         if ($request->team === 'duplicate') {
             $query->where('registration_status', 'duplicate');
+        } elseif ($request->team === 'active_forecast') {
+            $query->activeForecast();
+            $currentUser = Auth::user();
+            if ($currentUser && !$currentUser->hasAnyRole(['super_admin', 'admin', 'director', 'sales_manager'])) {
+                $query->where(function ($q) use ($currentUser) {
+                    $q->where('manager_id', $currentUser->id)
+                        ->orWhere('secondary_manager_id', $currentUser->id);
+                });
+            }
         } elseif ($request->filled('team')) {
             $query->where('assigned_team', $request->team);
         }
@@ -99,6 +108,8 @@ class ProjectController extends Controller
         // Filter by SLA alert: projects overdue for monthly Sales status update (same rule as the red banner)
         if (in_array($request->sla_alert, ['sales_update_overdue', 'sales_update_due_soon'], true)) {
             $query->whereIn('projects.id', Project::salesUpdateAlertIds($request->sla_alert));
+        } elseif ($request->sla_alert === 'needs_revision') {
+            $query->needsSalesRevision();
         }
 
         // Filter by date range (Active during period)
@@ -199,7 +210,9 @@ class ProjectController extends Controller
         ]);
 
         if (!$request->filled('col_sort')) {
-            $query->orderBy('created_at', 'desc');
+            // Sắp xếp theo lần gửi đăng ký gần nhất (gồm cả gửi lại sau điều chỉnh), không giữ mốc tạo cũ
+            $query->orderByRaw('COALESCE(projects.submitted_at, projects.created_at) DESC')
+                ->orderBy('projects.id', 'desc');
         }
 
         $projects = $query->paginate(15)->withQueryString();
@@ -413,6 +426,7 @@ class ProjectController extends Controller
             'registration_status' => 'submitted',
             'intake_status' => 'pending',
             'initial_sla_due_at' => now()->addHours(4),
+            'submitted_at' => now(),
         ]);
 
         app(\App\Services\ActivityLogService::class)->logCreated($newProject, "Nhân bản từ dự án {$project->code}");
@@ -761,6 +775,7 @@ class ProjectController extends Controller
 
         // 4-Hour Initial Processing SLA
         $validated['initial_sla_due_at'] = now()->addHours(4);
+        $validated['submitted_at'] = now();
 
         $validated['intake_status'] = 'pending';
         $validated['registration_status'] = 'submitted';
@@ -1526,7 +1541,7 @@ class ProjectController extends Controller
         $this->authorize('update', $project);
 
         $validated = $request->validate([
-            'forecast_stage' => ['required', 'in:commit,best_case,close_deal'],
+            'forecast_stage' => ['required', 'in:pipeline,commit,best_case,close_deal'],
             'support_request_type' => ['nullable', 'string'],
             'support_request_note' => ['nullable', 'string'],
         ]);
@@ -1861,7 +1876,7 @@ class ProjectController extends Controller
             'bom_data' => ['nullable', 'string'],
             'net_to_tech_horizon' => ['nullable', 'numeric', 'min:0'],
             'stage' => ['nullable', 'string', 'max:50'],
-            'forecast_stage' => ['required', 'in:commit,best_case,close_deal'],
+            'forecast_stage' => ['required', 'in:pipeline,commit,best_case,close_deal'],
             'deal_type' => ['nullable', 'string', 'max:50'],
             'sn_numbers' => ['required_if:deal_type,trade_up', 'nullable', 'string'],
             'special_request_type' => ['nullable', 'string'],
@@ -1959,6 +1974,8 @@ class ProjectController extends Controller
             $validated['registration_status'] = 'submitted';
             $validated['status'] = 'planning';
             $validated['initial_sla_due_at'] = Project::addWorkingHours(now(), 4);
+            // Mốc gửi đăng ký mới nhất: dự án gửi lại sẽ nổi lên đầu danh sách của PO/PM Team
+            $validated['submitted_at'] = now();
             $validated['initial_processed_at'] = null;
             $validated['initial_processed_by'] = null;
             $resubmit = true;
@@ -2565,6 +2582,58 @@ class ProjectController extends Controller
             'ok' => true,
             'updated_count' => $updatedCount,
             'message' => "Đã cập nhật thành công {$updatedCount} dự án từ file FTN.",
+        ]);
+    }
+
+    /**
+     * SAL-PRJ-022 & SAL-PRJ-025: Lưu hàng loạt Forecast Category & Expected Close Date cho dự án Active.
+     */
+    public function bulkForecastUpdate(Request $request)
+    {
+        $validated = $request->validate([
+            'rows' => ['required', 'array', 'min:1'],
+            'rows.*.project_id' => ['required', 'integer', 'exists:projects,id'],
+            'rows.*.forecast_stage' => ['required', 'in:pipeline,best_case,commit,close_deal'],
+            'rows.*.end_date' => ['nullable', 'date'],
+        ]);
+
+        $user = Auth::user();
+        $projects = Project::whereIn('id', array_column($validated['rows'], 'project_id'))
+            ->get()
+            ->keyBy('id');
+
+        foreach ($validated['rows'] as $row) {
+            $project = $projects->get((int) $row['project_id']);
+            if (!$project || !$project->canUserEditForecast($user)) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'Bạn chỉ có quyền chỉnh sửa các dự án Active/Approved thuộc quyền phụ trách của mình.',
+                ], 403);
+            }
+        }
+
+        $now = now();
+        $updatedCount = 0;
+
+        foreach ($validated['rows'] as $row) {
+            $project = $projects->get((int) $row['project_id']);
+            $updateData = [
+                'forecast_stage' => $row['forecast_stage'],
+                'last_sales_updated_at' => $now,
+                'last_sales_reminded_at' => null,
+            ];
+            if (!empty($row['end_date'])) {
+                $updateData['end_date'] = Carbon::parse($row['end_date'])->format('Y-m-d');
+            }
+
+            $project->update($updateData);
+            $updatedCount++;
+        }
+
+        return response()->json([
+            'ok' => true,
+            'updated_count' => $updatedCount,
+            'message' => "Đã cập nhật Forecast cho {$updatedCount} dự án Active.",
         ]);
     }
 }

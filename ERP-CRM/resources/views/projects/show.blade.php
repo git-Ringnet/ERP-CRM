@@ -2034,6 +2034,7 @@
                         <label class="block text-sm font-medium text-gray-700">Dự báo doanh số (Forecast Stage) <span class="text-red-500">*</span></label>
                         <select name="forecast_stage" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
                             <option value="">-- Chọn trạng thái --</option>
+                            <option value="pipeline" {{ old('forecast_stage', $project->forecast_stage ?: 'pipeline') == 'pipeline' ? 'selected' : '' }}>Pipeline</option>
                             <option value="commit" {{ old('forecast_stage', $project->forecast_stage) == 'commit' ? 'selected' : '' }}>Commit (Chắc chắn chốt trong quý)</option>
                             <option value="best_case" {{ old('forecast_stage', $project->forecast_stage) == 'best_case' ? 'selected' : '' }}>Best Case (Có tiềm năng nhưng chưa chắc chắn)</option>
                             <option value="close_deal" {{ old('forecast_stage', $project->forecast_stage) == 'close_deal' ? 'selected' : '' }}>Close Deal (Đóng dự án)</option>

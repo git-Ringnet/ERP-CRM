@@ -174,6 +174,22 @@ class MarketingEvent extends Model
         };
     }
 
+    /**
+     * Nhãn / màu / icon cho từng loại nguồn tiền trong funding_sources.
+     * Dữ liệu cũ có thể lưu key 'type' thay vì 'source_type'.
+     */
+    public static function fundingSourceMeta(array $source): array
+    {
+        $type = $source['source_type'] ?? $source['type'] ?? 'brand';
+
+        return match ($type) {
+            'brand'   => ['label' => 'Hãng tài trợ',      'badge' => 'bg-violet-50 text-violet-700',   'icon' => 'fa-building text-violet-500'],
+            'union'   => ['label' => 'Quỹ Công đoàn',     'badge' => 'bg-amber-50 text-amber-700',     'icon' => 'fa-users-cog text-amber-500'],
+            'company' => ['label' => 'Ngân sách Công ty', 'badge' => 'bg-blue-50 text-blue-700',       'icon' => 'fa-landmark text-blue-500'],
+            default   => ['label' => 'Nguồn khác',        'badge' => 'bg-gray-100 text-gray-700',      'icon' => 'fa-coins text-gray-500'],
+        };
+    }
+
     public function isEditable(): bool
     {
         return in_array($this->status, ['draft', 'rejected']);

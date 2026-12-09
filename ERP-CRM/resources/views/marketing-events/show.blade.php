@@ -20,7 +20,8 @@
         }
     }
 
-    $isMarketingOrBOD = auth()->user()->hasRole('super_admin') || auth()->user()->hasRole('director') || auth()->user()->hasRole('marketing') || auth()->user()->hasRole('order_management');
+    // Tab Ngân sách & Thanh toán: Marketing, BOD, Kế toán và người đang được giao duyệt ngân sách
+    $isMarketingOrBOD = auth()->user()->hasAnyRole(['super_admin', 'admin', 'director', 'marketing', 'order_management', 'accountant']) || $canApprove;
     
     // Tính tổng tiền thanh toán đã hoàn thành chi
     $actualPaymentsCost = $marketingEvent->requests()
@@ -491,6 +492,35 @@
                     </div>
                 </div>
 
+                {{-- Nguồn ngân sách (hiển thị cho mọi người xem sự kiện, gồm BOD khi duyệt) --}}
+                <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-3">
+                    <h3 class="text-sm font-bold text-gray-500 uppercase tracking-wider border-b border-gray-100 pb-3 flex items-center justify-between">
+                        <span><i class="fas fa-coins mr-2 text-emerald-500"></i>Nguồn ngân sách dự kiến</span>
+                        <span class="text-violet-700 normal-case">{{ number_format($marketingEvent->budget ?? 0) }} đ</span>
+                    </h3>
+                    @if(!empty($marketingEvent->funding_sources) && is_array($marketingEvent->funding_sources))
+                        <div class="divide-y divide-gray-100 text-sm">
+                            @foreach($marketingEvent->funding_sources as $f)
+                                @php $fMeta = \App\Models\MarketingEvent::fundingSourceMeta($f); @endphp
+                                <div class="py-2 flex items-start justify-between gap-3">
+                                    <div>
+                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold {{ $fMeta['badge'] }}">{{ $fMeta['label'] }}</span>
+                                        <span class="font-bold text-gray-800 ml-1">{{ $f['name'] ?? 'Nguồn kinh phí' }}</span>
+                                        @if(!empty($f['note']))
+                                            <div class="text-xs text-gray-500 mt-0.5">{{ $f['note'] }}</div>
+                                        @endif
+                                    </div>
+                                    <span class="font-black text-gray-800 whitespace-nowrap">{{ number_format((float)($f['planned_amount'] ?? 0)) }} đ</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    @else
+                        <div class="text-sm text-gray-600">
+                            Nguồn tiền: <strong>{{ $marketingEvent->funding_source ?: 'Chưa khai báo' }}</strong>
+                        </div>
+                    @endif
+                </div>
+
                 @if($marketingEvent->description || $marketingEvent->special_notes)
                 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-4">
                     <h3 class="text-sm font-bold text-gray-500 uppercase tracking-wider border-b border-gray-100 pb-3"><i class="fas fa-clipboard-list mr-2 text-violet-500"></i>Mô tả & Điều kiện rủi ro</h3>
@@ -678,14 +708,18 @@
                                             $pAmt = (float)($f['planned_amount'] ?? 0);
                                             $pct = round(($pAmt / $totPlan) * 100, 1);
                                         @endphp
+                                        @php $fMeta = \App\Models\MarketingEvent::fundingSourceMeta($f); @endphp
                                         <tr class="hover:bg-gray-50/50">
                                             <td class="p-2.5 font-bold text-gray-800">
-                                                <i class="fas {{ ($f['type'] ?? '') === 'brand' ? 'fa-building text-violet-500' : (($f['type'] ?? '') === 'union' ? 'fa-users-cog text-amber-500' : 'fa-landmark text-blue-500') }} mr-1.5"></i>
+                                                <i class="fas {{ $fMeta['icon'] }} mr-1.5"></i>
                                                 {{ $f['name'] ?? 'Nguồn kinh phí' }}
+                                                @if(!empty($f['note']))
+                                                    <div class="text-[11px] font-normal text-gray-500 mt-0.5">{{ $f['note'] }}</div>
+                                                @endif
                                             </td>
                                             <td class="p-2.5 text-center">
-                                                <span class="px-2 py-0.5 rounded-full font-semibold {{ ($f['type'] ?? '') === 'brand' ? 'bg-violet-50 text-violet-700' : (($f['type'] ?? '') === 'union' ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-blue-700') }}">
-                                                    {{ ($f['type'] ?? '') === 'brand' ? 'Hãng tài trợ' : (($f['type'] ?? '') === 'union' ? 'Quỹ Công đoàn' : 'Ngân sách Công ty') }}
+                                                <span class="px-2 py-0.5 rounded-full font-semibold {{ $fMeta['badge'] }}">
+                                                    {{ $fMeta['label'] }}
                                                 </span>
                                             </td>
                                             <td class="p-2.5 text-right font-black text-gray-800">{{ number_format($pAmt) }} đ</td>
@@ -733,8 +767,12 @@
                                         $act  = (float)($af['actual_amount'] ?? 0);
                                         $diff = $act - $plan;
                                     @endphp
+                                    @php $afMeta = \App\Models\MarketingEvent::fundingSourceMeta($af); @endphp
                                     <tr class="hover:bg-emerald-50/30">
-                                        <td class="p-2.5 font-bold text-gray-800">{{ $af['name'] ?? 'Nguồn' }}</td>
+                                        <td class="p-2.5 font-bold text-gray-800">
+                                            {{ $af['name'] ?? 'Nguồn' }}
+                                            <span class="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold {{ $afMeta['badge'] }}">{{ $afMeta['label'] }}</span>
+                                        </td>
                                         <td class="p-2.5 text-right text-gray-500">{{ number_format($plan) }} đ</td>
                                         <td class="p-2.5 text-right font-black text-emerald-700">{{ number_format($act) }} đ</td>
                                         <td class="p-2.5 text-right font-bold {{ $diff > 0 ? 'text-emerald-600' : ($diff < 0 ? 'text-red-600' : 'text-gray-500') }}">
@@ -990,9 +1028,10 @@
                             $declaredFundsForPayment = ($supplierFunds ?? collect())->map(function($f) {
                                 return [
                                     'id' => $f->id,
+                                    'fund_type' => $f->fund_type ?: 'brand',
                                     'supplier_id' => $f->supplier_id,
-                                    'supplier_name' => $f->supplier->name ?? 'Hãng',
-                                    'name' => ($f->supplier->name ?? 'Hãng') . ' - ' . $f->name,
+                                    'supplier_name' => $f->owner_name,
+                                    'name' => $f->owner_name . ' - ' . $f->name,
                                     'remaining_amount' => (float)$f->remaining_amount,
                                 ];
                             })->values();
@@ -1005,8 +1044,16 @@
                                     if (!$fId && ($es['source_type'] ?? '') === 'brand') {
                                         $srcName = mb_strtolower(trim($es['name'] ?? ''));
                                         $match = $declaredFundsForPayment
+                                            ->filter(fn ($f) => $f['fund_type'] !== 'union')
                                             ->filter(fn ($f) => (!empty($es['supplier_id']) && (int) $f['supplier_id'] === (int) $es['supplier_id'])
                                                 || ($srcName !== '' && mb_strtolower($f['supplier_name']) === $srcName))
+                                            ->sortByDesc('remaining_amount')
+                                            ->first();
+                                        $fId = $match['id'] ?? '';
+                                    } elseif (!$fId && ($es['source_type'] ?? '') === 'union') {
+                                        // Nguồn Công đoàn chưa gắn quỹ: khớp với Quỹ Công đoàn còn nhiều số dư nhất
+                                        $match = $declaredFundsForPayment
+                                            ->filter(fn ($f) => $f['fund_type'] === 'union')
                                             ->sortByDesc('remaining_amount')
                                             ->first();
                                         $fId = $match['id'] ?? '';
@@ -1068,7 +1115,14 @@
                                     item.fund_id = fund.id;
                                     item.name = fund.name;
                                     item.remaining_amount = fund.remaining_amount;
+                                    // Quỹ Công đoàn không phải tiền hãng: không có công nợ hãng
+                                    if (fund.fund_type === 'union') item.debt_checked = false;
                                 }
+                            },
+                            isUnionAlloc(item) {
+                                if (!item.fund_id) return false;
+                                const fund = this.availableFunds.find(f => f.id == item.fund_id);
+                                return !!fund && fund.fund_type === 'union';
                             },
                             formatMoney(val) {
                                 if (val === null || val === undefined || val === '') return '0';
@@ -1153,23 +1207,30 @@
                                                     <td class="p-2.5 align-top space-y-1">
                                                         <select x-model="alloc.fund_id" @change="onFundSelect(alloc, $event.target.value)"
                                                             class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:ring-1 focus:ring-purple-400">
-                                                            <option value="">-- Chọn Quỹ Hãng đã khai báo (hoặc nguồn khác) --</option>
-                                                            <template x-for="f in availableFunds" :key="f.id">
-                                                                <option :value="f.id" :selected="alloc.fund_id == f.id" x-text="f.name + ' (Số dư: ' + formatMoney(f.remaining_amount) + ' đ' + (f.remaining_amount < 0 ? ' - Đang âm / Hãng nợ' : '') + ')'"></option>
-                                                            </template>
+                                                            <option value="">-- Chọn Quỹ đã khai báo (hoặc nguồn khác) --</option>
+                                                            <optgroup label="Quỹ Hãng">
+                                                                <template x-for="f in availableFunds.filter(f => f.fund_type !== 'union')" :key="f.id">
+                                                                    <option :value="f.id" :selected="alloc.fund_id == f.id" x-text="f.name + ' (Số dư: ' + formatMoney(f.remaining_amount) + ' đ' + (f.remaining_amount < 0 ? ' - Đang âm / Hãng nợ' : '') + ')'"></option>
+                                                                </template>
+                                                            </optgroup>
+                                                            <optgroup label="Quỹ Công đoàn" x-show="availableFunds.some(f => f.fund_type === 'union')">
+                                                                <template x-for="f in availableFunds.filter(f => f.fund_type === 'union')" :key="f.id">
+                                                                    <option :value="f.id" :selected="alloc.fund_id == f.id" x-text="f.name + ' (Số dư: ' + formatMoney(f.remaining_amount) + ' đ' + (f.remaining_amount < 0 ? ' - Đang âm' : '') + ')'"></option>
+                                                                </template>
+                                                            </optgroup>
                                                         </select>
                                                         <div x-show="!alloc.fund_id">
-                                                            <input type="text" x-model="alloc.name" placeholder="Gõ tên nguồn chi (VD: Quỹ Công đoàn, Ngân sách CT...)"
+                                                            <input type="text" x-model="alloc.name" placeholder="Gõ tên nguồn chi (VD: Ngân sách CT, Margin Sales...)"
                                                                 class="w-full border border-gray-300 rounded-lg px-2 py-1 text-xs focus:ring-1 focus:ring-purple-400">
                                                             <p class="mt-1 text-[11px] text-amber-700">
-                                                                <i class="fas fa-info-circle mr-0.5"></i>Nguồn ngoài Quỹ hãng: khi thanh toán sẽ <b>không trừ</b> vào Quỹ hãng. Muốn trừ quỹ, hãy chọn quỹ đã khai báo ở ô trên.
+                                                                <i class="fas fa-info-circle mr-0.5"></i>Nguồn ngoài các quỹ đã khai báo: khi thanh toán sẽ <b>không trừ</b> vào Quỹ hãng / Quỹ Công đoàn. Muốn trừ quỹ, hãy chọn quỹ ở ô trên.
                                                             </p>
                                                         </div>
                                                         <template x-if="alloc.fund_id">
                                                             <div class="flex items-center gap-1.5 text-[11px]" :class="alloc.remaining_amount < 0 ? 'text-rose-600 font-semibold' : 'text-gray-500'">
                                                                 <i class="fas fa-wallet" :class="alloc.remaining_amount < 0 ? 'text-rose-500' : 'text-emerald-600'"></i>
                                                                 <span>Số dư khả dụng:</span>
-                                                                <span :class="alloc.remaining_amount < 0 ? 'font-bold text-rose-600' : 'font-bold text-emerald-700'" x-text="formatMoney(alloc.remaining_amount) + ' đ' + (alloc.remaining_amount < 0 ? ' (Đang âm / Hãng nợ)' : '')"></span>
+                                                                <span :class="alloc.remaining_amount < 0 ? 'font-bold text-rose-600' : 'font-bold text-emerald-700'" x-text="formatMoney(alloc.remaining_amount) + ' đ' + (alloc.remaining_amount < 0 ? (isUnionAlloc(alloc) ? ' (Đang âm)' : ' (Đang âm / Hãng nợ)') : '')"></span>
                                                             </div>
                                                         </template>
                                                     </td>
@@ -1185,16 +1246,19 @@
                                                                 <i class="fas fa-exclamation-triangle text-amber-500 mt-0.5 shrink-0 text-xs"></i>
                                                                 <div>
                                                                     <span class="font-bold">Cảnh báo vượt quỹ:</span> Số tiền chi vượt quá số dư khả dụng (<span x-text="formatMoney(alloc.remaining_amount)"></span> đ).
-                                                                    <span class="text-amber-700 block text-[10px] mt-0.5">Vẫn được phép tạo ticket chi (quỹ sẽ âm, ghi nhận hãng nợ để cập nhật/bổ sung sau).</span>
+                                                                    <span class="text-amber-700 block text-[10px] mt-0.5" x-text="isUnionAlloc(alloc) ? 'Vẫn được phép tạo ticket chi (Quỹ Công đoàn sẽ âm, cần bổ sung quỹ sau).' : 'Vẫn được phép tạo ticket chi (quỹ sẽ âm, ghi nhận hãng nợ để cập nhật/bổ sung sau).'"></span>
                                                                 </div>
                                                             </div>
                                                         </template>
                                                     </td>
                                                     <td class="p-2.5 align-top">
-                                                        <label class="inline-flex items-center gap-1.5 cursor-pointer mt-1.5">
+                                                        <label x-show="!isUnionAlloc(alloc)" class="inline-flex items-center gap-1.5 cursor-pointer mt-1.5">
                                                             <input type="checkbox" x-model="alloc.debt_checked" class="rounded border-gray-300 text-purple-600 focus:ring-purple-400 h-4 w-4">
                                                             <span class="text-[11px] text-gray-600 select-none">Hãng hoàn trả sau</span>
                                                         </label>
+                                                        <span x-show="isUnionAlloc(alloc)" class="inline-block mt-1.5 text-[11px] text-amber-700" title="Quỹ Công đoàn không phát sinh công nợ hãng">
+                                                            <i class="fas fa-users-cog mr-0.5"></i>Quỹ Công đoàn
+                                                        </span>
                                                     </td>
                                                     <td class="p-2.5 align-top text-center">
                                                         <button type="button" @click="removeAllocation(aIdx)" :disabled="allocations.length <= 1"

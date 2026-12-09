@@ -45,6 +45,8 @@ class ProjectsExport implements FromArray, WithHeadings, WithStyles
         }
         if (in_array($this->filters['sla_alert'] ?? null, ['sales_update_overdue', 'sales_update_due_soon'], true)) {
             $query->whereIn('projects.id', \App\Models\Project::salesUpdateAlertIds($this->filters['sla_alert']));
+        } elseif (($this->filters['sla_alert'] ?? null) === 'needs_revision') {
+            $query->needsSalesRevision();
         }
         if (!empty($this->filters['initial_processed_by'])) {
             $query->where('initial_processed_by', $this->filters['initial_processed_by']);
