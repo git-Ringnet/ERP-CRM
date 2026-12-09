@@ -878,7 +878,7 @@ class MarketingEventController extends Controller
                 'type'                       => 'receivable',
                 'amount'                     => $validated['amount'],
                 'status'                     => $validated['status'],
-                'note'                       => '[Nợ đầu kỳ] ' . $validated['note'],
+                'note'                       => MarketingSupplierTransaction::OPENING_PREFIX . $validated['note'],
                 'created_by'                 => $user->id,
             ]);
             // Giữ đúng ngày phát sinh công nợ trong quá khứ
@@ -907,6 +907,77 @@ class MarketingEventController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->withInput()->with('error', 'Lỗi khi ghi nhận công nợ hãng: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Sửa công nợ hãng nhập tay (chỉ khi chưa thu và không sinh từ ticket thanh toán)
+     */
+    public function updateReceivable(Request $request, MarketingSupplierTransaction $transaction)
+    {
+        $this->authorizeReceivableEdit($transaction);
+
+        $this->normalizeMoneyFields($request, ['amount']);
+
+        $validated = $request->validate([
+            'supplier_id'                => 'required|exists:suppliers,id',
+            'marketing_supplier_fund_id' => 'nullable|exists:marketing_supplier_funds,id',
+            'marketing_event_id'         => 'nullable|exists:marketing_events,id',
+            'amount'                     => 'required|numeric|min:1',
+            'recorded_date'              => 'required|date|before_or_equal:today',
+            'note'                       => 'required|string|max:1000',
+        ]);
+
+        if (!empty($validated['marketing_supplier_fund_id'])) {
+            $linkedFund = MarketingSupplierFund::find($validated['marketing_supplier_fund_id']);
+            if (!$linkedFund || $linkedFund->isUnion() || (int) $linkedFund->supplier_id !== (int) $validated['supplier_id']) {
+                return back()->withInput()->withErrors([
+                    'marketing_supplier_fund_id' => 'Quỹ được chọn không phải Quỹ Hãng của hãng này.',
+                ]);
+            }
+        }
+
+        $old = $transaction->getAttributes();
+        $transaction->fill([
+            'supplier_id'                => $validated['supplier_id'],
+            'marketing_supplier_fund_id' => $validated['marketing_supplier_fund_id'] ?? null,
+            'marketing_event_id'         => $validated['marketing_event_id'] ?? null,
+            'amount'                     => $validated['amount'],
+            'note'                       => MarketingSupplierTransaction::OPENING_PREFIX . $validated['note'],
+        ]);
+        $transaction->created_at = \Carbon\Carbon::parse($validated['recorded_date'])->startOfDay();
+        $transaction->save();
+        app(\App\Services\ActivityLogService::class)->logUpdated($transaction, $old, $transaction->fresh()->getAttributes());
+
+        return redirect()->route('marketing-events.index', ['tab' => 'funds'])
+            ->with('success', 'Đã cập nhật công nợ hãng.');
+    }
+
+    /**
+     * Xoá công nợ hãng nhập sai (chỉ khi chưa thu và không sinh từ ticket thanh toán)
+     */
+    public function destroyReceivable(MarketingSupplierTransaction $transaction)
+    {
+        $this->authorizeReceivableEdit($transaction);
+
+        app(\App\Services\ActivityLogService::class)->logDeleted(
+            $transaction,
+            'Xoá công nợ hãng nhập tay: ' . $transaction->note . ' (' . number_format($transaction->amount) . ' đ)'
+        );
+        $transaction->delete();
+
+        return redirect()->route('marketing-events.index', ['tab' => 'funds'])
+            ->with('success', 'Đã xoá công nợ hãng nhập sai.');
+    }
+
+    private function authorizeReceivableEdit(MarketingSupplierTransaction $transaction): void
+    {
+        $user = auth()->user();
+        if (!($user->hasRole('super_admin') || $user->hasRole('marketing') || $user->hasRole('accountant'))) {
+            abort(403, 'Bạn không có quyền sửa / xoá công nợ hãng.');
+        }
+        if (!$transaction->isEditableOpeningReceivable()) {
+            abort(403, 'Chỉ được sửa / xoá công nợ nhập tay và hãng chưa trả. Công nợ sinh từ ticket thanh toán hoặc đã thu không thể sửa / xoá.');
         }
     }
 

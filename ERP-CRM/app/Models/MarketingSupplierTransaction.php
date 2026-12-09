@@ -9,6 +9,9 @@ class MarketingSupplierTransaction extends Model
 {
     use HasFactory;
 
+    /** Tiền tố ghi chú của công nợ hãng nhập tay (đầu kỳ). */
+    public const OPENING_PREFIX = '[Nợ đầu kỳ] ';
+
     protected $fillable = [
         'supplier_id',
         'marketing_supplier_fund_id',
@@ -48,6 +51,25 @@ class MarketingSupplierTransaction extends Model
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * Công nợ nhập tay (không sinh từ ticket thanh toán) và hãng chưa trả: được sửa / xoá.
+     * Nợ sinh từ ticket hoặc đã thu thì không cho sửa / xoá để giữ đúng sổ quỹ.
+     */
+    public function isEditableOpeningReceivable(): bool
+    {
+        return $this->type === 'receivable'
+            && $this->status === 'pending'
+            && $this->marketing_request_id === null
+            && str_starts_with((string) $this->note, self::OPENING_PREFIX);
+    }
+
+    /** Nội dung công nợ nhập tay, bỏ tiền tố "[Nợ đầu kỳ]". */
+    public function getOpeningNoteAttribute(): string
+    {
+        $note = (string) $this->note;
+        return str_starts_with($note, self::OPENING_PREFIX) ? substr($note, strlen(self::OPENING_PREFIX)) : $note;
     }
 
     public function getTypeLabelAttribute(): string

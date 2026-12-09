@@ -737,6 +737,8 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/marketing-events/funds/{fund}', [\App\Http\Controllers\MarketingEventController::class, 'destroyFund'])->name('marketing-events.funds.destroy');
     Route::get('/marketing-events/funds/{fund}/transactions', [\App\Http\Controllers\MarketingEventController::class, 'fundTransactions'])->name('marketing-events.funds.transactions');
     Route::post('/marketing-events/receivables', [\App\Http\Controllers\MarketingEventController::class, 'storeReceivable'])->name('marketing-events.receivables.store');
+    Route::put('/marketing-events/receivables/{transaction}', [\App\Http\Controllers\MarketingEventController::class, 'updateReceivable'])->name('marketing-events.receivables.update');
+    Route::delete('/marketing-events/receivables/{transaction}', [\App\Http\Controllers\MarketingEventController::class, 'destroyReceivable'])->name('marketing-events.receivables.destroy');
     Route::post('/marketing-events/transactions/{transaction}/collect', [\App\Http\Controllers\MarketingEventController::class, 'collectDebt'])->name('marketing-events.transactions.collect');
 
     // =========================================================================

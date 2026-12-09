@@ -27,6 +27,12 @@ function marketingEventsPage() {
         showAddFundModal: false,
         addFundType: 'brand',
         showAddReceivableModal: false,
+        showEditReceivableModal: false,
+        editReceivable: { actionUrl: '', supplier_id: '', marketing_supplier_fund_id: '', marketing_event_id: '', amount: '', recorded_date: '', note: '' },
+        openEditReceivableModal(tx) {
+            this.editReceivable = Object.assign({}, tx);
+            this.showEditReceivableModal = true;
+        },
         showImportFundModal: false,
         showEditFundModal: false,
         showFundHistoryModal: false,
@@ -1333,7 +1339,7 @@ function marketingEventsPage() {
                                 @endif
                             </td>
                             <td class="px-4 py-2.5 text-center text-gray-500 text-xs">{{ $tx->created_at->format('d/m/Y H:i') }}</td>
-                            <td class="px-4 py-2.5 text-center">
+                            <td class="px-4 py-2.5 text-center whitespace-nowrap">
                                 @if($tx->type === 'receivable' && $tx->status === 'pending')
                                     @if(auth()->user()->hasRole('super_admin') || auth()->user()->hasRole('marketing') || auth()->user()->hasRole('accountant'))
                                     <form action="{{ route('marketing-events.transactions.collect', $tx) }}" method="POST" class="inline">
@@ -1343,6 +1349,30 @@ function marketingEventsPage() {
                                             <i class="fas fa-check-double mr-1"></i> Xác nhận đã thu
                                         </button>
                                     </form>
+                                    {{-- Chỉ công nợ nhập tay, chưa thu mới được sửa / xoá --}}
+                                    @if($tx->isEditableOpeningReceivable())
+                                    <button type="button" title="Sửa công nợ nhập tay"
+                                        @click="openEditReceivableModal({{ Js::from([
+                                            'actionUrl' => route('marketing-events.receivables.update', $tx),
+                                            'supplier_id' => (string) $tx->supplier_id,
+                                            'marketing_supplier_fund_id' => (string) ($tx->marketing_supplier_fund_id ?? ''),
+                                            'marketing_event_id' => (string) ($tx->marketing_event_id ?? ''),
+                                            'amount' => (string) (int) $tx->amount,
+                                            'recorded_date' => $tx->created_at->format('Y-m-d'),
+                                            'note' => $tx->opening_note,
+                                        ]) }})"
+                                        class="ml-1 px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded text-xs font-semibold">
+                                        <i class="fas fa-edit"></i>
+                                    </button>
+                                    <form action="{{ route('marketing-events.receivables.destroy', $tx) }}" method="POST" class="inline">
+                                        @csrf @method('DELETE')
+                                        <button type="submit" title="Xoá công nợ nhập sai"
+                                            onclick="return confirm('Xoá khoản công nợ nhập tay này? Thao tác không thể hoàn tác.')"
+                                            class="px-2 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded text-xs font-semibold">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
+                                    @endif
                                     @endif
                                 @else
                                     <span class="text-gray-300 text-xs">—</span>
@@ -1428,6 +1458,71 @@ function marketingEventsPage() {
                     <div class="flex justify-end gap-2 pt-2 border-t">
                         <button type="button" @click="showAddReceivableModal = false" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-xs font-bold">Huỷ</button>
                         <button type="submit" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 text-xs font-bold">Ghi nhận</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        {{-- Edit Opening Receivable Modal --}}
+        <div x-show="showEditReceivableModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 overflow-y-auto p-4" x-transition>
+            <div class="bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden border border-gray-100" @click.away="showEditReceivableModal = false">
+                <div class="bg-amber-600 px-4 py-3 flex justify-between items-center">
+                    <h4 class="text-white font-bold text-sm">Sửa Công nợ Hãng nhập tay</h4>
+                    <button type="button" @click="showEditReceivableModal = false" class="text-white hover:text-amber-200 focus:outline-none">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <form :action="editReceivable.actionUrl" method="POST" class="p-4 space-y-4">
+                    @csrf
+                    @method('PUT')
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Hãng nợ <span class="text-red-500">*</span></label>
+                        <select name="supplier_id" x-model="editReceivable.supplier_id" required class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-400 bg-white">
+                            <option value="">-- Chọn nhà cung cấp / Hãng --</option>
+                            @foreach($suppliers as $supplier)
+                                <option value="{{ $supplier->id }}">{{ $supplier->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Thuộc quỹ (không bắt buộc)</label>
+                        <select name="marketing_supplier_fund_id" x-model="editReceivable.marketing_supplier_fund_id" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-400 bg-white">
+                            <option value="">-- Không gắn quỹ --</option>
+                            @foreach(collect($supplierFunds)->reject(fn ($f) => $f->isUnion()) as $f)
+                                <option value="{{ $f->id }}">{{ $f->supplier->name ?? '' }} — {{ $f->name }} ({{ $f->quarter }}/{{ $f->year }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Sự kiện liên quan (không bắt buộc)</label>
+                        <select name="marketing_event_id" x-model="editReceivable.marketing_event_id" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-400 bg-white">
+                            <option value="">-- Không gắn sự kiện --</option>
+                            @foreach($allEventsForSelect as $ev)
+                                <option value="{{ $ev->id }}">{{ $ev->code }} - {{ $ev->title }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Số tiền nợ (VND) <span class="text-red-500">*</span></label>
+                            <input type="text" name="amount" x-model="editReceivable.amount" required
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-400">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Ngày phát sinh <span class="text-red-500">*</span></label>
+                            <input type="date" name="recorded_date" x-model="editReceivable.recorded_date" required max="{{ date('Y-m-d') }}"
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-400">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Nội dung công nợ <span class="text-red-500">*</span></label>
+                        <textarea name="note" x-model="editReceivable.note" rows="3" required
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-400"></textarea>
+                    </div>
+                    <p class="text-[11px] text-gray-500">Chỉ sửa được công nợ nhập tay khi hãng chưa trả. Muốn ghi nhận hãng đã trả, dùng nút "Xác nhận đã thu".</p>
+                    <div class="flex justify-end gap-2 pt-2 border-t">
+                        <button type="button" @click="showEditReceivableModal = false" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-xs font-bold">Huỷ</button>
+                        <button type="submit" class="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 text-xs font-bold">Lưu thay đổi</button>
                     </div>
                 </form>
             </div>
