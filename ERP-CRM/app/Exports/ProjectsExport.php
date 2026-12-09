@@ -23,7 +23,24 @@ class ProjectsExport implements FromArray, WithHeadings, WithStyles
             'customer', 'collaborateCustomer', 'manager', 'vendor', 'initialProcessedBy', 
             'notes.user', 'statusUpdates.user', 'vendorQuoteVersions.creator', 
             'saleItems.product'
-        ])->orderBy('created_at', 'desc');
+        ])->orderByRaw('COALESCE(projects.submitted_at, projects.created_at) DESC')->orderBy('projects.id', 'desc');
+
+        // Lọc theo tab giống danh sách dự án (ProjectController@index)
+        $team = $this->filters['team'] ?? null;
+        if ($team === 'duplicate') {
+            $query->where('registration_status', 'duplicate');
+        } elseif ($team === 'active_forecast') {
+            $query->activeForecast();
+            $exportUser = !empty($this->filters['export_user_id']) ? \App\Models\User::find($this->filters['export_user_id']) : null;
+            if ($exportUser && !$exportUser->hasAnyRole(['super_admin', 'admin', 'director', 'sales_manager'])) {
+                $query->where(function ($q) use ($exportUser) {
+                    $q->where('manager_id', $exportUser->id)
+                        ->orWhere('secondary_manager_id', $exportUser->id);
+                });
+            }
+        } elseif (!empty($team)) {
+            $query->where('assigned_team', $team);
+        }
 
         if (!empty($this->filters['project_id'])) {
             $query->where('id', $this->filters['project_id']);

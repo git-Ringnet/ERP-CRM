@@ -20,8 +20,10 @@
         }
     }
 
-    // Tab Ngân sách & Thanh toán: Marketing, BOD, Kế toán và người đang được giao duyệt ngân sách
-    $isMarketingOrBOD = auth()->user()->hasAnyRole(['super_admin', 'admin', 'director', 'marketing', 'order_management', 'accountant']) || $canApprove;
+    $isMarketingOrBOD = auth()->user()->hasRole('super_admin') || auth()->user()->hasRole('director') || auth()->user()->hasRole('marketing') || auth()->user()->hasRole('order_management');
+    // Chỉ để XEM tab Ngân sách & Thanh toán: thêm Kế toán, Admin và người đang được giao duyệt ngân sách.
+    // Các nút thao tác (nghiệm thu, quản lý khách mời...) vẫn dùng $isMarketingOrBOD.
+    $canViewBudgetTab = $isMarketingOrBOD || auth()->user()->hasAnyRole(['admin', 'accountant']) || $canApprove;
     
     // Tính tổng tiền thanh toán đã hoàn thành chi
     $actualPaymentsCost = $marketingEvent->requests()
@@ -369,7 +371,7 @@
             <button @click="activeTab = 'plan'" :class="activeTab === 'plan' ? 'bg-violet-50 text-violet-700 border border-violet-100 shadow-sm' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'" class="px-4 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap">
                 <i class="fas fa-file-alt mr-2 text-violet-500"></i>Kế hoạch & Chủ trương
             </button>
-            @if($isMarketingOrBOD)
+            @if($canViewBudgetTab)
             <button @click="activeTab = 'budget'" :class="activeTab === 'budget' ? 'bg-violet-50 text-violet-700 border border-violet-100 shadow-sm' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'" class="px-4 py-2 rounded-xl text-sm font-bold transition-all whitespace-nowrap">
                 <i class="fas fa-coins mr-2 text-emerald-500"></i>Ngân sách & Thanh toán
             </button>
@@ -628,7 +630,7 @@
         </div>
 
         {{-- ── TAB 2: NGÂN SÁCH & THANH TOÁN (BẢO MẬT) ── --}}
-        @if($isMarketingOrBOD)
+        @if($canViewBudgetTab)
         <div x-show="activeTab === 'budget'" class="space-y-5">
             {{-- Ngân sách Card --}}
             <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-5">

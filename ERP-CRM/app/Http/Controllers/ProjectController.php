@@ -14,6 +14,7 @@ use App\Services\NotificationService;
 use App\Exports\ProjectsExport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
@@ -2294,9 +2295,10 @@ class ProjectController extends Controller
         $filters = $request->only([
             'search', 'status', 'customer_id', 'vendor_id', 'quarter', 'year',
             'manager_id', 'initial_processed_by', 'registration_status', 'forecast_stage', 'is_overdue_sla', 'sla_alert',
-            'start_date', 'end_date', 'expiry_start_date', 'expiry_end_date'
+            'start_date', 'end_date', 'expiry_start_date', 'expiry_end_date', 'team'
         ]);
         $filters['export_type'] = 'detailed';
+        $filters['export_user_id'] = Auth::id();
         $filename = 'bao-cao-du-an-' . date('Y-m-d') . '.xlsx';
 
         return Excel::download(new ProjectsExport($filters), $filename);
@@ -2593,7 +2595,8 @@ class ProjectController extends Controller
         $validated = $request->validate([
             'rows' => ['required', 'array', 'min:1'],
             'rows.*.project_id' => ['required', 'integer', 'exists:projects,id'],
-            'rows.*.forecast_stage' => ['required', 'in:pipeline,best_case,commit,close_deal'],
+            // Close Deal phải đi qua quy trình Đóng dự án (closeProject) để cập nhật trạng thái Won/Lost
+            'rows.*.forecast_stage' => ['required', 'in:pipeline,best_case,commit'],
             'rows.*.end_date' => ['nullable', 'date'],
         ]);
 
@@ -2614,21 +2617,34 @@ class ProjectController extends Controller
 
         $now = now();
         $updatedCount = 0;
+        $activityLog = app(\App\Services\ActivityLogService::class);
 
-        foreach ($validated['rows'] as $row) {
-            $project = $projects->get((int) $row['project_id']);
-            $updateData = [
-                'forecast_stage' => $row['forecast_stage'],
-                'last_sales_updated_at' => $now,
-                'last_sales_reminded_at' => null,
-            ];
-            if (!empty($row['end_date'])) {
-                $updateData['end_date'] = Carbon::parse($row['end_date'])->format('Y-m-d');
+        DB::transaction(function () use ($validated, $projects, $user, $now, $activityLog, &$updatedCount) {
+            foreach ($validated['rows'] as $row) {
+                $project = $projects->get((int) $row['project_id']);
+
+                // Ghi lịch sử cập nhật tiến độ giống cập nhật từng dự án (updateProjectStatus)
+                $project->statusUpdates()->create([
+                    'user_id' => $user->id,
+                    'forecast_stage' => $row['forecast_stage'],
+                ]);
+
+                $updateData = [
+                    'forecast_stage' => $row['forecast_stage'],
+                    'last_sales_updated_at' => $now,
+                    'last_sales_reminded_at' => null,
+                    'missed_update_count' => 0, // Đã cập nhật trong tháng: reset bộ đếm bỏ lỡ
+                ];
+                if (!empty($row['end_date'])) {
+                    $updateData['end_date'] = Carbon::parse($row['end_date'])->format('Y-m-d');
+                }
+
+                $old = $project->getAttributes();
+                $project->update($updateData);
+                $activityLog->logUpdated($project, $old, $project->fresh()->getAttributes());
+                $updatedCount++;
             }
-
-            $project->update($updateData);
-            $updatedCount++;
-        }
+        });
 
         return response()->json([
             'ok' => true,

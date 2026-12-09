@@ -58,8 +58,13 @@ class FtnDealRegImportService
         $byName = [];
         $byMst = [];
         foreach ($projects as $p) {
+            // Mã dự án là định danh chính xác: giữ mọi dự án để báo rõ lỗi "không thuộc FTN" khi gõ nhầm mã
             if (!empty($p->code)) {
                 $byCode[mb_strtolower(trim($p->code))] = $p;
+            }
+            // Các khóa dò mềm (deal ID, tên, MST) chỉ lấy dự án FTN, tránh trùng với dự án hãng khác
+            if (!$p->isFtnProject()) {
+                continue;
             }
             if (!empty($p->vendor_deal_id)) {
                 $byDealId[mb_strtolower(trim($p->vendor_deal_id))][$p->id] = $p;
@@ -345,14 +350,15 @@ class FtnDealRegImportService
             if (isset($byCode[$k])) {
                 return $byCode[$k];
             }
-            if (isset($byDealId[$k])) {
-                return count($byDealId[$k]) === 1 ? reset($byDealId[$k]) : null;
+            // Khóa trùng nhiều dự án: không đoán, thử tiếp các thông tin khác
+            if (isset($byDealId[$k]) && count($byDealId[$k]) === 1) {
+                return reset($byDealId[$k]);
             }
         }
         if ($dealId !== '') {
             $k = mb_strtolower($dealId);
-            if (isset($byDealId[$k])) {
-                return count($byDealId[$k]) === 1 ? reset($byDealId[$k]) : null;
+            if (isset($byDealId[$k]) && count($byDealId[$k]) === 1) {
+                return reset($byDealId[$k]);
             }
             if (isset($byCode[$k])) {
                 return $byCode[$k];
@@ -360,8 +366,8 @@ class FtnDealRegImportService
         }
         if ($name !== '') {
             $k = mb_strtolower($name);
-            if (isset($byName[$k])) {
-                return count($byName[$k]) === 1 ? reset($byName[$k]) : null;
+            if (isset($byName[$k]) && count($byName[$k]) === 1) {
+                return reset($byName[$k]);
             }
         }
         if ($taxCode !== '' && isset($byMst[$taxCode]) && count($byMst[$taxCode]) === 1) {

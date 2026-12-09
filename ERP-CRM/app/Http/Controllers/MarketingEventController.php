@@ -855,6 +855,16 @@ class MarketingEventController extends Controller
             'note'                       => 'required|string|max:1000',
         ]);
 
+        // Quỹ gắn kèm (nếu có) phải là Quỹ Hãng của đúng hãng đang ghi nợ
+        if (!empty($validated['marketing_supplier_fund_id'])) {
+            $linkedFund = MarketingSupplierFund::find($validated['marketing_supplier_fund_id']);
+            if (!$linkedFund || $linkedFund->isUnion() || (int) $linkedFund->supplier_id !== (int) $validated['supplier_id']) {
+                return back()->withInput()->withErrors([
+                    'marketing_supplier_fund_id' => 'Quỹ được chọn không phải Quỹ Hãng của hãng này.',
+                ]);
+            }
+        }
+
         $recordedAt = !empty($validated['recorded_date'])
             ? \Carbon\Carbon::parse($validated['recorded_date'])->startOfDay()
             : now();
@@ -877,7 +887,7 @@ class MarketingEventController extends Controller
 
             // Nếu khoản nợ cũ đã được hãng trả, ghi luôn giao dịch thu hồi để lịch sử đầy đủ
             if ($validated['status'] === 'collected') {
-                MarketingSupplierTransaction::create([
+                $collectedTx = new MarketingSupplierTransaction([
                     'supplier_id'                => $tx->supplier_id,
                     'marketing_supplier_fund_id' => $tx->marketing_supplier_fund_id,
                     'marketing_event_id'         => $tx->marketing_event_id,
@@ -886,6 +896,9 @@ class MarketingEventController extends Controller
                     'note'                       => 'Hãng tất toán thanh toán công nợ: ' . $tx->note,
                     'created_by'                 => $user->id,
                 ]);
+                // Khoản nợ cũ đã tất toán: ghi cùng mốc ngày để lịch sử không bị lệch thứ tự
+                $collectedTx->created_at = $recordedAt;
+                $collectedTx->save();
             }
 
             DB::commit();

@@ -322,7 +322,10 @@
                                                 <option value="pipeline" {{ $currForecast === 'pipeline' ? 'selected' : '' }}>Pipeline</option>
                                                 <option value="best_case" {{ $currForecast === 'best_case' ? 'selected' : '' }}>Best Case</option>
                                                 <option value="commit" {{ $currForecast === 'commit' ? 'selected' : '' }}>Commit</option>
-                                                <option value="close_deal" {{ $currForecast === 'close_deal' ? 'selected' : '' }}>Close Deal</option>
+                                                {{-- Close Deal phải đóng dự án qua nút "Đóng dự án" trong chi tiết dự án --}}
+                                                @if($currForecast === 'close_deal')
+                                                    <option value="close_deal" selected disabled>Close Deal</option>
+                                                @endif
                                             </select>
                                             <input type="date" class="close-date-inline-input w-full text-[11px] border border-gray-300 rounded px-1.5 py-0.5 bg-white"
                                                 data-project-id="{{ $project->id }}"

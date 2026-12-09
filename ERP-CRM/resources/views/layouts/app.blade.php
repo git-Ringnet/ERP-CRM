@@ -1368,7 +1368,7 @@
                     @php
                         // Dự án bị PO/PM Team trả về, chờ Sales điều chỉnh và gửi đăng ký lại
                         $revisionProjects = \App\Models\Project::needsSalesRevision()
-                            ->when(!auth()->user()->hasAnyRole(['super_admin', 'admin', 'sales_manager']), fn ($q) => $q->where(fn ($w) => $w->where('manager_id', auth()->id())->orWhere('secondary_manager_id', auth()->id())))
+                            ->when(!auth()->user()->hasAnyRole(['super_admin', 'admin', 'sales_manager', 'director']), fn ($q) => $q->where(fn ($w) => $w->where('manager_id', auth()->id())->orWhere('secondary_manager_id', auth()->id())))
                             ->latest('initial_processed_at')
                             ->get(['id', 'code', 'name', 'intake_note']);
                     @endphp
