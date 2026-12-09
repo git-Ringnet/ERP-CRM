@@ -25,13 +25,24 @@ class ProjectsExport implements FromArray, WithHeadings, WithStyles
             'saleItems.product'
         ])->orderByRaw('COALESCE(projects.submitted_at, projects.created_at) DESC')->orderBy('projects.id', 'desc');
 
+        $exportUser = !empty($this->filters['export_user_id']) ? \App\Models\User::find($this->filters['export_user_id']) : null;
+
+        // Phân quyền: mặc định chỉ xuất dự án người dùng được xem (Project::forUser).
+        // Nếu không xác định được người xuất thì không xuất gì.
+        if ($this->filters['restrict_to_user'] ?? true) {
+            if ($exportUser) {
+                $query->forUser($exportUser);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+
         // Lọc theo tab giống danh sách dự án (ProjectController@index)
         $team = $this->filters['team'] ?? null;
         if ($team === 'duplicate') {
             $query->where('registration_status', 'duplicate');
         } elseif ($team === 'active_forecast') {
             $query->activeForecast();
-            $exportUser = !empty($this->filters['export_user_id']) ? \App\Models\User::find($this->filters['export_user_id']) : null;
             if ($exportUser && !$exportUser->hasAnyRole(['super_admin', 'admin', 'director', 'sales_manager'])) {
                 $query->where(function ($q) use ($exportUser) {
                     $q->where('manager_id', $exportUser->id)

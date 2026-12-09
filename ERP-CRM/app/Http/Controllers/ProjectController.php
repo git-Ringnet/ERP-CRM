@@ -2292,6 +2292,8 @@ class ProjectController extends Controller
      */
     public function export(Request $request)
     {
+        $this->authorize('viewAny', Project::class);
+
         $filters = $request->only([
             'search', 'status', 'customer_id', 'vendor_id', 'quarter', 'year',
             'manager_id', 'initial_processed_by', 'registration_status', 'forecast_stage', 'is_overdue_sla', 'sla_alert',
@@ -2299,6 +2301,9 @@ class ProjectController extends Controller
         ]);
         $filters['export_type'] = 'detailed';
         $filters['export_user_id'] = Auth::id();
+        // Xuất từ trang Báo cáo: người có quyền xem báo cáo được xuất toàn bộ như trên báo cáo.
+        // Mọi trường hợp khác: chỉ xuất các dự án người dùng được xem (giống danh sách dự án).
+        $filters['restrict_to_user'] = !($request->input('source') === 'report' && Auth::user()->can('viewReport', Project::class));
         $filename = 'bao-cao-du-an-' . date('Y-m-d') . '.xlsx';
 
         return Excel::download(new ProjectsExport($filters), $filename);

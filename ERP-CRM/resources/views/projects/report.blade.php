@@ -132,7 +132,7 @@
                             <i class="fas fa-redo mr-1.5"></i> Reset bộ lọc
                         </a>
                     </div>
-                    <a href="{{ route('projects.export', request()->query()) }}" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors text-sm font-semibold shadow-sm flex items-center gap-1.5">
+                    <a href="{{ route('projects.export', array_merge(request()->query(), ['source' => 'report'])) }}" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors text-sm font-semibold shadow-sm flex items-center gap-1.5">
                         <i class="fas fa-file-excel text-base"></i> Tải báo cáo Excel (Bản đầy đủ)
                     </a>
                 </div>
