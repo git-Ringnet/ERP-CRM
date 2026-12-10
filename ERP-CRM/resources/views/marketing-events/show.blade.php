@@ -239,9 +239,18 @@
                     </button>
                     @endif
                 @elseif($marketingEvent->status === 'completed')
+                    @if($canViewBudgetTab)
+                    {{-- Bấm để xem kết quả nghiệm thu: mở tab Ngân sách và cuộn tới Bảng đối chiếu quyết toán --}}
+                    <button type="button" @click="$dispatch('mkt-open-tab', { tab: 'budget', anchor: 'settlement-summary' })"
+                        title="Xem kết quả nghiệm thu quyết toán"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 text-xs font-bold hover:bg-teal-100 transition-colors">
+                        <i class="fas fa-flag-checkered text-teal-600"></i> Đã hoàn tất & Nghiệm thu
+                    </button>
+                    @else
                     <span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 text-xs font-bold">
                         <i class="fas fa-flag-checkered text-teal-600"></i> Đã hoàn tất & Nghiệm thu
                     </span>
+                    @endif
                     @if($isMarketingOrBOD)
                     <button type="button" @click="showCompleteModal = true"
                         class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold transition-colors">
@@ -365,7 +374,9 @@
             }
             return this.allUsers;
         }
-    }" x-init="initFromUrl()" class="space-y-4">
+    }" x-init="initFromUrl()"
+       @mkt-open-tab.window="activeTab = $event.detail.tab; if ($event.detail.anchor) $nextTick(() => document.getElementById($event.detail.anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))"
+       class="space-y-4">
         
         {{-- Navigation Tabs --}}
         <div class="flex border-b border-gray-200 bg-white rounded-2xl p-4 gap-2 overflow-x-auto shadow-sm">
@@ -760,7 +771,7 @@
 
                 {{-- BẢNG NGHIỆM THU QUYẾT TOÁN THỰC TẾ (NẾU ĐÃ HOÀN TẤT) --}}
                 @if($marketingEvent->isCompleted())
-                <div class="pt-4 border-t border-emerald-100 bg-emerald-50/30 rounded-xl p-4 border border-emerald-100">
+                <div id="settlement-summary" class="pt-4 border-t border-emerald-100 bg-emerald-50/30 rounded-xl p-4 border border-emerald-100 scroll-mt-24">
                     <div class="flex items-center justify-between mb-3">
                         <h4 class="text-xs font-bold text-emerald-900 uppercase tracking-wider flex items-center gap-1.5">
                             <i class="fas fa-balance-scale text-emerald-600"></i> Bảng Đối chiếu Quyết toán Thực tế từng Hãng & Nguồn tiền
