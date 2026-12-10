@@ -22,10 +22,17 @@
             const f = brandFunds.find(f => String(f.supplier_id) === String(src.supplier_id));
             if (f) return String(f.id);
         }
-        const name = String(src.name || '').toLowerCase().trim();
+        // Dòng nhập tay theo tên: so khớp với "Tên hãng - Tên quỹ" (đúng dạng form tạo sự kiện ghi ra),
+        // rồi tên quỹ ("quỹ hãng fortinet"), cuối cùng là tên hãng ("fortinet")
+        const norm = v => String(v || '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+        const name = norm(src.name);
         if (!name) return '';
-        const f = brandFunds.find(f => f.owner && (name.includes(f.owner) || f.owner.includes(name)));
-        return f ? String(f.id) : '';
+        const byLabel = brandFunds.find(f => name === norm(f.owner + ' - ' + f.fund_name));
+        if (byLabel) return String(byLabel.id);
+        const byFundName = brandFunds.find(f => f.fund_name && name.includes(norm(f.fund_name)));
+        if (byFundName) return String(byFundName.id);
+        const byOwner = brandFunds.find(f => f.owner && (name.includes(norm(f.owner)) || norm(f.owner).includes(name)));
+        return byOwner ? String(byOwner.id) : '';
     };
 
     window.mktPrepareCompletionSources = function (sources) {

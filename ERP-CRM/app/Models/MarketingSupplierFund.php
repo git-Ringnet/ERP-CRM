@@ -60,6 +60,7 @@ class MarketingSupplierFund extends Model
             'fund_type'   => $f->fund_type ?: self::TYPE_BRAND,
             'supplier_id' => $f->supplier_id,
             'owner'       => mb_strtolower($f->owner_name),
+            'fund_name'   => mb_strtolower(trim((string) $f->name)),
         ])->values()->all();
     }
 
