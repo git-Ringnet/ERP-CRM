@@ -5,6 +5,32 @@ namespace App\Helpers;
 class NumberHelper
 {
     /**
+     * Đọc số tiền người dùng nhập: chấp nhận "9.720.000" (kiểu VN), "9,720,000" (kiểu US),
+     * "9720000" và số thập phân thật như "9720000.00". Rỗng/không đọc được → 0.
+     */
+    public static function parseMoney(mixed $raw): float
+    {
+        if (is_int($raw) || is_float($raw)) {
+            return (float) $raw;
+        }
+        $s = preg_replace('/[^\d.,\-]/', '', (string) $raw);
+        if ($s === '' || $s === '-') {
+            return 0.0;
+        }
+        $negative = str_starts_with($s, '-');
+        $s = str_replace('-', '', $s);
+
+        // Một dấu chấm hoặc phẩy, sau nó 1-2 chữ số ở cuối → phần thập phân ("9720000.00", "1,5")
+        if (preg_match('/^\d+[.,]\d{1,2}$/', $s)) {
+            $value = (float) str_replace(',', '.', $s);
+        } else {
+            // Còn lại dấu chấm/phẩy đều là phân cách hàng nghìn
+            $value = (float) preg_replace('/[.,]/', '', $s);
+        }
+
+        return $negative ? -$value : $value;
+    }
+    /**
      * Chuyển đổi số thành chữ Tiếng Việt.
      * Ví dụ: 22,000,000 → "Hai Mươi Hai Triệu đồng chẵn."
      */

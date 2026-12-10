@@ -205,7 +205,7 @@ class MarketingRequestController extends Controller
 
                 foreach ($rawAllocations as $alloc) {
                     if (empty($alloc)) continue;
-                    $allocAmount = (float) preg_replace('/[^\d.]/', '', str_replace(',', '', (string)($alloc['amount'] ?? 0)));
+                    $allocAmount = \App\Helpers\NumberHelper::parseMoney(($alloc['amount'] ?? 0));
                     $fundId = !empty($alloc['fund_id']) ? (int)$alloc['fund_id'] : null;
                     $name = trim($alloc['name'] ?? '');
                     if ($fundId && !$name) {
@@ -867,7 +867,7 @@ class MarketingRequestController extends Controller
             if ($raw === null || trim((string) $raw) === '') {
                 continue;
             }
-            $clean = preg_replace('/[,\s]/', '', $raw);
+            $clean = (string) \App\Helpers\NumberHelper::parseMoney($raw);
             $normalized[$field] = $clean;
         }
         if (!empty($normalized)) {

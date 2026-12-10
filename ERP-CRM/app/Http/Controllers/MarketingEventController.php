@@ -46,7 +46,7 @@ class MarketingEventController extends Controller
             }
 
             // Accept "100,000,000" format: strip thousands separators and spaces
-            $clean = preg_replace('/[,\s]/', '', $raw);
+            $clean = (string) \App\Helpers\NumberHelper::parseMoney($raw);
             $normalized[$field] = $clean;
         }
 
@@ -259,7 +259,7 @@ class MarketingEventController extends Controller
         foreach ($rawSources as $src) {
             if (empty($src)) continue;
             $name = trim($src['name'] ?? '');
-            $planned = (float) preg_replace('/[^\d.]/', '', str_replace(',', '', (string)($src['planned_amount'] ?? 0)));
+            $planned = \App\Helpers\NumberHelper::parseMoney(($src['planned_amount'] ?? 0));
             $fundId = !empty($src['fund_id']) ? (int)$src['fund_id'] : null;
             $supplierId = !empty($src['supplier_id']) ? (int)$src['supplier_id'] : null;
             if ($fundId) {
@@ -461,7 +461,7 @@ class MarketingEventController extends Controller
         foreach ($rawSources as $src) {
             if (empty($src)) continue;
             $name = trim($src['name'] ?? '');
-            $planned = (float) preg_replace('/[^\d.]/', '', str_replace(',', '', (string)($src['planned_amount'] ?? 0)));
+            $planned = \App\Helpers\NumberHelper::parseMoney(($src['planned_amount'] ?? 0));
             $fundId = !empty($src['fund_id']) ? (int)$src['fund_id'] : null;
             $supplierId = !empty($src['supplier_id']) ? (int)$src['supplier_id'] : null;
             if ($fundId) {
@@ -551,7 +551,7 @@ class MarketingEventController extends Controller
 
         foreach ($existingSources as $idx => $src) {
             $rawVal = $actualSourcesInput[$idx] ?? ($actualSourcesInput[$src['name']] ?? $src['planned_amount'] ?? 0);
-            $actualAmt = (float) preg_replace('/[^\d.]/', '', str_replace(',', '', (string)$rawVal));
+            $actualAmt = \App\Helpers\NumberHelper::parseMoney($rawVal);
             $src['actual_amount'] = $actualAmt;
             $totalActualFunding += $actualAmt;
             $updatedSources[] = $src;
@@ -560,7 +560,7 @@ class MarketingEventController extends Controller
         // If there were no structured funding sources previously, create default sources from inputs
         if (empty($updatedSources) && !empty($actualSourcesInput)) {
             foreach ($actualSourcesInput as $name => $amt) {
-                $actualAmt = (float) preg_replace('/[^\d.]/', '', str_replace(',', '', (string)$amt));
+                $actualAmt = \App\Helpers\NumberHelper::parseMoney($amt);
                 $updatedSources[] = [
                     'source_type'    => 'brand',
                     'name'           => is_string($name) ? $name : 'Nguồn tài trợ ' . ($name + 1),
