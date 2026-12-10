@@ -55,8 +55,33 @@ function marketingEventsPage() {
             top_up_amount: 0,
             update_mode: 'top_up',
             adjustment_reason: '',
+            marketing_event_id: '',
             note: '',
             actionUrl: ''
+        },
+        fundEventOptions: [],
+        // Sự kiện đã chi từ quỹ này: số đã chi, số hãng đã trả (bổ sung quỹ gắn sự kiện) và phần hãng còn nợ
+        buildFundEventOptions(fund) {
+            const map = {};
+            (fund.transactions || []).forEach(tx => {
+                if (!tx.marketing_event_id) return;
+                const key = tx.marketing_event_id;
+                if (!map[key]) {
+                    const ev = tx.event || {};
+                    map[key] = { id: key, label: (ev.code ? ev.code + ' - ' : '') + (ev.title || ('Sự kiện #' + key)), spent: 0, paid: 0 };
+                }
+                const amt = parseFloat(tx.amount) || 0;
+                if (tx.type === 'expense') map[key].spent += amt;
+                if (tx.type === 'incoming' || tx.type === 'top_up') map[key].paid += amt;
+            });
+            return Object.values(map).map(o => ({ ...o, owed: Math.max(0, o.spent - o.paid) }))
+                .sort((a, b) => b.owed - a.owed || b.id - a.id);
+        },
+        onFundEventSelect(eventId) {
+            const opt = this.fundEventOptions.find(o => String(o.id) === String(eventId));
+            if (!opt) return;
+            if (opt.owed > 0) this.editFundData.top_up_amount = Math.round(opt.owed);
+            this.editFundData.adjustment_reason = 'Hãng thanh toán sự kiện ' + opt.label;
         },
         openEditFundModal(fund) {
             const rem = parseFloat(fund.remaining_amount) || 0;
@@ -73,9 +98,11 @@ function marketingEventsPage() {
                 top_up_amount: rem < 0 ? Math.abs(rem) : 0,
                 update_mode: rem < 0 ? 'top_up' : 'top_up',
                 adjustment_reason: rem < 0 ? 'Bổ sung ngân sách bù quỹ âm (Hãng thanh toán / rót thêm tiền)' : '',
+                marketing_event_id: '',
                 note: fund.note || '',
                 actionUrl: '/marketing-events/funds/' + fund.id
             };
+            this.fundEventOptions = this.buildFundEventOptions(fund);
             this.showEditFundModal = true;
         },
         openFundHistoryModal(fund) {
@@ -809,6 +836,30 @@ function marketingEventsPage() {
                                 </td>
                                 <td class="px-4 py-3">
                                     <div class="font-medium text-gray-900 text-xs">{{ $req->description }}</div>
+                                    @if($req->payment_request_type || $req->payment_due_date)
+                                        <div class="text-[11px] mt-0.5">
+                                            @if($req->payment_request_type)<span class="inline-block px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 font-semibold">{{ $req->payment_request_type_label }}</span>@endif
+                                            @if($req->payment_due_date)<span class="text-rose-600 font-semibold ml-1">Hạn TT: {{ $req->payment_due_date->format('d/m/Y') }}</span>@endif
+                                        </div>
+                                    @endif
+                                    @if(!empty($req->payment_lines) && is_array($req->payment_lines))
+                                        <div class="mt-1 space-y-1">
+                                            @foreach($req->payment_lines as $pl)
+                                                <div class="text-[11px] bg-gray-50 border border-gray-100 rounded px-2 py-1">
+                                                    <div class="flex justify-between gap-2">
+                                                        <span class="font-semibold text-gray-800">{{ $pl['payee'] ?? '' }}@if(!empty($pl['content'])) <span class="font-normal text-gray-500">– {{ $pl['content'] }}</span>@endif</span>
+                                                        <span class="font-bold text-purple-700 whitespace-nowrap">{{ number_format((float) ($pl['amount'] ?? 0)) }} {{ $req->payment_currency ?: 'VND' }}</span>
+                                                    </div>
+                                                    <div class="text-gray-500">
+                                                        {{ \App\Models\MarketingRequest::PAYMENT_CATEGORIES[$pl['category'] ?? ''] ?? '' }}
+                                                        · {{ \App\Models\MarketingRequest::PAYMENT_METHODS[$pl['method'] ?? ''] ?? '' }}
+                                                        @if(!empty($pl['bank_info'])) · <span class="text-gray-700">{{ $pl['bank_info'] }}</span>@endif
+                                                        @if(!empty($pl['transfer_note'])) · ND CK: {{ $pl['transfer_note'] }}@endif
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    @endif
                                     @if($req->amount_in_words)
                                         <div class="text-[11px] text-gray-500 italic mt-0.5">Bằng chữ: {{ $req->amount_in_words }}</div>
                                     @endif
@@ -1152,7 +1203,18 @@ function marketingEventsPage() {
                 $remSum = $supplierFunds->sum('remaining_amount');
                 $negFunds = $supplierFunds->where('remaining_amount', '<', 0);
                 $totalNegAmount = $negFunds->sum(fn($f) => abs($f->remaining_amount));
-                $pendingDebt = $transactions->where('type', 'receivable')->where('status', 'pending')->sum('amount');
+                // Công nợ hãng chờ thu = công nợ đã ghi nhận + phần quỹ hãng bị âm (hãng chưa chuyển tiền).
+                // Mỗi quỹ lấy số lớn hơn giữa 2 khoản để không cộng trùng (ticket "Hãng hoàn trả sau" vừa ghi nợ vừa làm quỹ âm).
+                $pendingReceivables = $transactions->where('type', 'receivable')->where('status', 'pending');
+                $recordedDebt = $pendingReceivables->sum('amount');
+                $pendingDebt = $pendingReceivables->whereNull('marketing_supplier_fund_id')->sum('amount');
+                $negativeOnlyDebt = 0;
+                foreach ($supplierFunds as $f) {
+                    $fundRecv = (float) $pendingReceivables->where('marketing_supplier_fund_id', $f->id)->sum('amount');
+                    $fundNeg = !$f->isUnion() ? max(0, -(float) $f->remaining_amount) : 0;
+                    $pendingDebt += max($fundRecv, $fundNeg);
+                    $negativeOnlyDebt += max(0, $fundNeg - $fundRecv);
+                }
             @endphp
             <div class="bg-white rounded-xl shadow-sm p-4 border {{ $remSum < 0 ? 'border-rose-200 bg-rose-50/20' : 'border-blue-100' }}">
                 <div class="flex items-center justify-between">
@@ -1177,9 +1239,10 @@ function marketingEventsPage() {
                 <div class="text-2xl font-black text-red-700 mt-1">
                     {{ number_format($pendingDebt) }} đ
                 </div>
-                @if($totalNegAmount > 0 && $pendingDebt > 0)
-                    <div class="text-[11px] text-gray-500 mt-0.5">
-                        Bao gồm công nợ xác nhận & chi vượt quỹ
+                @if($pendingDebt > 0)
+                    <div class="text-[11px] text-gray-500 mt-0.5 space-y-0.5">
+                        @if($recordedDebt > 0)<div>Công nợ đã ghi nhận: {{ number_format($recordedDebt) }} đ</div>@endif
+                        @if($negativeOnlyDebt > 0)<div class="text-rose-600">Quỹ âm (hãng chưa chuyển tiền): {{ number_format($negativeOnlyDebt) }} đ</div>@endif
                     </div>
                 @endif
             </div>
@@ -1760,6 +1823,18 @@ function marketingEventsPage() {
                                 <span>Đặt lại Tổng Hạn Mức</span>
                             </label>
                         </div>
+                    </div>
+
+                    <div x-show="editFundData.update_mode === 'top_up'" class="space-y-1">
+                        <label class="block text-xs font-bold text-emerald-800 uppercase">Hãng thanh toán cho sự kiện <span class="text-gray-400 font-normal normal-case">(không bắt buộc)</span></label>
+                        <select name="marketing_event_id" x-model="editFundData.marketing_event_id" @change="onFundEventSelect($event.target.value)"
+                                class="w-full border border-emerald-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-400">
+                            <option value="">— Không gắn sự kiện (bổ sung quỹ chung) —</option>
+                            <template x-for="opt in fundEventOptions" :key="opt.id">
+                                <option :value="opt.id" x-text="opt.label + (opt.owed > 0 ? ' · hãng còn nợ ' + formatMoneyNumber(opt.owed) + ' đ' : ' · đã trả đủ')"></option>
+                            </template>
+                        </select>
+                        <p class="text-[11px] text-gray-500" x-show="fundEventOptions.length === 0">Chưa có sự kiện nào chi từ quỹ này.</p>
                     </div>
 
                     <div x-show="editFundData.update_mode === 'top_up'" class="space-y-1">

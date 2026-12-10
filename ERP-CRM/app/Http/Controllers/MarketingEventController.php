@@ -1071,11 +1071,16 @@ class MarketingEventController extends Controller
             'top_up_amount'      => 'nullable|numeric|min:0',
             'adjustment_reason'  => 'nullable|string|max:1000',
             'note'               => 'nullable|string',
+            'marketing_event_id' => 'nullable|exists:marketing_events,id',
         ]);
 
         DB::beginTransaction();
         try {
             $oldAmount = (float)$fund->amount;
+            // Hãng thanh toán cho một sự kiện cụ thể (chỉ áp dụng khi bổ sung quỹ)
+            $linkedEvent = ($validated['update_mode'] === 'top_up' && !empty($validated['marketing_event_id']))
+                ? MarketingEvent::find($validated['marketing_event_id'])
+                : null;
             $diff = 0;
 
             if ($validated['update_mode'] === 'top_up') {
@@ -1116,16 +1121,34 @@ class MarketingEventController extends Controller
                 MarketingSupplierTransaction::create([
                     'supplier_id'                => $fund->supplier_id,
                     'marketing_supplier_fund_id' => $fund->id,
+                    'marketing_event_id'         => $diff > 0 ? $linkedEvent?->id : null,
                     'type'                       => $type,
                     'amount'                     => abs($diff),
                     'note'                       => $txNote,
                     'created_by'                 => auth()->id(),
                 ]);
+
+                // Hãng trả tiền cho sự kiện: tất toán các công nợ đang chờ thu của quỹ + sự kiện đó (cũ trước), trong phạm vi số tiền nhận
+                if ($diff > 0 && $linkedEvent) {
+                    $budget = $diff;
+                    $debts = MarketingSupplierTransaction::where('type', 'receivable')->where('status', 'pending')
+                        ->where('marketing_supplier_fund_id', $fund->id)
+                        ->where('marketing_event_id', $linkedEvent->id)
+                        ->orderBy('id')->lockForUpdate()->get();
+                    foreach ($debts as $debt) {
+                        if ($budget + 0.5 < (float) $debt->amount) {
+                            break;
+                        }
+                        $debt->update(['status' => 'collected']);
+                        $budget -= (float) $debt->amount;
+                    }
+                }
             }
 
             DB::commit();
             return redirect()->route('marketing-events.index', ['tab' => 'funds'])
-                ->with('success', 'Đã cập nhật quỹ hãng và ghi nhận lịch sử giao dịch thành công.');
+                ->with('success', 'Đã cập nhật quỹ hãng và ghi nhận lịch sử giao dịch thành công.'
+                    . ($linkedEvent && $diff > 0 ? ' Đã gắn khoản bổ sung với sự kiện ' . $linkedEvent->code . '.' : ''));
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Lỗi khi cập nhật quỹ hãng: ' . $e->getMessage());

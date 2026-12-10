@@ -37,6 +37,37 @@ class MarketingRequest extends Model
         'supplier_debt_checked',
         'marketing_supplier_fund_id',
         'funding_allocations',
+        'payment_request_type',
+        'payment_due_date',
+        'payment_currency',
+        'payment_exchange_rate',
+        'payment_lines',
+    ];
+
+    /** Loại yêu cầu của Ticket Payment */
+    public const PAYMENT_REQUEST_TYPES = [
+        'payment'    => 'Đề xuất thanh toán',
+        'advance'    => 'Tạm ứng',
+        'settlement' => 'Hoàn ứng / Quyết toán tạm ứng',
+    ];
+
+    /** Hạng mục chi phí cho từng khoản chi của Ticket Payment */
+    public const PAYMENT_CATEGORIES = [
+        'venue'     => 'Thuê địa điểm / Hội trường',
+        'food'      => 'Ăn uống / Tiệc / Teabreak',
+        'printing'  => 'In ấn / Backdrop / Standee',
+        'gifts'     => 'Quà tặng / Vật phẩm',
+        'equipment' => 'Âm thanh / Ánh sáng / Thiết bị',
+        'staff'     => 'Nhân sự / MC / PG',
+        'travel'    => 'Vận chuyển / Đi lại',
+        'hotel'     => 'Khách sạn / Lưu trú',
+        'media'     => 'Quảng cáo / Truyền thông',
+        'other'     => 'Khác',
+    ];
+
+    public const PAYMENT_METHODS = [
+        'transfer' => 'Chuyển khoản',
+        'cash'     => 'Tiền mặt',
     ];
 
     protected $casts = [
@@ -48,7 +79,16 @@ class MarketingRequest extends Model
         'attachment_path'       => 'array',
         'marketing_supplier_fund_id' => 'integer',
         'funding_allocations'   => 'array',
+        'payment_due_date'      => 'date',
+        'payment_exchange_rate' => 'decimal:2',
+        'payment_lines'         => 'array',
     ];
+
+
+    public function getPaymentRequestTypeLabelAttribute(): ?string
+    {
+        return $this->payment_request_type ? (self::PAYMENT_REQUEST_TYPES[$this->payment_request_type] ?? $this->payment_request_type) : null;
+    }
 
     protected static function boot()
     {
@@ -399,6 +439,10 @@ class MarketingRequest extends Model
             'technical_support' => 'Hỗ trợ kỹ thuật',
             'customer_list'     => 'Cung cấp danh sách khách hàng',
             'invite_customers'  => 'Mời khách hàng',
+            'invoice'           => 'Xuất / nhận hóa đơn',
+            'contract'          => 'Hợp đồng / Thanh lý hợp đồng',
+            'document_check'    => 'Kiểm tra chứng từ thanh toán',
+            'advance_settlement'=> 'Quyết toán tạm ứng',
             'others'            => $this->support_content_other ?: 'Khác',
             default             => $this->support_content ?: 'Hỗ trợ',
         };

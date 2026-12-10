@@ -316,7 +316,8 @@
         $myAssistantTeams = \App\Models\MarketingRequest::assistantTeamsForUser($authUser);
     @endphp
     <div x-data="{
-        activeTab: 'plan',
+        // Gửi ticket bị lỗi (server trả về kèm dữ liệu cũ) → mở lại tab Yêu cầu & Đầu việc
+        activeTab: '{{ old('type') ? 'requests' : 'plan' }}',
         currentRequest: null,
         showRequestDetailModal: false,
         allUsers: {{ json_encode($users) }},
@@ -340,6 +341,9 @@
             return this.canAssignAllTeams || this.coordinates(req);
         },
         initFromUrl() {
+            @if(old('type'))
+            this.$nextTick(() => document.getElementById('ticket-create-form')?.scrollIntoView({ block: 'start' }));
+            @endif
             const params = new URLSearchParams(window.location.search);
             const tab = params.get('tab');
             if (tab && ['plan', 'budget', 'requests', 'customers'].includes(tab)) this.activeTab = tab;
@@ -917,10 +921,18 @@
                     <span class="text-xs text-amber-600 font-bold bg-amber-50 border border-amber-100 px-3 py-1 rounded-xl"><i class="fas fa-exclamation-triangle mr-1"></i>Chờ BOD phê duyệt ngân sách để mở các ticket</span>
                     @endif
                 </div>
+                @if($marketingEvent->status === 'approved')
+                <p class="mt-2 text-[11px] text-gray-500">
+                    <i class="fas fa-route text-violet-400 mr-1"></i>
+                    Trình tự: <strong>Tổ chức sự kiện</strong> (Ticket Phối hợp với các team) → <strong>Xong sự kiện</strong> (Ticket Payment thanh toán các hạng mục với Kế toán) → <strong>Hoàn thành &amp; Nghiệm thu</strong>.
+                </p>
+                @endif
 
                 {{-- FORM TOGGLE SLIDE DOWN --}}
                 <div x-show="showCreateTicket" x-transition class="bg-gray-50 rounded-xl p-4 mt-4 border border-gray-200">
-                    <form action="{{ route('marketing-events.tickets.store', $marketingEvent) }}" method="POST" enctype="multipart/form-data" class="space-y-4">
+                    <form id="ticket-create-form" action="{{ route('marketing-events.tickets.store', $marketingEvent) }}" method="POST" enctype="multipart/form-data" class="space-y-4 scroll-mt-24"
+                          onsubmit="return mktValidateTicketForm(this)">
+                        <div data-ticket-errors class="hidden rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700"></div>
                         @csrf
                         <div>
                             <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Loại Ticket cần tạo</label>
@@ -949,6 +961,8 @@
                                     return [{val: 'speaker', label: 'Speaker'}, {val: 'technical_support', label: 'Hỗ trợ kỹ thuật'}, {val: 'others', label: 'Others: Điền nội dung'}];
                                 } else if (team === 'sales') {
                                     return [{val: 'customer_list', label: 'Danh sách khách hàng'}, {val: 'invite_customers', label: 'Mời khách hàng'}, {val: 'others', label: 'Others: Điền nội dung'}];
+                                } else if (team === 'accounting') {
+                                    return [{val: 'invoice', label: 'Xuất / nhận hóa đơn'}, {val: 'contract', label: 'Hợp đồng / Thanh lý hợp đồng'}, {val: 'document_check', label: 'Kiểm tra chứng từ thanh toán'}, {val: 'advance_settlement', label: 'Quyết toán tạm ứng'}, {val: 'others', label: 'Others: Điền nội dung'}];
                                 } else {
                                     return [{val: 'others', label: 'Others: Điền nội dung'}];
                                 }
@@ -971,6 +985,9 @@
                                                     } else if(row.support_team === 'sales') {
                                                         row.pic_type = 'assistant';
                                                         row.support_content = 'customer_list';
+                                                    } else if(row.support_team === 'accounting') {
+                                                        row.pic_type = 'lead';
+                                                        row.support_content = 'invoice';
                                                     } else {
                                                         row.pic_type = 'lead';
                                                         row.support_content = 'others';
@@ -984,6 +1001,11 @@
                                             </select>
                                         </div>
                                         
+                                        <div x-show="row.support_team === 'accounting'" class="md:col-span-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 flex flex-wrap items-center justify-between gap-2">
+                                            <span><i class="fas fa-lightbulb mr-1"></i>Cần <strong>thanh toán / tạm ứng</strong> cho nhà cung cấp? Dùng <strong>Ticket Payment</strong>: nhập được nhiều nhà cung cấp, số tiền, ngân hàng; BOD duyệt chi rồi Kế toán chi và tự trừ Quỹ Hãng.</span>
+                                            <button type="button" @click="ticketType = 'payment'" class="px-2.5 py-1 rounded-md bg-purple-600 text-white font-semibold hover:bg-purple-700 shrink-0">Chuyển sang Ticket Payment</button>
+                                        </div>
+
                                         <div x-show="row.support_team === 'other'">
                                             <label class="block text-[10px] font-bold text-gray-500 uppercase">Tên Team khác (*)</label>
                                             <input type="text" :name="'requests['+idx+'][support_team_other]'" x-model="row.support_team_other" 
@@ -1128,6 +1150,30 @@
                             availableFunds: {{ json_encode($declaredFundsForPayment) }},
                             allocations: {{ json_encode($initialPaymentAllocations) }},
                             paymentAmount: '{{ old('amount', '') }}',
+                            // Danh sách khoản chi: 1 ticket thanh toán cho nhiều nhà cung cấp
+                            paymentLines: {{ Js::from(old('payment_lines') ?: [['content' => '', 'payee' => '', 'amount' => '', 'category' => '', 'method' => 'transfer', 'bank_info' => '', 'transfer_note' => '']]) }},
+                            paymentCurrency: {{ Js::from(old('payment_currency', 'VND')) }},
+                            exchangeRate: {{ Js::from(old('payment_exchange_rate', '')) }},
+                            addLine() {
+                                this.paymentLines.push({ content: '', payee: '', amount: '', category: '', method: 'transfer', bank_info: '', transfer_note: '' });
+                            },
+                            removeLine(idx) {
+                                if (this.paymentLines.length > 1) { this.paymentLines.splice(idx, 1); this.recalcFromLines(); }
+                            },
+                            parseNum(v) {
+                                return parseFloat((v + '').replace(/[^\d.]/g, '')) || 0;
+                            },
+                            linesTotal() {
+                                return this.paymentLines.reduce((t, l) => t + this.parseNum(l.amount), 0);
+                            },
+                            linesTotalVnd() {
+                                const rate = this.paymentCurrency === 'VND' ? 1 : this.parseNum(this.exchangeRate);
+                                return Math.round(this.linesTotal() * rate);
+                            },
+                            recalcFromLines() {
+                                const total = this.linesTotalVnd();
+                                this.paymentAmount = total > 0 ? this.formatMoney(total) : '';
+                            },
                             addAllocation() {
                                 this.allocations.push({
                                     fund_id: '',
@@ -1172,6 +1218,8 @@
                                 return (num < 0 ? '-' : '') + new Intl.NumberFormat('en-US').format(Math.abs(Math.round(num)));
                             },
                             syncPaymentAmount() {
+                                // Có danh sách khoản chi thì tổng tiền lấy theo danh sách khoản chi
+                                if (this.linesTotal() > 0) return;
                                 let total = 0;
                                 this.allocations.forEach(a => {
                                     total += parseFloat((a.amount + '').replace(/[^\d.]/g, '')) || 0;
@@ -1190,19 +1238,128 @@
                         }">
                             <input type="hidden" name="funding_allocations" :value="JSON.stringify(allocations)">
 
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {{-- 1. THÔNG TIN YÊU CẦU --}}
+                            <div>
+                                <h5 class="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">1. Thông tin yêu cầu</h5>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Loại yêu cầu <span class="text-red-500">*</span></label>
+                                        <select name="payment_request_type" class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white text-sm focus:ring-2 focus:ring-purple-400">
+                                            @foreach(\App\Models\MarketingRequest::PAYMENT_REQUEST_TYPES as $val => $label)
+                                                <option value="{{ $val }}" {{ old('payment_request_type', 'payment') === $val ? 'selected' : '' }}>{{ $label }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Người đề xuất</label>
+                                        <input type="text" value="{{ auth()->user()->name }}" disabled class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-600">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Bộ phận</label>
+                                        <input type="text" value="{{ auth()->user()->department ?: 'Marketing' }}" disabled class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-gray-50 text-gray-600">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Hạn thanh toán <span class="text-red-500">*</span></label>
+                                        <input type="date" name="payment_due_date" value="{{ old('payment_due_date') }}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-purple-400">
+                                    </div>
+                                </div>
+                            </div>
+
+                            {{-- 2. THÔNG TIN THANH TOÁN: nhiều nhà cung cấp / khoản chi --}}
+                            <div class="pt-3 border-t border-gray-100">
+                                <div class="flex flex-wrap items-end justify-between gap-2 mb-2">
+                                    <h5 class="text-xs font-bold text-gray-700 uppercase tracking-wider">2. Thông tin thanh toán <span class="normal-case font-normal text-gray-400">(mỗi nhà cung cấp / khoản chi một dòng)</span></h5>
+                                    <div class="flex items-end gap-2">
+                                        <div>
+                                            <label class="block text-[10px] font-bold text-gray-500 uppercase">Loại tiền tệ</label>
+                                            <select name="payment_currency" x-model="paymentCurrency" @change="recalcFromLines()" class="border border-gray-300 rounded-lg px-2 py-1 bg-white text-xs">
+                                                <option value="VND">VND</option>
+                                                <option value="USD">USD</option>
+                                            </select>
+                                        </div>
+                                        <div x-show="paymentCurrency !== 'VND'">
+                                            <label class="block text-[10px] font-bold text-gray-500 uppercase">Tỷ giá quy đổi (VND)</label>
+                                            <input type="text" name="payment_exchange_rate" x-model="exchangeRate" @input="exchangeRate = formatMoney($event.target.value); recalcFromLines()"
+                                                   class="w-32 border border-gray-300 rounded-lg px-2 py-1 text-xs text-right" placeholder="VD: 25,400">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="space-y-3">
+                                    <template x-for="(line, lIdx) in paymentLines" :key="lIdx">
+                                        <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-3 relative">
+                                            <div class="flex items-center justify-between mb-2">
+                                                <span class="text-xs font-bold text-purple-700">Khoản chi <span x-text="lIdx + 1"></span></span>
+                                                <button type="button" x-show="paymentLines.length > 1" @click="removeLine(lIdx)" class="text-gray-400 hover:text-red-500 text-xs"><i class="fas fa-times"></i> Xóa</button>
+                                            </div>
+                                            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                                <div>
+                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Người nhận thanh toán / Nhà cung cấp <span class="text-red-500">*</span></label>
+                                                    <input type="text" :name="'payment_lines[' + lIdx + '][payee]'" x-model="line.payee" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white" placeholder="Nhập tên người nhận / nhà cung cấp...">
+                                                </div>
+                                                <div>
+                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Nội dung thanh toán</label>
+                                                    <input type="text" :name="'payment_lines[' + lIdx + '][content]'" x-model="line.content" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white" placeholder="VD: Thanh toán chi phí tiệc, in backdrop...">
+                                                </div>
+                                                <div>
+                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Số tiền đề xuất (<span x-text="paymentCurrency"></span>) <span class="text-red-500">*</span></label>
+                                                    <input type="text" inputmode="numeric" :name="'payment_lines[' + lIdx + '][amount]'" :value="line.amount"
+                                                           @input="line.amount = formatMoney($event.target.value); $event.target.value = line.amount; recalcFromLines()"
+                                                           class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white text-right font-bold" placeholder="0">
+                                                </div>
+                                                <div>
+                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Hạng mục chi phí <span class="text-red-500">*</span></label>
+                                                    <select :name="'payment_lines[' + lIdx + '][category]'" x-model="line.category" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+                                                        <option value="">-- Chọn hạng mục --</option>
+                                                        @foreach(\App\Models\MarketingRequest::PAYMENT_CATEGORIES as $val => $label)
+                                                            <option value="{{ $val }}">{{ $label }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Hình thức thanh toán</label>
+                                                    <select :name="'payment_lines[' + lIdx + '][method]'" x-model="line.method" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white">
+                                                        @foreach(\App\Models\MarketingRequest::PAYMENT_METHODS as $val => $label)
+                                                            <option value="{{ $val }}">{{ $label }}</option>
+                                                        @endforeach
+                                                    </select>
+                                                </div>
+                                                <div x-show="line.method === 'transfer'">
+                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Thông tin ngân hàng <span class="text-red-500">*</span></label>
+                                                    <input type="text" :name="'payment_lines[' + lIdx + '][bank_info]'" x-model="line.bank_info" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white" placeholder="Tên ngân hàng – Số tài khoản – Chủ tài khoản">
+                                                </div>
+                                                <div x-show="line.method === 'transfer'" class="md:col-span-2">
+                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Nội dung chuyển khoản</label>
+                                                    <input type="text" :name="'payment_lines[' + lIdx + '][transfer_note]'" x-model="line.transfer_note" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white" placeholder="Nhập nội dung chuyển khoản...">
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+
+                                <div class="flex flex-wrap items-center justify-between gap-2 mt-2">
+                                    <button type="button" @click="addLine()" class="px-3 py-1.5 border border-dashed border-purple-300 text-purple-600 rounded-lg text-xs font-semibold hover:bg-purple-50">
+                                        <i class="fas fa-plus mr-1"></i> Thêm nhà cung cấp / khoản chi
+                                    </button>
+                                    <div class="text-sm text-right">
+                                        <span class="text-gray-500">Tổng cần chi:</span>
+                                        <strong class="text-purple-700" x-text="formatMoney(linesTotal()) + ' ' + paymentCurrency"></strong>
+                                        <span x-show="paymentCurrency !== 'VND'" class="text-gray-500"> ≈ <strong class="text-purple-700" x-text="formatMoney(linesTotalVnd()) + ' VND'"></strong></span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-gray-100">
                                 <div class="md:col-span-2">
-                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Nội dung thanh toán / Tạm ứng <span class="text-red-500">*</span></label>
-                                    <textarea name="payment_content" rows="2" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-purple-400" placeholder="Tóm tắt: Tạm ứng cọc tiệc khách sạn Rex, thanh toán hóa đơn in backdrop...">{{ old('payment_content') }}</textarea>
+                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Ghi chú chung <span class="text-gray-400 text-[11px] font-normal normal-case">(để trống sẽ tự tóm tắt từ các khoản chi)</span></label>
+                                    <textarea name="payment_content" rows="2" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-purple-400" placeholder="VD: Thanh toán chi phí tổ chức sự kiện...">{{ old('payment_content') }}</textarea>
                                 </div>
                                 <div>
-                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Số tiền cần chi (VND) <span class="text-red-500">*</span></label>
-                                    <input type="text" name="amount"
-                                        x-model="paymentAmount"
-                                        @input="paymentAmount = formatMoney($event.target.value)"
-                                        class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-bold text-gray-900 focus:ring-2 focus:ring-purple-400"
-                                        placeholder="Nhập hoặc để tự động tính từ bảng phân bổ quỹ">
-                                    <p class="text-[11px] text-gray-400 mt-0.5">Tự động đồng bộ từ tổng số tiền phân bổ các nguồn bên dưới.</p>
+                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Tổng số tiền cần chi (VND)</label>
+                                    <input type="text" name="amount" x-model="paymentAmount" readonly
+                                        class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-900 bg-gray-50"
+                                        placeholder="Tự tính từ các khoản chi">
+                                    <p class="text-[11px] text-gray-400 mt-0.5">Tự cộng từ các khoản chi ở trên.</p>
                                 </div>
                                 <div>
                                     <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Số tiền bằng chữ</label>
@@ -1350,6 +1507,7 @@
                         </div>
 
                         <div class="flex gap-2 justify-end pt-2 border-t border-gray-200">
+                            <div data-ticket-errors-bottom class="hidden flex-1 self-center text-xs font-semibold text-red-600"></div>
                             <button type="submit" class="px-5 py-2 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors">Gửi Ticket yêu cầu</button>
                             <button type="button" @click="showCreateTicket = false" class="px-5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-600 text-xs rounded-xl">Hủy</button>
                         </div>
@@ -1621,8 +1779,8 @@
                                             </div>
                                         </template>
 
-                                        {{-- If Payment fields exist --}}
-                                        @if($isMarketingOrBOD)
+                                        {{-- If Payment fields exist (Kế toán cũng cần xem để chi) --}}
+                                        @if($isMarketingOrBOD || auth()->user()->hasRole('accountant'))
                                         <template x-if="currentRequest.amount">
                                              <div class="col-span-2 pt-2 border-t border-gray-50 space-y-1">
                                                  <div class="flex justify-between">
@@ -1633,6 +1791,43 @@
                                                      <span class="text-[10px] uppercase font-bold text-gray-400 block">Bằng chữ</span>
                                                      <span class="text-xs text-gray-600 italic block" x-text="currentRequest.amount_in_words"></span>
                                                  </div>
+                                                 <div class="grid grid-cols-2 gap-2 text-xs" x-show="currentRequest.payment_request_type || currentRequest.payment_due_date">
+                                                     <div x-show="currentRequest.payment_request_type">
+                                                         <span class="text-[10px] uppercase font-bold text-gray-400 block">Loại yêu cầu</span>
+                                                         <span class="font-semibold text-gray-700" x-text="({{ Js::from(\App\Models\MarketingRequest::PAYMENT_REQUEST_TYPES) }})[currentRequest.payment_request_type] || currentRequest.payment_request_type"></span>
+                                                     </div>
+                                                     <div x-show="currentRequest.payment_due_date">
+                                                         <span class="text-[10px] uppercase font-bold text-gray-400 block">Hạn thanh toán</span>
+                                                         <span class="font-semibold text-rose-600" x-text="currentRequest.payment_due_date ? currentRequest.payment_due_date.substring(0, 10).split('-').reverse().join('/') : ''"></span>
+                                                     </div>
+                                                 </div>
+                                                 <template x-if="currentRequest.payment_lines && currentRequest.payment_lines.length > 0">
+                                                     <div class="mt-2 pt-2 border-t border-gray-100">
+                                                         <span class="text-[10px] uppercase font-bold text-gray-500 block mb-1">
+                                                             <i class="fas fa-list-ul text-purple-600 mr-1"></i> Danh sách khoản chi
+                                                             <span x-show="currentRequest.payment_currency && currentRequest.payment_currency !== 'VND'" x-text="'(' + currentRequest.payment_currency + ', tỷ giá ' + new Intl.NumberFormat('vi-VN').format(currentRequest.payment_exchange_rate || 0) + ')'"></span>:
+                                                         </span>
+                                                         <div class="space-y-1.5">
+                                                             <template x-for="(pl, plIdx) in currentRequest.payment_lines" :key="plIdx">
+                                                                 <div class="text-xs bg-gray-50 px-2.5 py-2 rounded-lg border border-gray-200">
+                                                                     <div class="flex items-start justify-between gap-2">
+                                                                         <div>
+                                                                             <span class="font-bold text-gray-800" x-text="(plIdx + 1) + '. ' + pl.payee"></span>
+                                                                             <span class="text-gray-500" x-show="pl.content" x-text="' – ' + pl.content"></span>
+                                                                         </div>
+                                                                         <span class="font-black text-purple-700 whitespace-nowrap" x-text="new Intl.NumberFormat('vi-VN').format(pl.amount || 0) + ' ' + (currentRequest.payment_currency || 'VND')"></span>
+                                                                     </div>
+                                                                     <div class="text-[11px] text-gray-500 mt-0.5">
+                                                                         <span x-text="({{ Js::from(\App\Models\MarketingRequest::PAYMENT_CATEGORIES) }})[pl.category] || ''"></span>
+                                                                         · <span x-text="({{ Js::from(\App\Models\MarketingRequest::PAYMENT_METHODS) }})[pl.method] || ''"></span>
+                                                                     </div>
+                                                                     <div class="text-[11px] text-gray-700 mt-0.5" x-show="pl.bank_info"><i class="fas fa-university text-gray-400 mr-1"></i><span x-text="pl.bank_info"></span></div>
+                                                                     <div class="text-[11px] text-gray-500 mt-0.5" x-show="pl.transfer_note">ND CK: <span x-text="pl.transfer_note"></span></div>
+                                                                 </div>
+                                                             </template>
+                                                         </div>
+                                                     </div>
+                                                 </template>
                                                  <div class="grid grid-cols-2 gap-2 text-xs">
                                                      <div x-show="currentRequest.reference_request_code">
                                                          <span class="text-[10px] uppercase font-bold text-gray-400 block">Mã request tham chiếu</span>
@@ -2210,6 +2405,111 @@
 
 @push('scripts')
 <script>
+// Kiểm tra form tạo ticket ngay khi bấm gửi: báo thiếu trường tại chỗ, không tải lại trang / nhảy tab
+function mktValidateTicketForm(form) {
+  const errors = [];
+  const bad = [];
+  const type = (form.querySelector('[name="type"]')?.value || '').trim();
+  // Chỉ gửi các ô của loại ticket đang chọn (các loại khác có ô trùng tên, VD "amount" của Công tác và Payment)
+  const sections = Array.from(form.querySelectorAll('[x-show^="ticketType === "]'));
+  // Chỉ bật lại các ô do hàm này tắt (giữ nguyên ô vốn disabled như "Người đề xuất")
+  const setSectionsDisabled = (onlyInactive) => sections.forEach(sec => {
+    const secType = (sec.getAttribute('x-show').match(/'([^']+)'/) || [])[1];
+    sec.querySelectorAll('input, select, textarea').forEach(el => {
+      if (onlyInactive && secType !== type && !el.disabled) {
+        el.disabled = true;
+        el.dataset.mktDisabled = '1';
+      } else if (!onlyInactive && el.dataset.mktDisabled) {
+        el.disabled = false;
+        delete el.dataset.mktDisabled;
+      }
+    });
+  });
+  setSectionsDisabled(true);
+  const val = (name) => (form.querySelector(`[name="${name}"]:not(:disabled)`)?.value || '').trim();
+  const num = (v) => parseFloat(String(v || '').replace(/[^\d.]/g, '')) || 0;
+  const need = (el, message) => { if (el) bad.push(el); errors.push(message); };
+
+  form.querySelectorAll('.mkt-field-error').forEach(el => el.classList.remove('mkt-field-error', 'border-red-500', 'ring-1', 'ring-red-300'));
+
+  if (type === 'payment') {
+    if (!val('payment_request_type')) need(form.querySelector('[name="payment_request_type"]'), 'Chọn loại yêu cầu.');
+    if (!val('payment_due_date')) need(form.querySelector('[name="payment_due_date"]'), 'Chọn hạn thanh toán.');
+    if (val('payment_currency') === 'USD' && num(val('payment_exchange_rate')) <= 0) {
+      need(form.querySelector('[name="payment_exchange_rate"]'), 'Thanh toán bằng USD: nhập tỷ giá quy đổi.');
+    }
+    const payees = form.querySelectorAll('[name^="payment_lines["][name$="[payee]"]');
+    let filled = 0;
+    payees.forEach((payeeEl, i) => {
+      const prefix = payeeEl.name.replace('[payee]', '');
+      const f = (k) => form.querySelector(`[name="${prefix}[${k}]"]`);
+      const amountEl = f('amount'), categoryEl = f('category'), methodEl = f('method'), bankEl = f('bank_info'), contentEl = f('content');
+      const empty = !payeeEl.value.trim() && !(contentEl?.value || '').trim() && num(amountEl?.value) <= 0;
+      if (empty && payees.length > 1) return; // dòng trống bị bỏ qua khi lưu
+      filled++;
+      const no = i + 1;
+      if (!payeeEl.value.trim()) need(payeeEl, `Khoản chi ${no}: nhập người nhận / nhà cung cấp.`);
+      if (num(amountEl?.value) <= 0) need(amountEl, `Khoản chi ${no}: nhập số tiền.`);
+      if (!categoryEl?.value) need(categoryEl, `Khoản chi ${no}: chọn hạng mục chi phí.`);
+      if (methodEl?.value === 'transfer' && !(bankEl?.value || '').trim()) need(bankEl, `Khoản chi ${no}: chuyển khoản cần nhập thông tin ngân hàng.`);
+    });
+    if (filled === 0) errors.push('Nhập ít nhất 1 khoản chi.');
+
+    // Nhiều nguồn quỹ: tổng phân bổ phải bằng tổng tiền thanh toán
+    try {
+      const allocs = JSON.parse(val('funding_allocations') || '[]').filter(a => a && (a.fund_id || a.name || num(a.amount) > 0));
+      const total = num(val('amount'));
+      if (allocs.length > 1) {
+        const allocTotal = allocs.reduce((t, a) => t + num(a.amount), 0);
+        if (Math.abs(allocTotal - total) >= 1) {
+          errors.push(`Tổng phân bổ nguồn chi (${allocTotal.toLocaleString('en-US')} đ) phải bằng tổng tiền thanh toán (${total.toLocaleString('en-US')} đ).`);
+        }
+      }
+    } catch (e) {}
+  } else if (type === 'business_trip') {
+    if (!val('departure_date')) need(form.querySelector('[name="departure_date"]'), 'Chọn ngày xuất phát.');
+    if (num(val('personnel_count')) < 1) need(form.querySelector('[name="personnel_count"]'), 'Nhập số lượng nhân sự.');
+    if (!val('amount')) need(form.querySelector('[name="amount"]:not(:disabled)'), 'Nhập chi phí dự toán công tác.');
+  } else if (type === 'others') {
+    if (!val('assigned_to')) need(form.querySelector('[name="assigned_to"]'), 'Chọn người hỗ trợ phối hợp.');
+    if (!val('description')) need(form.querySelector('textarea[name="description"]:not(:disabled)'), 'Nhập nội dung yêu cầu phối hợp.');
+  } else if (type === 'internal_collaboration') {
+    form.querySelectorAll('[name^="requests["][name$="[support_team]"]').forEach((teamEl, i) => {
+      if (teamEl.value === 'other') {
+        const other = form.querySelector(`[name="${teamEl.name.replace('[support_team]', '[support_team_other]')}"]`);
+        if (!(other?.value || '').trim()) need(other, `Yêu cầu ${i + 1}: nhập tên Team khác.`);
+      }
+    });
+  }
+
+  const box = form.querySelector('[data-ticket-errors]');
+  const bottom = form.querySelector('[data-ticket-errors-bottom]');
+  if (errors.length === 0) {
+    box?.classList.add('hidden');
+    bottom?.classList.add('hidden');
+    return true;
+  }
+
+  setSectionsDisabled(false); // chưa gửi: bật lại để người dùng sửa / đổi loại ticket
+  bad.forEach(el => {
+    el.classList.add('mkt-field-error', 'border-red-500', 'ring-1', 'ring-red-300');
+    el.addEventListener('input', () => el.classList.remove('mkt-field-error', 'border-red-500', 'ring-1', 'ring-red-300'), { once: true });
+    el.addEventListener('change', () => el.classList.remove('mkt-field-error', 'border-red-500', 'ring-1', 'ring-red-300'), { once: true });
+  });
+  if (box) {
+    box.innerHTML = '<div class="font-bold mb-1"><i class="fas fa-exclamation-circle mr-1"></i>Vui lòng bổ sung:</div><ul class="list-disc pl-5 space-y-0.5">'
+      + errors.map(e => `<li>${e.replace(/</g, '&lt;')}</li>`).join('') + '</ul>';
+    box.classList.remove('hidden');
+  }
+  if (bottom) {
+    bottom.textContent = `Còn ${errors.length} mục chưa nhập đủ (xem các ô viền đỏ).`;
+    bottom.classList.remove('hidden');
+  }
+  (bad[0] || box)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  bad[0]?.focus?.({ preventScroll: true });
+  return false;
+}
+
 function initEventCustomerPicker() {
   const eventId = @json($marketingEvent->id);
   const searchEl = document.getElementById(`customerSearch-${eventId}`);

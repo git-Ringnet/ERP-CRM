@@ -47,9 +47,48 @@ class MarketingRequestController extends Controller
                 'trip_files.*'        => 'file',
             ]);
         } elseif ($ticketType === 'payment') {
+            // Danh sách khoản chi (nhiều nhà cung cấp): bỏ dòng trống, tổng tiền tự tính từ các dòng
+            $paymentLines = [];
+            foreach ((array) $request->input('payment_lines', []) as $line) {
+                $line = is_array($line) ? $line : [];
+                $lineAmount = \App\Helpers\NumberHelper::parseMoney($line['amount'] ?? 0);
+                $payee = trim((string) ($line['payee'] ?? ''));
+                $content = trim((string) ($line['content'] ?? ''));
+                if ($payee === '' && $content === '' && $lineAmount <= 0) {
+                    continue;
+                }
+                $method = array_key_exists($line['method'] ?? '', MarketingRequest::PAYMENT_METHODS) ? $line['method'] : 'transfer';
+                $paymentLines[] = [
+                    'content'       => $content,
+                    'payee'         => $payee,
+                    'amount'        => $lineAmount,
+                    'category'      => array_key_exists($line['category'] ?? '', MarketingRequest::PAYMENT_CATEGORIES) ? $line['category'] : null,
+                    'method'        => $method,
+                    'bank_info'     => $method === 'transfer' ? trim((string) ($line['bank_info'] ?? '')) : '',
+                    'transfer_note' => $method === 'transfer' ? trim((string) ($line['transfer_note'] ?? '')) : '',
+                ];
+            }
+
+            $currency = in_array($request->input('payment_currency'), ['VND', 'USD'], true) ? $request->input('payment_currency') : 'VND';
+            $exchangeRate = $currency === 'VND' ? 1 : \App\Helpers\NumberHelper::parseMoney($request->input('payment_exchange_rate'));
+            if (!empty($paymentLines)) {
+                $linesTotal = array_sum(array_column($paymentLines, 'amount'));
+                $request->merge([
+                    'amount' => (string) round($linesTotal * ($exchangeRate ?: 0)),
+                    'payment_content' => trim((string) $request->input('payment_content')) ?: collect($paymentLines)
+                        ->map(fn ($l) => trim(($l['payee'] ?: 'Khoản chi') . ($l['content'] ? ': ' . $l['content'] : '')))
+                        ->implode('; '),
+                ]);
+            }
+
             $request->validate([
+                'payment_request_type'   => 'required|in:' . implode(',', array_keys(MarketingRequest::PAYMENT_REQUEST_TYPES)),
+                'payment_due_date'       => 'required|date',
+                'payment_currency'       => 'nullable|in:VND,USD',
+                'payment_exchange_rate'  => $currency === 'VND' ? 'nullable' : 'required',
+                'payment_lines'          => 'required|array|min:1',
                 'payment_content'        => 'required|string',
-                'amount'                 => 'required|numeric|min:0',
+                'amount'                 => 'required|numeric|min:1',
                 'amount_in_words'        => 'nullable|string',
                 'reference_request_code' => 'nullable|string',
                 'funding_source'         => 'nullable|string',
@@ -57,7 +96,23 @@ class MarketingRequestController extends Controller
                 'payment_files.*'        => 'file',
                 'marketing_supplier_fund_id' => 'nullable|exists:marketing_supplier_funds,id',
                 'funding_allocations'    => 'nullable',
+            ], [
+                'payment_request_type.required' => 'Vui lòng chọn loại yêu cầu (Đề xuất thanh toán / Tạm ứng / Hoàn ứng).',
+                'payment_due_date.required'     => 'Vui lòng chọn hạn thanh toán.',
+                'payment_exchange_rate.required'=> 'Thanh toán bằng USD: vui lòng nhập tỷ giá quy đổi.',
+                'payment_lines.required'        => 'Vui lòng nhập ít nhất 1 khoản chi (người nhận / nhà cung cấp và số tiền).',
+                'amount.min'                    => 'Tổng số tiền thanh toán phải lớn hơn 0.',
             ]);
+
+            foreach ($paymentLines as $i => $line) {
+                $no = $i + 1;
+                if ($line['payee'] === '' || $line['amount'] <= 0 || !$line['category']) {
+                    return back()->withInput()->with('error', "Khoản chi {$no}: vui lòng nhập đủ người nhận / nhà cung cấp, số tiền và hạng mục chi phí.");
+                }
+                if ($line['method'] === 'transfer' && $line['bank_info'] === '') {
+                    return back()->withInput()->with('error', "Khoản chi {$no} ({$line['payee']}): chuyển khoản cần nhập thông tin ngân hàng.");
+                }
+            }
         } elseif ($ticketType === 'others') {
             $request->validate([
                 'assigned_to' => 'required|exists:users,id',
@@ -267,10 +322,15 @@ class MarketingRequestController extends Controller
                     'marketing_event_id'         => $marketingEvent->id,
                     'support_team'               => 'accounting',
                     'support_content'            => 'others',
-                    'support_content_other'      => 'Thanh toán / Tạm ứng',
+                    'support_content_other'      => MarketingRequest::PAYMENT_REQUEST_TYPES[$request->payment_request_type] ?? 'Thanh toán / Tạm ứng',
                     'description'                => $request->payment_content,
                     'amount'                     => $request->amount,
                     'amount_in_words'            => $request->amount_in_words,
+                    'payment_request_type'       => $request->payment_request_type,
+                    'payment_due_date'           => $request->payment_due_date,
+                    'payment_currency'           => $currency,
+                    'payment_exchange_rate'      => $currency === 'VND' ? null : $exchangeRate,
+                    'payment_lines'              => $paymentLines ?: null,
                     'reference_request_code'     => $request->reference_request_code,
                     'funding_source'             => $fundingSourceText,
                     'supplier_debt_checked'      => $hasAnyDebtChecked,
