@@ -639,6 +639,12 @@ class MarketingRequestController extends Controller
                             'comment' => "Kế toán đã hoàn tất thanh toán/tạm ứng tiền mặt/chuyển khoản.",
                         ]);
 
+                        // Sự kiện đã nghiệm thu (đã trừ quỹ phần quyết toán) → tính lại để không trừ trùng với ticket này
+                        $settledEvent = $marketingRequest->marketing_event_id ? MarketingEvent::find($marketingRequest->marketing_event_id) : null;
+                        if ($settledEvent && $settledEvent->isCompleted()) {
+                            app(\App\Services\MarketingFundSettlementService::class)->settle($settledEvent, $user->id);
+                        }
+
                         DB::commit();
                     } catch (\Exception $e) {
                         DB::rollBack();

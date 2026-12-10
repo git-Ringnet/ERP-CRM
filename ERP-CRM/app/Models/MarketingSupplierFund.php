@@ -49,6 +49,20 @@ class MarketingSupplierFund extends Model
         return $this->isUnion() ? 'Quỹ Công đoàn' : ($this->supplier->name ?? 'Hãng');
     }
 
+    /**
+     * Danh sách quỹ cho ô "Trừ vào quỹ" khi nghiệm thu sự kiện.
+     */
+    public static function completionOptions(): array
+    {
+        return static::with('supplier:id,name')->latest()->get()->map(fn (self $f) => [
+            'id'          => $f->id,
+            'label'       => $f->owner_name . ' - ' . $f->name . ' (còn ' . number_format((float) $f->remaining_amount) . ' đ)',
+            'fund_type'   => $f->fund_type ?: self::TYPE_BRAND,
+            'supplier_id' => $f->supplier_id,
+            'owner'       => mb_strtolower($f->owner_name),
+        ])->values()->all();
+    }
+
     public function getFundTypeLabelAttribute(): string
     {
         return $this->isUnion() ? 'Quỹ Công đoàn' : 'Quỹ Hãng';

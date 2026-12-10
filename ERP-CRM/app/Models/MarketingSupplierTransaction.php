@@ -12,6 +12,9 @@ class MarketingSupplierTransaction extends Model
     /** Tiền tố ghi chú của công nợ hãng nhập tay (đầu kỳ). */
     public const OPENING_PREFIX = '[Nợ đầu kỳ] ';
 
+    /** Tiền tố ghi chú của bút toán trừ quỹ khi nghiệm thu sự kiện (không qua ticket). */
+    public const SETTLEMENT_PREFIX = '[Quyết toán] ';
+
     protected $fillable = [
         'supplier_id',
         'marketing_supplier_fund_id',

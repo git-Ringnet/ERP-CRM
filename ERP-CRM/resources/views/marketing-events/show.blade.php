@@ -33,6 +33,8 @@
     $effectiveActualCost = $marketingEvent->actual_cost ?? $actualPaymentsCost;
 @endphp
 
+@include('marketing-events.partials.complete-fund-picker')
+
 <div id="mkt-page-root" class="space-y-5" x-data="{ 
     showReject: new URLSearchParams(window.location.search).get('reject') === '1',
     showCompleteModal: false,
@@ -42,10 +44,13 @@
         eventCode: {{ Js::from($marketingEvent->code) }},
         budget: {{ (float)($marketingEvent->budget ?? 0) }},
         actualCost: '{{ (int)($marketingEvent->actual_cost ?? $effectiveActualCost ?? 0) }}',
-        sources: {{ Js::from(!empty($marketingEvent->funding_sources) ? $marketingEvent->funding_sources : [['name' => $marketingEvent->vendor?->name ?? 'Hãng tài trợ', 'type' => 'brand', 'planned_amount' => $marketingEvent->budget ?? 0, 'actual_amount' => $marketingEvent->budget ?? 0]]) }},
+        sources: {{ Js::from(!empty($marketingEvent->actual_funding_sources) ? $marketingEvent->actual_funding_sources : (!empty($marketingEvent->funding_sources) ? $marketingEvent->funding_sources : [['name' => $marketingEvent->vendor?->name ?? 'Hãng tài trợ', 'type' => 'brand', 'planned_amount' => $marketingEvent->budget ?? 0, 'actual_amount' => $marketingEvent->budget ?? 0]])) }},
         varianceSource: '{{ $marketingEvent->variance_funding_source ?? 'Ngân sách công ty bù thêm' }}',
         varianceSalesName: {{ Js::from($marketingEvent->variance_sales_name ?? '') }},
         note: '{{ addslashes($marketingEvent->completion_note ?? '') }}'
+    },
+    init() {
+        if (window.mktPrepareCompletionSources) window.mktPrepareCompletionSources(this.completeData.sources);
     },
     formatMoneyNumber(val) {
         if (!val && val !== 0) return '0';
@@ -2100,6 +2105,10 @@
                         </span>
                     </div>
 
+                    <p class="text-[11px] text-gray-500 mb-2">
+                        <i class="fas fa-info-circle text-blue-500 mr-1"></i>
+                        Khi lưu, quỹ được chọn sẽ bị trừ số <strong>thực tế chi trả</strong>, sau khi đã trừ phần đã thanh toán qua Ticket Payment của sự kiện này (không trừ trùng). Sửa lại nghiệm thu thì quỹ tự điều chỉnh theo số mới.
+                    </p>
                     <div class="border border-gray-200 rounded-xl overflow-hidden">
                         <table class="w-full text-xs">
                             <thead class="bg-gray-50 font-bold uppercase text-gray-500">
@@ -2107,6 +2116,7 @@
                                     <th class="p-2.5 text-left">Nguồn tài trợ / Hãng</th>
                                     <th class="p-2.5 text-right w-36">Dự toán cam kết</th>
                                     <th class="p-2.5 text-right w-44">Thực tế chi trả (VND) <span class="text-red-500">*</span></th>
+                                    <th class="p-2.5 text-left w-64">Trừ vào quỹ</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100">
@@ -2120,6 +2130,15 @@
                                                    :value="formatMoneyNumber(src.actual_amount)"
                                                    @input="src.actual_amount = $event.target.value.replace(/[^\d]/g, '')"
                                                    class="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-right font-bold text-gray-800 focus:ring-1 focus:ring-emerald-400">
+                                        </td>
+                                        <td class="p-2.5">
+                                            <select :name="'actual_fund_ids[' + idx + ']'" x-model="src.fund_id"
+                                                    class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:ring-1 focus:ring-emerald-400">
+                                                <option value="">— Không trừ quỹ —</option>
+                                                <template x-for="f in (window.MKT_COMPLETION_FUNDS || [])" :key="f.id">
+                                                    <option :value="String(f.id)" x-text="f.label" :selected="String(f.id) === String(src.fund_id)"></option>
+                                                </template>
+                                            </select>
                                         </td>
                                     </tr>
                                 </template>

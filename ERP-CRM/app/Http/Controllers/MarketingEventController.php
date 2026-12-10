@@ -540,11 +540,14 @@ class MarketingEventController extends Controller
             'variance_funding_source' => 'nullable|string|max:255',
             'variance_sales_name'     => 'nullable|required_if:variance_funding_source,' . MarketingEvent::VARIANCE_SALES_MARGIN . '|string|max:255',
             'completion_note'         => 'nullable|string',
+            'actual_fund_ids'         => 'nullable|array',
+            'actual_fund_ids.*'       => 'nullable|integer|exists:marketing_supplier_funds,id',
         ], [
             'variance_sales_name.required_if' => 'Vui lòng nhập tên Sales bị trừ margin để Kế toán lưu ý.',
         ]);
 
         $actualSourcesInput = $request->input('actual_funding_sources', []);
+        $actualFundIds = (array) $request->input('actual_fund_ids', []);
         $existingSources = $marketingEvent->funding_sources ?? [];
         $updatedSources = [];
         $totalActualFunding = 0;
@@ -553,6 +556,9 @@ class MarketingEventController extends Controller
             $rawVal = $actualSourcesInput[$idx] ?? ($actualSourcesInput[$src['name']] ?? $src['planned_amount'] ?? 0);
             $actualAmt = \App\Helpers\NumberHelper::parseMoney($rawVal);
             $src['actual_amount'] = $actualAmt;
+            // Quỹ bị trừ cho dòng này khi nghiệm thu (để trống = không trừ quỹ nào)
+            $src['fund_id'] = !empty($actualFundIds[$idx]) ? (int) $actualFundIds[$idx] : null;
+            $src['fund_selected'] = true;
             $totalActualFunding += $actualAmt;
             $updatedSources[] = $src;
         }
@@ -566,31 +572,50 @@ class MarketingEventController extends Controller
                     'name'           => is_string($name) ? $name : 'Nguồn tài trợ ' . ($name + 1),
                     'planned_amount' => $actualAmt,
                     'actual_amount'  => $actualAmt,
+                    'fund_id'        => !empty($actualFundIds[$name]) ? (int) $actualFundIds[$name] : null,
                     'note'           => '',
                 ];
                 $totalActualFunding += $actualAmt;
             }
         }
 
-        $actualCost = (float) $request->input('actual_cost', 0);
+        $actualCost = \App\Helpers\NumberHelper::parseMoney($request->input('actual_cost', 0));
         $varianceAmount = $actualCost - $totalActualFunding; // > 0: vượt chi (thiếu hụt), < 0: dư tiền tài trợ
 
-        $marketingEvent->update([
-            'status'                  => 'completed',
-            'actual_cost'             => $actualCost,
-            'actual_funding_sources'  => $updatedSources,
-            'variance_amount'         => $varianceAmount,
-            'variance_funding_source' => $request->input('variance_funding_source'),
-            'variance_sales_name'     => $request->input('variance_funding_source') === MarketingEvent::VARIANCE_SALES_MARGIN
-                ? (trim((string) $request->input('variance_sales_name')) ?: null)
-                : null,
-            'completion_note'         => $request->input('completion_note'),
-            'completed_at'            => now(),
-            'completed_by'            => auth()->id(),
-        ]);
+        DB::beginTransaction();
+        try {
+            $marketingEvent->update([
+                'status'                  => 'completed',
+                'actual_cost'             => $actualCost,
+                'actual_funding_sources'  => $updatedSources,
+                'variance_amount'         => $varianceAmount,
+                'variance_funding_source' => $request->input('variance_funding_source'),
+                'variance_sales_name'     => $request->input('variance_funding_source') === MarketingEvent::VARIANCE_SALES_MARGIN
+                    ? (trim((string) $request->input('variance_sales_name')) ?: null)
+                    : null,
+                'completion_note'         => $request->input('completion_note'),
+                'completed_at'            => now(),
+                'completed_by'            => auth()->id(),
+            ]);
+
+            // Chốt sổ quỹ: trừ phần thực tế chưa trừ qua ticket (sửa nghiệm thu thì tính lại)
+            $applied = app(\App\Services\MarketingFundSettlementService::class)->settle($marketingEvent->fresh());
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            report($e);
+            return back()->with('error', 'Không lưu được quyết toán: ' . $e->getMessage());
+        }
+
+        $message = 'Đã ghi nhận hoàn thành sự kiện và cập nhật quyết toán chi phí thực tế thành công.';
+        if (!empty($applied)) {
+            $message .= ' Đã trừ quỹ: ' . collect($applied)
+                ->map(fn ($a) => $a['fund'] . ' ' . number_format($a['amount']) . ' đ')
+                ->implode('; ') . '.';
+        }
 
         return redirect()->route('marketing-events.show', $marketingEvent)
-            ->with('success', 'Đã ghi nhận hoàn thành sự kiện và cập nhật quyết toán chi phí thực tế thành công.');
+            ->with('success', $message);
     }
 
     public function destroy(MarketingEvent $marketingEvent)
