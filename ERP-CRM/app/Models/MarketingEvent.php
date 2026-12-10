@@ -198,6 +198,26 @@ class MarketingEvent extends Model
         return in_array($this->status, ['draft', 'rejected']);
     }
 
+    /**
+     * Sự kiện đã duyệt / đã nghiệm thu: chỉ Marketing và quản trị viên được sửa lại
+     * (giữ nguyên trạng thái, không phải gửi duyệt lại).
+     */
+    public function isPostApprovalEditable(): bool
+    {
+        return in_array($this->status, ['approved', 'completed']);
+    }
+
+    public function canBeEditedBy(?User $user): bool
+    {
+        if ($this->isEditable()) {
+            return true;
+        }
+
+        return $user !== null
+            && $this->isPostApprovalEditable()
+            && $user->hasAnyRole(['marketing', 'marketing_manager', 'admin', 'super_admin']);
+    }
+
     public function isCompleted(): bool
     {
         return $this->status === 'completed';

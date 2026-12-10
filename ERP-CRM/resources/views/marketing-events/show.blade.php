@@ -203,7 +203,7 @@
                     <i class="fas fa-arrow-left text-xs"></i> Quay lại
                 </a>
 
-                @if($marketingEvent->isEditable() || $marketingEvent->status === 'cancelled')
+                @if($marketingEvent->canBeEditedBy(auth()->user()) || $marketingEvent->status === 'cancelled')
                     <a href="{{ route('marketing-events.edit', $marketingEvent) }}"
                        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-sm font-medium hover:bg-amber-100 transition-colors">
                         <i class="fas fa-pen text-xs"></i><span>Chỉnh sửa</span>

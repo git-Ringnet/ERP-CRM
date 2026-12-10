@@ -8,6 +8,15 @@
         <h2 class="text-lg font-semibold text-gray-800 mb-6 flex items-center gap-2">
             <i class="fas fa-edit text-purple-500"></i>Chỉnh sửa sự kiện
         </h2>
+        @if($marketingEvent->isPostApprovalEditable())
+            <div class="mb-5 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                <i class="fas fa-info-circle mr-1"></i>
+                Sự kiện đang ở trạng thái <strong>{{ $marketingEvent->status_label }}</strong>: lưu thay đổi sẽ giữ nguyên trạng thái, không phải gửi duyệt lại. Mọi thay đổi đều được ghi lịch sử.
+                @if($marketingEvent->isCompleted())
+                    Số liệu quyết toán (chi phí thực tế, thực tế từng Hãng, trừ quỹ) không đổi ở đây, muốn sửa thì mở lại <strong>Hoàn thành &amp; Nghiệm thu</strong>.
+                @endif
+            </div>
+        @endif
         <form action="{{ route('marketing-events.update', $marketingEvent) }}" method="POST" enctype="multipart/form-data" class="space-y-5">
             @csrf @method('PUT')
             @include('marketing-events._form')

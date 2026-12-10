@@ -1100,7 +1100,7 @@ function marketingEventsPage() {
                                     </a>
                                     @endif
 
-                                    @if($event->isEditable())
+                                    @if($event->canBeEditedBy(auth()->user()))
                                     <a href="{{ route('marketing-events.edit', $event) }}" 
                                        class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors" 
                                        title="Chỉnh sửa">

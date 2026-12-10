@@ -40,6 +40,10 @@
         }
     }
     unset($src);
+    // Đề xuất chi phí khác tổng cam kết = người dùng đã tự nhập riêng → không tự ghi đè
+    $initialCommittedTotal = collect($initialFundingSources)->sum(fn ($s) => \App\Helpers\NumberHelper::parseMoney($s['planned_amount'] ?? 0));
+    $initialBudget = \App\Helpers\NumberHelper::parseMoney(old('budget', $marketingEvent->budget ?? 0));
+    $budgetIsCustom = $initialBudget > 0 && abs($initialBudget - $initialCommittedTotal) >= 1;
 @endphp
 
 <div x-data="{
@@ -53,7 +57,8 @@
     // 3 con số tách biệt: (1) hãng/nguồn cam kết, (2) đề xuất chi phí với Công ty (budget), (3) thực tế (khi nghiệm thu)
     proposedBudget: {{ (int) round((float) old('budget', $marketingEvent->budget ?? 0)) }},
     // Sự kiện mới chưa nhập đề xuất: tạm điền theo tổng cam kết cho tới khi người dùng tự nhập
-    budgetTouched: {{ (float) old('budget', $marketingEvent->budget ?? 0) > 0 ? 'true' : 'false' }},
+    // Sự kiện cũ có Đề xuất = tổng cam kết thì Đề xuất vẫn tự chạy theo tổng cam kết, tới khi người dùng tự gõ số khác
+    budgetTouched: {{ $budgetIsCustom ? 'true' : 'false' }},
     
     toggleVendor(id) {
         id = parseInt(id);

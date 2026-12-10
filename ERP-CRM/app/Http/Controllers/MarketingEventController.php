@@ -389,9 +389,9 @@ class MarketingEventController extends Controller
     {
         $this->authorize('update', $marketingEvent);
 
-        if (!$marketingEvent->isEditable()) {
+        if (!$marketingEvent->canBeEditedBy(auth()->user())) {
             return redirect()->route('marketing-events.show', $marketingEvent)
-                ->with('error', 'Chỉ có thể chỉnh sửa sự kiện ở trạng thái Nháp hoặc Từ chối.');
+                ->with('error', 'Chỉ có thể chỉnh sửa sự kiện ở trạng thái Nháp hoặc Từ chối (sự kiện đã duyệt / đã nghiệm thu: chỉ Marketing và quản trị viên được sửa).');
         }
 
         $marketingEvent->load('suppliers');
@@ -405,9 +405,11 @@ class MarketingEventController extends Controller
     {
         $this->authorize('update', $marketingEvent);
 
-        if (!$marketingEvent->isEditable()) {
+        if (!$marketingEvent->canBeEditedBy(auth()->user())) {
             return back()->with('error', 'Không thể chỉnh sửa sự kiện này.');
         }
+        // Sửa lại sự kiện đã duyệt / đã nghiệm thu: giữ nguyên trạng thái và số liệu quyết toán
+        $keepStatus = $marketingEvent->isPostApprovalEditable();
 
         $this->normalizeMoneyFields($request, ['budget', 'actual_cost']);
 
@@ -513,7 +515,11 @@ class MarketingEventController extends Controller
             }
         }
         $validated['attachments'] = $attachments;
-        $validated['status'] = 'draft'; // Reset về draft khi chỉnh sửa
+        if ($keepStatus) {
+            unset($validated['actual_cost']);
+        } else {
+            $validated['status'] = 'draft'; // Reset về draft khi chỉnh sửa
+        }
 
         $marketingEvent->update($validated);
         $marketingEvent->suppliers()->sync($vendorIds);
