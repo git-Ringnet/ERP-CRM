@@ -466,7 +466,7 @@
                                     <tr class="bg-gray-100 text-xs font-semibold text-gray-600 border-b border-gray-200">
                                         <th class="p-2 min-w-[220px] text-sm">Tên đợt thanh toán</th>
                                         <th class="p-2 min-w-[90px] text-sm">Tỷ lệ (%)</th>
-                                        <th class="p-2 min-w-[160px] text-sm">Số tiền (Tự tính)</th>
+                                        <th class="p-2 min-w-[160px] text-sm" title="Nhập % hoặc số tiền, ô còn lại tự tính">Số tiền (₫)</th>
                                         <th class="p-2 min-w-[180px] text-sm">Thời điểm thanh toán</th>
                                         <th class="p-2 min-w-[160px] text-sm">Giai đoạn kiểm soát</th>
                                         <th class="p-2 min-w-[140px] text-sm">Chứng từ bắt buộc</th>
@@ -2779,11 +2779,17 @@ function addManualPaymentMilestone() {
     const currentPercentage = Array.from(document.querySelectorAll('.milestone-percent-input'))
         .reduce((total, input) => total + (parseFloat(input.value) || 0), 0);
     const remainingPercentage = Math.max(0, 100 - currentPercentage);
+    // Số tiền phần còn lại tính trực tiếp (tổng đơn - các đợt đã nhập) để không lệch do làm tròn %
+    const totalValue = getContractTotal();
+    const currentAmount = Array.from(document.querySelectorAll('.milestone-amount-input'))
+        .reduce((total, input) => total + unformatMoney(input.value), 0);
+    const remainingAmount = totalValue > 0 ? Math.max(0, Math.round(totalValue - currentAmount)) : 0;
 
     if (container) container.classList.remove('hidden');
     addPaymentMilestone({
         milestone_name: `Đợt ${milestoneIndex + 1}`,
         percentage: Number(remainingPercentage.toFixed(2)),
+        amount: remainingAmount || undefined,
         timing: 'after_contract',
         required_before: 'after_delivery',
         required_docs: 'none',
@@ -2828,14 +2834,31 @@ function calculateMilestoneAmounts(fromManualInput = false) {
             percentSum += pct;
         }
     });
-    
+
+    // Nhập theo số tiền: % làm tròn 2 số lẻ nên tổng có thể ra 99,99% / 100,01%.
+    // Khi tổng số tiền đã đủ giá trị đơn hàng thì đợt cuối lấy phần % còn lại cho tròn 100%.
+    const pctInputs = Array.from(document.querySelectorAll('#milestoneList .milestone-percent-input'));
+    const amtInputs = Array.from(document.querySelectorAll('#milestoneList .milestone-amount-input'));
+    const amountSum = amtInputs.reduce((t, i) => t + unformatMoney(i.value), 0);
+    if (totalValue > 0 && pctInputs.length >= 2 && Math.abs(amountSum - totalValue) <= 1 && Math.abs(percentSum - 100) > 0.0001 && Math.abs(percentSum - 100) < 0.1) {
+        const others = pctInputs.slice(0, -1).reduce((t, i) => t + (parseFloat(i.value) || 0), 0);
+        pctInputs[pctInputs.length - 1].value = (100 - others).toFixed(2);
+        percentSum = 100;
+    }
+
     const indicator = document.getElementById('milestonePercentSumIndicator');
     if (indicator) {
-        indicator.innerText = `Tổng tỷ lệ: ${percentSum.toFixed(1)}%`;
-        if (Math.abs(percentSum - 100) > 0.01) {
+        const missingPct = 100 - percentSum;
+        const missingAmt = Math.max(0, Math.round(totalValue - amountSum));
+        if (Math.abs(missingPct) <= 0.01) {
+            indicator.innerText = `Tổng tỷ lệ: 100% ✓`;
+            indicator.className = 'text-sm font-semibold text-green-600';
+        } else if (missingPct > 0) {
+            indicator.innerText = `Tổng tỷ lệ: ${percentSum.toFixed(2)}% · còn thiếu ${missingPct.toFixed(2)}%` + (totalValue > 0 ? ` (${formatMoney(missingAmt)} ₫)` : '') + ` → bấm "Thêm đợt thanh toán" để thêm phần còn lại`;
             indicator.className = 'text-sm font-semibold text-red-600';
         } else {
-            indicator.className = 'text-sm font-semibold text-green-600';
+            indicator.innerText = `Tổng tỷ lệ: ${percentSum.toFixed(2)}% · vượt ${Math.abs(missingPct).toFixed(2)}%, vui lòng giảm lại`;
+            indicator.className = 'text-sm font-semibold text-red-600';
         }
     }
 }

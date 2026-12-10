@@ -1628,7 +1628,7 @@
                             <tr class="bg-gray-100 text-xs font-semibold text-gray-600 border-b border-gray-200">
                                 <th class="p-2.5 min-w-[220px] text-sm">Tên đợt thanh toán</th>
                                 <th class="p-2.5 min-w-[95px] text-sm text-right">Tỷ lệ (%)</th>
-                                <th class="p-2.5 min-w-[145px] text-sm text-right">Số tiền (Tự tính)</th>
+                                <th class="p-2.5 min-w-[145px] text-sm text-right" title="Nhập % hoặc số tiền, ô còn lại tự tính">Số tiền (₫)</th>
                                 <th class="p-2.5 min-w-[160px] text-sm">Thời điểm thanh toán</th>
                                 <th class="p-2.5 min-w-[140px] text-sm">Giai đoạn kiểm soát</th>
                                 <th class="p-2.5 min-w-[85px] text-sm text-center">Có chặn?</th>
@@ -1931,7 +1931,10 @@
             function unformatMoneyVN(str) {
                 if (typeof str === 'number') return str;
                 if (!str) return 0;
-                return parseFloat(str.toString().replace(/[^0-9.-]/g, '')) || 0;
+                const s = str.toString().trim();
+                // Số thập phân từ DB ("9720000.00") giữ nguyên; còn lại dấu chấm/phẩy là phân cách hàng nghìn ("9.720.000")
+                if (/^-?\d+\.\d{1,2}$/.test(s)) return parseFloat(s) || 0;
+                return parseFloat(s.replace(/[^0-9-]/g, '')) || 0;
             }
 
             function renderMilestonesTable(list, isPreview = false) {
@@ -2204,17 +2207,34 @@
             }
 
             function updateTotalPercentIndicator() {
-                const pctInputs = document.querySelectorAll('#milestonesTbody .ms-percent-input');
-                let total = 0;
-                pctInputs.forEach(input => {
-                    total += parseFloat(input.value) || 0;
-                });
+                const pctInputs = Array.from(document.querySelectorAll('#milestonesTbody .ms-percent-input'));
+                const amtInputs = Array.from(document.querySelectorAll('#milestonesTbody .ms-amount-input'));
+                let total = pctInputs.reduce((t, i) => t + (parseFloat(i.value) || 0), 0);
+                const saleTotal = window._saleTotal || 0;
+                const amountSum = amtInputs.reduce((t, i) => t + unformatMoneyVN(i.value), 0);
+
+                // Nhập theo số tiền: % làm tròn 2 số lẻ nên tổng có thể ra 99,99% / 100,01%.
+                // Khi tổng số tiền đã đủ giá trị đơn hàng thì đợt cuối (chưa khoá) lấy phần % còn lại.
+                const lastPct = pctInputs[pctInputs.length - 1];
+                if (saleTotal > 0 && pctInputs.length >= 2 && lastPct && !lastPct.readOnly
+                    && Math.abs(amountSum - saleTotal) <= 1 && Math.abs(total - 100) > 0.0001 && Math.abs(total - 100) < 0.1) {
+                    const others = pctInputs.slice(0, -1).reduce((t, i) => t + (parseFloat(i.value) || 0), 0);
+                    lastPct.value = (100 - others).toFixed(2);
+                    total = 100;
+                }
+
                 const indicator = document.getElementById('milestonePercentSumIndicator');
                 if (indicator) {
-                    indicator.innerText = `Tổng tỷ lệ: ${total.toFixed(1)}%`;
-                    if (Math.abs(total - 100) < 0.01) {
+                    const missingPct = 100 - total;
+                    const missingAmt = Math.max(0, Math.round(saleTotal - amountSum));
+                    if (Math.abs(missingPct) <= 0.01) {
+                        indicator.innerText = 'Tổng tỷ lệ: 100% ✓';
                         indicator.className = 'text-sm font-bold text-green-600';
+                    } else if (missingPct > 0) {
+                        indicator.innerText = `Tổng tỷ lệ: ${total.toFixed(2)}% · còn thiếu ${missingPct.toFixed(2)}%` + (saleTotal > 0 ? ` (${formatMoneyVN(missingAmt)} ₫)` : '') + ' → bấm "Thêm đợt thanh toán" để thêm phần còn lại';
+                        indicator.className = 'text-sm font-bold text-red-600';
                     } else {
+                        indicator.innerText = `Tổng tỷ lệ: ${total.toFixed(2)}% · vượt ${Math.abs(missingPct).toFixed(2)}%, vui lòng giảm lại`;
                         indicator.className = 'text-sm font-bold text-red-600';
                     }
                 }
@@ -2300,11 +2320,15 @@
                 });
                 const remainingPct = Math.max(0, parseFloat((100 - total).toFixed(2)));
                 const newIdx = document.querySelectorAll('#milestonesTbody tr').length + 1;
+                // Số tiền phần còn lại = tổng đơn - các đợt đã nhập (không tính lại từ % để khỏi lệch do làm tròn)
+                const enteredAmt = Array.from(document.querySelectorAll('#milestonesTbody .ms-amount-input'))
+                    .reduce((t, i) => t + unformatMoneyVN(i.value), 0);
+                const remainingAmt = Math.max(0, Math.round((window._saleTotal || 0) - enteredAmt));
 
                 appendMilestoneRow({
                     milestone_name: `Đợt ${newIdx}`,
                     percentage: remainingPct,
-                    amount: Math.round(window._saleTotal * (remainingPct / 100)),
+                    amount: remainingAmt || Math.round(window._saleTotal * (remainingPct / 100)),
                     timing: 'after_delivery',
                     required_before: 'after_delivery',
                     is_blocking: 'no',

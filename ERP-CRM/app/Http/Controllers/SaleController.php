@@ -6675,12 +6675,9 @@ class SaleController extends Controller
         // Recalculate amounts if needed
         foreach ($milestones as &$ms) {
             $pct = (float)($ms['percentage'] ?? 0);
-            if ($pct > 0) {
-                $ms['amount'] = round($sale->total * ($pct / 100));
-            } else {
-                $rawAmount = str_replace(['.', ',', ' '], '', (string)($ms['amount'] ?? '0'));
-                $ms['amount'] = (float)$rawAmount;
-            }
+            // Giữ số tiền đã nhập (syncPaymentSchedules chỉ tính lại khi lệch quá phạm vi làm tròn %)
+            $enteredAmount = \App\Helpers\NumberHelper::parseMoney($ms['amount'] ?? 0);
+            $ms['amount'] = $enteredAmount > 0 ? $enteredAmount : ($pct > 0 ? round($sale->total * ($pct / 100)) : 0);
         }
         unset($ms);
 

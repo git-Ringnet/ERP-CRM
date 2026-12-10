@@ -498,7 +498,7 @@ class Sale extends Model
         foreach ($milestones as $index => $ms) {
             $milestoneName = $ms['milestone_name'] ?? $ms['label'] ?? ('Đợt ' . ($index + 1));
             $percentage = (float)($ms['percentage'] ?? $ms['percent'] ?? 0);
-            $amount = (float)($ms['amount'] ?? 0);
+            $amount = \App\Helpers\NumberHelper::parseMoney($ms['amount'] ?? 0);
             $timing = $ms['timing'] ?? 'after_contract';
             $requiredBefore = $ms['required_before'] ?? 'after_delivery';
             $isBlocking = ($ms['is_blocking'] ?? 'yes') === 'yes';
@@ -585,8 +585,9 @@ class Sale extends Model
 
         // Tính hạn từng đợt theo lộ trình ngay sau khi tạo lại
         $this->updateMilestoneDueDates();
-        // Số tiền từng đợt luôn = Tổng giá trị đơn x % (không dùng số tiền cũ gửi từ form)
-        $this->recalculatePaymentScheduleAmounts();
+        // Số tiền từng đợt = Tổng giá trị đơn x %; riêng số tiền người dùng nhập tay mà chỉ lệch
+        // trong phạm vi làm tròn % (2 số lẻ) thì giữ nguyên để tổng các đợt khớp đúng giá trị đơn
+        $this->recalculatePaymentScheduleAmounts(true);
     }
 
     /**
@@ -595,9 +596,11 @@ class Sale extends Model
      *
      * @return int Số đợt đã thay đổi
      */
-    public function recalculatePaymentScheduleAmounts(): int
+    public function recalculatePaymentScheduleAmounts(bool $keepEnteredWithinRounding = false): int
     {
         $total = (float) $this->total;
+        // % lưu 2 số lẻ → số tiền nhập tay có thể lệch tối đa ~0,005% tổng đơn so với tổng x %
+        $roundingTolerance = $total * 0.00005 + 1;
         $changed = 0;
 
         foreach ($this->paymentSchedules()->get() as $schedule) {
@@ -610,6 +613,10 @@ class Sale extends Model
             }
 
             $newAmount = round($total * $percentage / 100);
+            if ($keepEnteredWithinRounding && (float) $schedule->amount > 0
+                && abs($newAmount - (float) $schedule->amount) <= $roundingTolerance) {
+                continue;
+            }
             if (abs($newAmount - (float) $schedule->amount) >= 1) {
                 $schedule->update(['amount' => $newAmount]);
                 $changed++;

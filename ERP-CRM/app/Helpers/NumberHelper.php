@@ -20,11 +20,18 @@ class NumberHelper
         $negative = str_starts_with($s, '-');
         $s = str_replace('-', '', $s);
 
-        // Một dấu chấm hoặc phẩy, sau nó 1-2 chữ số ở cuối → phần thập phân ("9720000.00", "1,5")
-        if (preg_match('/^\d+[.,]\d{1,2}$/', $s)) {
-            $value = (float) str_replace(',', '.', $s);
+        // Dấu phân cách cuối cùng theo sau bởi 1-2 chữ số là phần thập phân:
+        // "9720000.00", "1,5", "1,234.56" (US), "1.234,56" (VN). Còn lại chấm/phẩy là phân cách hàng nghìn ("9.720.000").
+        $lastSep = max((int) strrpos($s, '.'), (int) strrpos($s, ','));
+        $hasSep = str_contains($s, '.') || str_contains($s, ',');
+        $tail = $hasSep ? substr($s, $lastSep + 1) : '';
+        $sepChar = $hasSep ? $s[$lastSep] : '';
+        $isDecimal = $hasSep
+            && preg_match('/^\d{1,2}$/', $tail)
+            && ((str_contains($s, '.') && str_contains($s, ',')) || substr_count($s, $sepChar) === 1);
+        if ($isDecimal) {
+            $value = (float) (preg_replace('/[.,]/', '', substr($s, 0, $lastSep)) . '.' . $tail);
         } else {
-            // Còn lại dấu chấm/phẩy đều là phân cách hàng nghìn
             $value = (float) preg_replace('/[.,]/', '', $s);
         }
 
