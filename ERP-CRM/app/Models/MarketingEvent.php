@@ -10,6 +10,9 @@ class MarketingEvent extends Model
 {
     use HasFactory, LogsActivity;
 
+    /** Nguồn xử lý chênh lệch: trừ vào margin của Sales (ghi kèm tên sale ở variance_sales_name). */
+    public const VARIANCE_SALES_MARGIN = 'Trừ vào Margin Sales';
+
     protected $fillable = [
         'title', 'description', 'event_date', 'location',
         'budget', 'actual_cost', 'status', 'current_approval_level',
@@ -18,7 +21,7 @@ class MarketingEvent extends Model
         'partner_info', 'organize_type', 'organize_type_other', 'start_time', 'end_time',
         'target_audience_count', 'target_audience_note', 'budget_external_note', 'funding_source',
         'special_notes', 'attachments',
-        'funding_sources', 'actual_funding_sources', 'variance_amount', 'variance_funding_source',
+        'funding_sources', 'actual_funding_sources', 'variance_amount', 'variance_funding_source', 'variance_sales_name',
         'completion_note', 'completed_at', 'completed_by',
         'internal_department', 'internal_purpose',
     ];

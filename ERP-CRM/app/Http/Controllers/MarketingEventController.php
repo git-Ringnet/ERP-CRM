@@ -538,7 +538,10 @@ class MarketingEventController extends Controller
         $request->validate([
             'actual_cost'             => 'required|numeric|min:0',
             'variance_funding_source' => 'nullable|string|max:255',
+            'variance_sales_name'     => 'nullable|required_if:variance_funding_source,' . MarketingEvent::VARIANCE_SALES_MARGIN . '|string|max:255',
             'completion_note'         => 'nullable|string',
+        ], [
+            'variance_sales_name.required_if' => 'Vui lòng nhập tên Sales bị trừ margin để Kế toán lưu ý.',
         ]);
 
         $actualSourcesInput = $request->input('actual_funding_sources', []);
@@ -578,6 +581,9 @@ class MarketingEventController extends Controller
             'actual_funding_sources'  => $updatedSources,
             'variance_amount'         => $varianceAmount,
             'variance_funding_source' => $request->input('variance_funding_source'),
+            'variance_sales_name'     => $request->input('variance_funding_source') === MarketingEvent::VARIANCE_SALES_MARGIN
+                ? (trim((string) $request->input('variance_sales_name')) ?: null)
+                : null,
             'completion_note'         => $request->input('completion_note'),
             'completed_at'            => now(),
             'completed_by'            => auth()->id(),

@@ -103,6 +103,7 @@ function marketingEventsPage() {
             budget: 0,
             actualCost: 0,
             varianceSource: 'Ngân sách công ty bù',
+            varianceSalesName: '',
             note: '',
             sources: [],
             actionUrl: ''
@@ -117,6 +118,7 @@ function marketingEventsPage() {
             this.completeData.budget = ev.budget || 0;
             this.completeData.actualCost = ev.actual_cost && ev.actual_cost > 0 ? ev.actual_cost : (ev.budget || 0);
             this.completeData.varianceSource = ev.variance_funding_source || 'Ngân sách công ty bù';
+            this.completeData.varianceSalesName = ev.variance_sales_name || '';
             this.completeData.note = ev.completion_note || '';
             this.completeData.actionUrl = '/marketing-events/' + ev.id + '/complete';
             
@@ -224,7 +226,7 @@ function marketingEventsPage() {
 }
 </script>
 
-<div class="space-y-4" x-data="marketingEventsPage()">
+<div id="mkt-page-root" class="space-y-4" x-data="marketingEventsPage()">
     @if($errors->any())
         <div class="bg-red-50 border border-red-200 text-red-800 rounded-lg p-3 text-sm">
             <p class="font-bold mb-1"><i class="fas fa-exclamation-circle mr-1"></i> Vui lòng kiểm tra lại dữ liệu:</p>
@@ -413,7 +415,7 @@ function marketingEventsPage() {
                                                 </button>
                                             @else
                                                 {{-- Bước 2: Đã phân bổ quà -> Nút Bàn giao cho Sales --}}
-                                                <form method="POST" action="{{ route('marketing-requests.status.update', $marketingRequest) }}" class="w-full">
+                                                <form data-ajax-swap method="POST" action="{{ route('marketing-requests.status.update', $marketingRequest) }}" class="w-full">
                                                     @csrf
                                                     <input type="hidden" name="status" value="completed">
                                                     <input type="hidden" name="comment" value="Đã chuẩn bị và bàn giao quà tặng đầy đủ cho Sales.">
@@ -857,7 +859,7 @@ function marketingEventsPage() {
                                 <td class="px-4 py-3 text-center whitespace-nowrap">
                                     <div class="flex items-center justify-center gap-1">
                                         @if($req->status === 'pending_approval' && (auth()->user()->hasRole('super_admin') || auth()->user()->hasRole('director')))
-                                            <form action="{{ route('marketing-requests.status.update', $req) }}" method="POST" class="inline">
+                                            <form data-ajax-swap action="{{ route('marketing-requests.status.update', $req) }}" method="POST" class="inline">
                                                 @csrf
                                                 <input type="hidden" name="status" value="pending_payment">
                                                 <button type="submit" onclick="return confirm('BOD duyệt chi khoản thanh toán này sang Kế toán?')"
@@ -865,7 +867,7 @@ function marketingEventsPage() {
                                                     <i class="fas fa-check mr-1"></i>Duyệt chi
                                                 </button>
                                             </form>
-                                            <form action="{{ route('marketing-requests.status.update', $req) }}" method="POST" class="inline">
+                                            <form data-ajax-swap action="{{ route('marketing-requests.status.update', $req) }}" method="POST" class="inline">
                                                 @csrf
                                                 <input type="hidden" name="status" value="rejected">
                                                 <button type="submit" onclick="return confirm('Từ chối yêu cầu thanh toán này?')"
@@ -874,7 +876,7 @@ function marketingEventsPage() {
                                                 </button>
                                             </form>
                                         @elseif($req->status === 'pending_payment' && (auth()->user()->hasRole('super_admin') || auth()->user()->hasRole('accountant')))
-                                            <form action="{{ route('marketing-requests.status.update', $req) }}" method="POST" class="inline">
+                                            <form data-ajax-swap action="{{ route('marketing-requests.status.update', $req) }}" method="POST" class="inline">
                                                 @csrf
                                                 <input type="hidden" name="status" value="completed">
                                                 <button type="submit" onclick="return confirm('Xác nhận Kế toán đã chuyển khoản / giải ngân tiền?')"
@@ -1019,6 +1021,12 @@ function marketingEventsPage() {
                                             {{ $event->variance_amount > 0 ? '▲ Thiếu ' . number_format($event->variance_amount) . ' đ' : '▼ Dư ' . number_format(abs($event->variance_amount)) . ' đ' }}
                                         </div>
                                     @endif
+                                    @if($event->variance_funding_source === \App\Models\MarketingEvent::VARIANCE_SALES_MARGIN)
+                                        <div class="mt-0.5 inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300"
+                                             title="Kế toán lưu ý: phần chênh lệch trừ vào margin của Sales này">
+                                            Trừ margin: {{ $event->variance_sales_name ?: 'chưa ghi tên Sales' }}
+                                        </div>
+                                    @endif
                                 @else
                                     <span class="text-xs text-gray-400 italic">Chưa chốt</span>
                                 @endif
@@ -1050,6 +1058,7 @@ function marketingEventsPage() {
                                             'budget' => (float)$event->budget,
                                             'actual_cost' => (float)$event->actual_cost,
                                             'variance_funding_source' => $event->variance_funding_source,
+                                            'variance_sales_name' => $event->variance_sales_name,
                                             'completion_note' => $event->completion_note,
                                             'funding_sources' => $event->funding_sources,
                                             'actual_funding_sources' => $event->actual_funding_sources,
@@ -1073,7 +1082,7 @@ function marketingEventsPage() {
                                     @endphp
 
                                     @if($canApprove)
-                                    <form action="{{ route('marketing-events.approve', $event) }}" method="POST" class="inline">
+                                    <form data-ajax-swap action="{{ route('marketing-events.approve', $event) }}" method="POST" class="inline">
                                         @csrf
                                         <button type="submit" 
                                             onclick="return confirm('Duyệt ngân sách sự kiện này?')"
@@ -1954,7 +1963,7 @@ function marketingEventsPage() {
                 <div class="bg-gradient-to-r from-emerald-50 to-teal-50 p-4 rounded-xl border border-emerald-200">
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <span class="text-xs font-bold text-gray-500 uppercase block">Ngân sách dự toán ban đầu:</span>
+                            <span class="text-xs font-bold text-gray-500 uppercase block">Đề xuất chi phí đã duyệt:</span>
                             <span class="text-lg font-bold text-gray-800" x-text="formatMoneyNumber(completeData.budget) + ' đ'"></span>
                         </div>
                         <div>
@@ -2034,9 +2043,18 @@ function marketingEventsPage() {
                             <option value="Đàm phán Hãng hỗ trợ thêm">Đàm phán Hãng hỗ trợ thanh toán thêm</option>
                             <option value="Quỹ Marketing nội bộ dự phòng">Trích từ Quỹ Marketing dự phòng của năm</option>
                             <option value="Quỹ Công đoàn hỗ trợ">Trích từ Quỹ Công đoàn hỗ trợ</option>
+                            <option value="Trừ vào Margin Sales">Trừ vào Margin Sales</option>
                             <option value="Hoàn trả quỹ hãng / chuyển kỳ sau">Hoàn trả nguồn tài trợ / Chuyển sang sự kiện sau</option>
                             <option value="Khác">Khác (Ghi chú chi tiết bên dưới)</option>
                         </select>
+                        <div x-show="completeData.varianceSource === 'Trừ vào Margin Sales'" class="mt-2">
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Trừ margin của Sales nào? <span class="text-red-500">*</span></label>
+                            <input type="text" name="variance_sales_name" x-model="completeData.varianceSalesName"
+                                   :disabled="completeData.varianceSource !== 'Trừ vào Margin Sales'"
+                                   :required="completeData.varianceSource === 'Trừ vào Margin Sales'"
+                                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-purple-400"
+                                   placeholder="Nhập tên Sales để Kế toán lưu ý">
+                        </div>
                     </div>
                 </div>
 
@@ -2062,3 +2080,6 @@ function marketingEventsPage() {
 </div>
 @endsection
 
+@push('scripts')
+@include('marketing-events.partials.ajax-swap')
+@endpush

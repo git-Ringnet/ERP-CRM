@@ -572,6 +572,7 @@ class PurchaseOrderRequestController extends Controller
         $baseCurrencyId = \App\Models\Currency::getBaseCurrencyId();
         $draftPos = PurchaseOrder::where('status', 'draft')
             ->with(['supplier', 'items.saleOrderRequestItem.saleOrderRequest.sale', 'currency', 'creator'])
+            ->orderBy('updated_at', 'desc')
             ->orderBy('created_at', 'desc')
             ->get();
 
@@ -1028,10 +1029,13 @@ class PurchaseOrderRequestController extends Controller
                 $otherPo->delete();
             }
 
-            // Cập nhật lại tổng tiền cho đơn chính
+            // Cập nhật lại tổng tiền cho đơn chính và đánh dấu vừa gộp để nằm lên đầu danh sách (PUR-GRP-009)
+            $mergeTag = '[Vừa gộp lúc ' . now()->format('d/m/Y H:i') . ' từ: ' . implode(', ', $mergedPoCodes) . ']';
+            $mainPo->note = $mainPo->note ? trim($mergeTag . "\n" . $mainPo->note) : $mergeTag;
             $mainPo->load(['items', 'currency']);
             $mainPo->calculateTotals();
             $mainPo->updateDebt();
+            $mainPo->updated_at = now();
             $mainPo->save();
 
             DB::commit();

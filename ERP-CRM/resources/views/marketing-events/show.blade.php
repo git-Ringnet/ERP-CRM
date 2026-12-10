@@ -33,7 +33,7 @@
     $effectiveActualCost = $marketingEvent->actual_cost ?? $actualPaymentsCost;
 @endphp
 
-<div class="space-y-5" x-data="{ 
+<div id="mkt-page-root" class="space-y-5" x-data="{ 
     showReject: new URLSearchParams(window.location.search).get('reject') === '1',
     showCompleteModal: false,
     completeData: {
@@ -44,6 +44,7 @@
         actualCost: '{{ (int)($marketingEvent->actual_cost ?? $effectiveActualCost ?? 0) }}',
         sources: {{ Js::from(!empty($marketingEvent->funding_sources) ? $marketingEvent->funding_sources : [['name' => $marketingEvent->vendor?->name ?? 'Hãng tài trợ', 'type' => 'brand', 'planned_amount' => $marketingEvent->budget ?? 0, 'actual_amount' => $marketingEvent->budget ?? 0]]) }},
         varianceSource: '{{ $marketingEvent->variance_funding_source ?? 'Ngân sách công ty bù thêm' }}',
+        varianceSalesName: {{ Js::from($marketingEvent->variance_sales_name ?? '') }},
         note: '{{ addslashes($marketingEvent->completion_note ?? '') }}'
     },
     formatMoneyNumber(val) {
@@ -250,7 +251,7 @@
                 @endif
 
                 @if($marketingEvent->status === 'pending' && $canApprove)
-                    <form action="{{ route('marketing-events.approve', $marketingEvent) }}" method="POST" class="inline">
+                    <form data-ajax-swap action="{{ route('marketing-events.approve', $marketingEvent) }}" method="POST" class="inline">
                         @csrf
                         <button type="submit"
                             onclick="return confirm('Duyệt ngân sách sự kiện này?')"
@@ -273,7 +274,7 @@
 
         {{-- Reject form (slide down) --}}
         <div x-show="showReject" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 -translate-y-2" x-transition:enter-end="opacity-100 translate-y-0" class="border-t border-red-100 bg-red-50 px-5 py-4">
-            <form action="{{ route('marketing-events.reject', $marketingEvent) }}" method="POST" class="flex gap-3 items-end">
+            <form data-ajax-swap action="{{ route('marketing-events.reject', $marketingEvent) }}" method="POST" class="flex gap-3 items-end">
                 @csrf
                 <div class="flex-1">
                     <label class="block text-xs font-semibold text-red-700 mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>Lý do từ chối (bắt buộc)</label>
@@ -498,7 +499,14 @@
                 <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 space-y-3">
                     <h3 class="text-sm font-bold text-gray-500 uppercase tracking-wider border-b border-gray-100 pb-3 flex items-center justify-between">
                         <span><i class="fas fa-coins mr-2 text-emerald-500"></i>Nguồn ngân sách dự kiến</span>
-                        <span class="text-violet-700 normal-case">{{ number_format($marketingEvent->budget ?? 0) }} đ</span>
+                        @php
+                            $planCommitted = collect(is_array($marketingEvent->funding_sources) ? $marketingEvent->funding_sources : [])
+                                ->sum(fn ($f) => (float) ($f['planned_amount'] ?? 0));
+                        @endphp
+                        <span class="normal-case text-xs font-semibold text-gray-600 text-right">
+                            Cam kết tài trợ: <span class="text-amber-700">{{ number_format($planCommitted) }} đ</span>
+                            · Đề xuất chi phí: <span class="text-violet-700">{{ number_format($marketingEvent->budget ?? 0) }} đ</span>
+                        </span>
                     </h3>
                     @if(!empty($marketingEvent->funding_sources) && is_array($marketingEvent->funding_sources))
                         <div class="divide-y divide-gray-100 text-sm">
@@ -648,10 +656,20 @@
                     @endif
                 </div>
 
-                {{-- 3 Thẻ chỉ số --}}
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
+                {{-- Thẻ chỉ số: 3 con số tách biệt (Hãng/nguồn cam kết, Đề xuất chi phí với Công ty, Thực tế) + chênh lệch --}}
+                @php
+                    $totalCommitted = collect(is_array($marketingEvent->funding_sources) ? $marketingEvent->funding_sources : [])
+                        ->sum(fn ($f) => (float) ($f['planned_amount'] ?? 0));
+                @endphp
+                <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
+                    <div class="relative overflow-hidden bg-gradient-to-br from-amber-50 to-yellow-100 rounded-2xl p-5 text-center border border-amber-100">
+                        <div class="text-xs text-amber-600 font-bold uppercase tracking-wider mb-1">Hãng / nguồn cam kết tài trợ</div>
+                        <div class="text-3xl font-black text-amber-700">{{ number_format($totalCommitted) }}</div>
+                        <div class="text-xs text-amber-500 mt-1">VND</div>
+                    </div>
+
                     <div class="relative overflow-hidden bg-gradient-to-br from-violet-50 to-purple-100 rounded-2xl p-5 text-center border border-violet-100">
-                        <div class="text-xs text-violet-500 font-bold uppercase tracking-wider mb-1">Dự toán kế hoạch đã duyệt</div>
+                        <div class="text-xs text-violet-500 font-bold uppercase tracking-wider mb-1">Đề xuất chi phí với Công ty</div>
                         <div class="text-3xl font-black text-violet-700">{{ number_format($marketingEvent->budget) }}</div>
                         <div class="text-xs text-violet-400 mt-1">VND</div>
                     </div>
@@ -704,7 +722,8 @@
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-gray-100">
-                                    @php $totPlan = max(1, $marketingEvent->budget ?? 0); @endphp
+                                    {{-- Tỷ trọng theo tổng cam kết (không theo đề xuất chi phí) --}}
+                                    @php $totPlan = max(1, collect($marketingEvent->funding_sources)->sum(fn ($x) => (float) ($x['planned_amount'] ?? 0))); @endphp
                                     @foreach($marketingEvent->funding_sources as $f)
                                         @php
                                             $pAmt = (float)($f['planned_amount'] ?? 0);
@@ -794,6 +813,9 @@
                                 <i class="fas fa-check-circle text-emerald-500 mr-1"></i>
                                 {{ $marketingEvent->variance_funding_source ?: 'Ngân sách công ty bù thêm' }}
                             </span>
+                            @if($marketingEvent->variance_sales_name)
+                                <span class="text-amber-700 font-semibold mt-0.5 block">Sales: {{ $marketingEvent->variance_sales_name }}</span>
+                            @endif
                         </div>
                         <div>
                             <span class="text-gray-500 block">Người xác nhận nghiệm thu:</span>
@@ -941,6 +963,7 @@
                                                 class="w-full border border-gray-300 rounded-lg px-2 py-1 bg-white text-xs">
                                                 <option value="technical">Technical Team</option>
                                                 <option value="sales">Sales Team</option>
+                                                <option value="accounting">Team Kế toán</option>
                                                 <option value="other">Team khác (Nhập tay)</option>
                                             </select>
                                         </div>
@@ -1694,7 +1717,7 @@
 
                                         {{-- 2. Xác nhận hoàn thành công việc (Bao gồm slide check cho Speaker) --}}
                                         <div class="pt-2 border-t border-gray-200/60">
-                                            <form :action="'/marketing-requests/' + currentRequest.id + '/status'" method="POST" enctype="multipart/form-data" class="space-y-2">
+                                            <form data-ajax-swap :action="'/marketing-requests/' + currentRequest.id + '/status'" method="POST" enctype="multipart/form-data" class="space-y-2">
                                                 @csrf
 
                                                 {{-- Nếu chưa được gán PIC, PIC được gán bấm accept --}}
@@ -1775,7 +1798,7 @@
                                             <template x-if="currentRequest.status === 'pending_approval'">
                                                 <div class="pt-2 border-t border-gray-200/60 space-y-2">
                                                     <span class="block text-[10px] font-bold text-gray-500 uppercase">Phê duyệt chi / Duyệt công tác (BOD)</span>
-                                                    <form :action="'/marketing-requests/' + currentRequest.id + '/status'" method="POST" class="flex gap-2">
+                                                    <form data-ajax-swap :action="'/marketing-requests/' + currentRequest.id + '/status'" method="POST" class="flex gap-2">
                                                         @csrf
                                                         <input type="text" name="comment" placeholder="Ý kiến chỉ đạo..." class="flex-1 text-xs border border-gray-300 rounded-lg px-2 py-1">
                                                         
@@ -1799,7 +1822,7 @@
                                             <template x-if="currentRequest.status === 'pending_payment'">
                                                 <div class="pt-2 border-t border-gray-200/60">
                                                     <span class="block text-[10px] font-bold text-gray-500 uppercase mb-1">Xác nhận chi tiền (Kế toán)</span>
-                                                    <form :action="'/marketing-requests/' + currentRequest.id + '/status'" method="POST" class="flex gap-2">
+                                                    <form data-ajax-swap :action="'/marketing-requests/' + currentRequest.id + '/status'" method="POST" class="flex gap-2">
                                                         @csrf
                                                         <input type="hidden" name="status" value="completed">
                                                         <input type="text" name="comment" placeholder="Mã phiếu chi / Chứng từ giao dịch..." class="flex-1 text-xs border border-gray-300 rounded-lg px-2 py-1">
@@ -2038,7 +2061,7 @@
                 <div class="p-4 bg-emerald-50/60 rounded-xl border border-emerald-100">
                     <div class="grid grid-cols-2 gap-4">
                         <div>
-                            <span class="text-xs font-semibold text-emerald-800 uppercase block">Dự toán đã duyệt</span>
+                            <span class="text-xs font-semibold text-emerald-800 uppercase block">Đề xuất chi phí đã duyệt</span>
                             <span class="text-lg font-black text-emerald-950 block mt-0.5" x-text="formatMoneyNumber(completeData.budget) + ' đ'"></span>
                         </div>
                         <div>
@@ -2118,9 +2141,18 @@
                             <option value="Đàm phán Hãng hỗ trợ thêm">Đàm phán Hãng hỗ trợ thanh toán thêm</option>
                             <option value="Quỹ Marketing nội bộ dự phòng">Trích từ Quỹ Marketing dự phòng của năm</option>
                             <option value="Quỹ Công đoàn hỗ trợ">Trích từ Quỹ Công đoàn hỗ trợ</option>
+                            <option value="Trừ vào Margin Sales">Trừ vào Margin Sales</option>
                             <option value="Hoàn trả quỹ hãng / chuyển kỳ sau">Hoàn trả nguồn tài trợ / Chuyển sang sự kiện sau</option>
                             <option value="Khác">Khác (Ghi chú chi tiết bên dưới)</option>
                         </select>
+                        <div x-show="completeData.varianceSource === 'Trừ vào Margin Sales'" class="mt-2">
+                            <label class="block text-xs font-bold text-gray-700 mb-1">Trừ margin của Sales nào? <span class="text-red-500">*</span></label>
+                            <input type="text" name="variance_sales_name" x-model="completeData.varianceSalesName"
+                                   :disabled="completeData.varianceSource !== 'Trừ vào Margin Sales'"
+                                   :required="completeData.varianceSource === 'Trừ vào Margin Sales'"
+                                   class="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs focus:ring-2 focus:ring-purple-400"
+                                   placeholder="Nhập tên Sales để Kế toán lưu ý">
+                        </div>
                     </div>
                 </div>
 
@@ -2148,7 +2180,7 @@
 
 @push('scripts')
 <script>
-document.addEventListener('DOMContentLoaded', function () {
+function initEventCustomerPicker() {
   const eventId = @json($marketingEvent->id);
   const searchEl = document.getElementById(`customerSearch-${eventId}`);
   const listEl = document.getElementById(`customerList-${eventId}`);
@@ -2322,9 +2354,12 @@ document.addEventListener('DOMContentLoaded', function () {
   renderSelectedSummary();
   updateCount();
   updateSelectAllState();
-});
+}
+document.addEventListener('DOMContentLoaded', initEventCustomerPicker);
+// Gắn lại sau khi nội dung được cập nhật bằng AJAX (partials/ajax-swap)
+document.addEventListener('mkt:content-swapped', initEventCustomerPicker);
 
-document.addEventListener('DOMContentLoaded', function () {
+function initEventBulkCustomerStatus() {
   const eventId = @json($marketingEvent->id);
   const bulkSelectAll = document.getElementById(`bulkSelectAllCustomers-${eventId}`);
   const bulkInputs = document.getElementById(`bulkCustomerStatusInputs-${eventId}`);
@@ -2375,6 +2410,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
   refreshSelectAllState();
   refreshBulkInputs();
-});
+}
+document.addEventListener('DOMContentLoaded', initEventBulkCustomerStatus);
+// Gắn lại sau khi nội dung được cập nhật bằng AJAX (partials/ajax-swap)
+document.addEventListener('mkt:content-swapped', initEventBulkCustomerStatus);
 </script>
+@include('marketing-events.partials.ajax-swap')
 @endpush

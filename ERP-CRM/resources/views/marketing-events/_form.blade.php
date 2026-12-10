@@ -50,6 +50,10 @@
     selectedVendors: {{ json_encode($currentVendorIds) }},
     availableFunds: {{ json_encode($availableFundsList) }},
     fundingSources: {{ json_encode($initialFundingSources) }},
+    // 3 con số tách biệt: (1) hãng/nguồn cam kết, (2) đề xuất chi phí với Công ty (budget), (3) thực tế (khi nghiệm thu)
+    proposedBudget: {{ (int) round((float) old('budget', $marketingEvent->budget ?? 0)) }},
+    // Sự kiện mới chưa nhập đề xuất: tạm điền theo tổng cam kết cho tới khi người dùng tự nhập
+    budgetTouched: {{ (float) old('budget', $marketingEvent->budget ?? 0) > 0 ? 'true' : 'false' }},
     
     toggleVendor(id) {
         id = parseInt(id);
@@ -106,12 +110,22 @@
         const num = parseFloat(str) || 0;
         return (num < 0 ? '-' : '') + new Intl.NumberFormat('en-US').format(Math.abs(Math.round(num)));
     },
-    recalculateBudget() {
+    totalCommitted() {
         let total = 0;
         this.fundingSources.forEach(s => {
-            const val = parseFloat((s.planned_amount + '').replace(/[^\d.]/g, '')) || 0;
-            total += val;
+            total += parseFloat((s.planned_amount + '').replace(/[^\d.]/g, '')) || 0;
         });
+        return total;
+    },
+    onBudgetInput(val) {
+        this.budgetTouched = true;
+        this.proposedBudget = parseFloat((val + '').replace(/[^\d]/g, '')) || 0;
+    },
+    recalculateBudget() {
+        // Không ghi đè đề xuất chi phí khi người dùng đã tự nhập
+        if (this.budgetTouched) return;
+        const total = this.totalCommitted();
+        this.proposedBudget = total;
         const rawBudgetInput = document.querySelector('input[type=hidden][name=budget]');
         const displayBudgetInput = document.querySelector('input[data-money-display=budget]');
         if (rawBudgetInput) rawBudgetInput.value = total;
@@ -521,7 +535,7 @@
             {{-- Tổng Ngân sách dự toán --}}
             <div class="bg-gradient-to-r from-emerald-50 to-teal-50 p-4 rounded-xl border border-emerald-200">
                 <label class="block text-xs font-bold text-emerald-900 uppercase tracking-wider mb-1">
-                    <i class="fas fa-wallet mr-1"></i> Tổng Ngân sách dự toán (VND) <span class="text-red-500">*</span>
+                    <i class="fas fa-wallet mr-1"></i> Đề xuất chi phí sự kiện với Công ty (VND) <span class="text-red-500">*</span>
                 </label>
                 <input type="hidden" name="budget"
                     value="{{ old('budget', isset($marketingEvent) ? (string) ((int) round((float) $marketingEvent->budget)) : '0') }}"
@@ -532,8 +546,21 @@
                     name="budget_display"
                     value="{{ old('budget', isset($marketingEvent) ? number_format((float) $marketingEvent->budget, 0, '.', ',') : '0') }}"
                     data-money-display="budget"
+                    @input="onBudgetInput($event.target.value)"
                     class="w-full border border-emerald-300 bg-white rounded-lg px-3 py-2 text-base font-black text-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-400 @error('budget') border-red-400 @enderror">
-                <p class="text-[11px] text-emerald-700 mt-1">Tự động đồng bộ từ tổng số tiền cam kết của các nguồn tài trợ ở trên.</p>
+                <p class="text-[11px] text-emerald-700 mt-1">Tổng chi phí dự kiến của sự kiện, con số trình Công ty duyệt. Nhập riêng, có thể khác tổng hãng/nguồn cam kết.</p>
+                <div class="mt-2 pt-2 border-t border-emerald-200 space-y-0.5 text-xs">
+                    <div class="flex justify-between text-gray-700">
+                        <span>Tổng hãng / nguồn cam kết tài trợ:</span>
+                        <strong x-text="formatMoney(totalCommitted()) + ' đ'"></strong>
+                    </div>
+                    <div class="flex justify-between"
+                         :class="proposedBudget - totalCommitted() > 0 ? 'text-rose-700' : 'text-emerald-700'">
+                        <span x-text="proposedBudget - totalCommitted() > 0 ? 'Phần Công ty / nguồn khác phải bù:' : 'Tài trợ dư so với đề xuất:'"></span>
+                        <strong x-text="formatMoney(Math.abs(proposedBudget - totalCommitted())) + ' đ'"></strong>
+                    </div>
+                    <p class="text-[10px] text-gray-500 pt-0.5">Chi phí thực tế sẽ nhập riêng khi Hoàn thành &amp; Nghiệm thu sự kiện.</p>
+                </div>
                 @error('budget')<p class="text-red-500 text-xs mt-1">{{ $message }}</p>@enderror
             </div>
 

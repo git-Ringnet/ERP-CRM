@@ -1397,17 +1397,24 @@
                 @foreach($draftPos as $po)
                     @php
                         $draftItemsSearch = '';
+                        $draftEuList = collect();
                         foreach($po->items as $it) {
                             $sori = $it->saleOrderRequestItem;
+                            $itEu = $sori?->eu_name_mst ?: ($sori?->saleOrderRequest?->sale?->eu_name ?: null);
+                            if ($itEu) {
+                                $draftEuList->push($itEu);
+                            }
                             // Tìm được PO nháp theo S/N, Part Number, EU (dòng đã gom vào nháp không còn ở tab Cần đặt)
                             $draftItemsSearch .= ' ' . ($it->product_name ?? '') . ' ' . ($sori?->saleOrderRequest?->sale?->code ?? '') . ' ' . ($sori?->si_name ?? '')
                                 . ' ' . ($it->serial_number ?? '') . ' ' . ($sori?->serial_number ?? '') . ' ' . ($sori?->part_number ?? '')
                                 . ' ' . ($sori?->eu_name_mst ?? '') . ' ' . ($sori?->saleOrderRequest?->sale?->eu_name ?? '') . ' ' . ($sori?->saleOrderRequest?->code ?? '');
                         }
+                        $draftEuList = $draftEuList->unique()->values();
+                        $isJustMerged = str_contains((string) $po->note, '[Vừa gộp');
                         $draftSearchStr = Str::slug($po->code . ' ' . ($po->supplier->name ?? '') . ' ' . ($po->creator->name ?? '') . ' ' . ($po->note ?? '') . $draftItemsSearch, ' ')
                             . ' ' . mb_strtolower($po->code . ' ' . ($po->supplier->name ?? '') . ' ' . ($po->creator->name ?? '') . ' ' . ($po->note ?? '') . $draftItemsSearch);
                     @endphp
-                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden draft-po-card transition-all duration-200"
+                    <div class="bg-white rounded-xl shadow-sm border {{ $isJustMerged ? 'border-indigo-400 ring-1 ring-indigo-200' : 'border-gray-200' }} overflow-hidden draft-po-card transition-all duration-200"
                         data-draft-id="{{ $po->id }}"
                         data-supplier-id="{{ $po->supplier_id }}"
                         data-supplier-name="{{ $po->supplier->name ?? '' }}"
@@ -1431,13 +1438,21 @@
                                         <div class="flex items-center gap-2 flex-wrap">
                                             <h2 class="text-lg font-bold text-gray-800">{{ $po->supplier->name }}</h2>
                                             <span class="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Đơn nháp</span>
+                                            @if($isJustMerged)
+                                                <span class="bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">Vừa gộp</span>
+                                            @endif
                                             
                                             <!-- Summary badge when collapsed -->
                                             <span x-show="!expanded" x-cloak class="bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-semibold px-2 py-0.5 rounded-lg flex items-center gap-1 transition-all">
                                                 <i class="fas fa-box text-[9px]"></i> {{ $po->items->count() }} sản phẩm | ${{ number_format($po->total_foreign ?: $po->subtotal, 2) }}
                                             </span>
                                         </div>
-                                        <p class="text-xs text-gray-500">Mã tạm: <span class="font-semibold">{{ $po->code }}</span> | Người tạo: {{ $po->creator->name ?? 'N/A' }} | Ngày: {{ $po->created_at->format('d/m/Y H:i') }}</p>
+                                        <p class="text-xs text-gray-500">
+                                            Mã tạm: <span class="font-semibold">{{ $po->code }}</span> | Người tạo: {{ $po->creator->name ?? 'N/A' }} | Ngày: {{ $po->created_at->format('d/m/Y H:i') }}
+                                            @if($draftEuList->isNotEmpty())
+                                                | <span class="font-medium text-gray-700">EU: {{ $draftEuList->implode(', ') }}</span>
+                                            @endif
+                                        </p>
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-2" @click.stop>
@@ -1469,6 +1484,7 @@
                                                 <th class="px-6 py-3">Sản phẩm / Part Number</th>
                                                 <th class="px-6 py-3">Mã SO</th>
                                                 <th class="px-6 py-3">Khách hàng / Partner</th>
+                                                <th class="px-6 py-3">End User (EU)</th>
                                                 <th class="px-6 py-3">S/N (Nếu có)</th>
                                                 <th class="px-6 py-3 text-center">Số lượng</th>
                                                 <th class="px-6 py-3 text-right">Đơn giá (USD)</th>
@@ -1483,6 +1499,7 @@
                                                     $pr = $prItem?->saleOrderRequest;
                                                     $displayCode = ($pr?->sale && $pr->sale->code) ? $pr->sale->code : ($pr?->code ?? 'N/A');
                                                     $partnerName = $prItem?->si_name ?: ($pr?->sale?->si_name_en ?: $pr?->sale?->customer?->name_en ?: ($pr?->sale?->customer_name ?: '-'));
+                                                    $euName = $prItem?->eu_name_mst ?: ($pr?->sale?->eu_name ?: ($pr?->sale?->project?->eu_name_vi ?: '-'));
                                                 @endphp
                                                 <tr class="hover:bg-gray-50 transition-colors">
                                                     <td class="px-6 py-4">
@@ -1500,6 +1517,9 @@
                                                     </td>
                                                     <td class="px-6 py-4 text-gray-600 text-xs">
                                                         {{ $partnerName }}
+                                                    </td>
+                                                    <td class="px-6 py-4 text-gray-700 text-xs font-medium">
+                                                        {{ $euName }}
                                                     </td>
                                                     <td class="px-6 py-4 text-xs font-mono text-gray-700">
                                                         @if($prItem?->serial_number)
@@ -1531,7 +1551,7 @@
                                             @endforeach
                                             <!-- Total Row -->
                                             <tr class="bg-teal-50/20 font-bold border-t border-gray-100">
-                                                <td colspan="4" class="px-6 py-4 text-right text-gray-500 text-xs">TỔNG ĐƠN HÀNG:</td>
+                                                <td colspan="5" class="px-6 py-4 text-right text-gray-500 text-xs">TỔNG ĐƠN HÀNG:</td>
                                                 <td class="px-6 py-4 text-center text-gray-800">{{ number_format($po->items->sum('quantity'), 0) }}</td>
                                                 <td></td>
                                                 <td class="px-6 py-4 text-right text-teal-700 font-mono text-base">${{ number_format($po->total_foreign ?: $po->subtotal, 2) }}</td>

@@ -4819,6 +4819,48 @@ class SaleController extends Controller
     }
 
     /**
+     * Chuẩn hoá hạn S/N về Y-m-d (ô ngày trên form chỉ nhận định dạng này).
+     * Hỗ trợ: ngày dạng số của Excel, Y-m-d, d/m/Y, d-m-Y, d.m.Y (ưu tiên ngày/tháng/năm kiểu VN).
+     * Không đọc được thì trả về chuỗi rỗng.
+     */
+    private function normalizeSerialExpDate($raw): string
+    {
+        if ($raw instanceof \DateTimeInterface) {
+            return $raw->format('Y-m-d');
+        }
+        $raw = trim((string) $raw);
+        if ($raw === '') {
+            return '';
+        }
+
+        // Ô ngày trong Excel được đọc ra dạng số ngày (VD 47118 = 2028-12-31)
+        if (is_numeric($raw)) {
+            $num = (float) $raw;
+            if ($num > 20000 && $num < 80000) {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($num)->format('Y-m-d');
+            }
+            return '';
+        }
+
+        // Bỏ phần giờ nếu có (VD "2028-12-31 00:00:00")
+        $datePart = preg_split('/[\sT]+/', $raw)[0];
+
+        foreach (['Y-m-d', 'Y/m/d', 'd/m/Y', 'd-m-Y', 'd.m.Y', 'j/n/Y', 'j-n-Y', 'd/m/y'] as $fmt) {
+            $dt = \DateTime::createFromFormat('!' . $fmt, $datePart);
+            $errors = \DateTime::getLastErrors();
+            if ($dt && (!$errors || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                return $dt->format('Y-m-d');
+            }
+        }
+
+        try {
+            return \Carbon\Carbon::parse($raw)->format('Y-m-d');
+        } catch (\Exception $e) {
+            return '';
+        }
+    }
+
+    /**
      * Parse file Excel, CSV, TXT hoặc nội dung dán trực tiếp để lấy danh sách số S/N và hạn dùng cho yêu cầu đặt hàng
      */
     public function parseOrderRequestSerials(Request $request)
@@ -4849,7 +4891,8 @@ class SaleController extends Controller
                             $expIdx = false;
 
                             foreach ($headers as $idx => $h) {
-                                $hClean = strtoupper(trim(preg_replace('/[\x00-\x1F\x7F\xEF\xBB\xBF\xC2\xA0]/u', '', (string)$h)));
+                                // mb_strtoupper: strtoupper không đổi chữ có dấu ("Hạn" -> "HạN") nên không khớp "HẠN"
+                                $hClean = mb_strtoupper(trim(preg_replace('/[\x00-\x1F\x7F\xEF\xBB\xBF\xC2\xA0]/u', '', (string)$h)), 'UTF-8');
                                 if ($partIdx === false && (str_contains($hClean, 'PART') || str_contains($hClean, 'P/N') || str_contains($hClean, 'MODEL') || str_contains($hClean, 'MÃ SP') || str_contains($hClean, 'PRODUCT') || str_contains($hClean, 'MÃ HÀNG'))) {
                                     $partIdx = $idx;
                                 }
@@ -4894,16 +4937,7 @@ class SaleController extends Controller
 
                                 $exp = '';
                                 if ($expIdx !== false && isset($row[$expIdx])) {
-                                    $rawDate = trim((string)$row[$expIdx]);
-                                    if ($rawDate) {
-                                        try {
-                                            $exp = \Carbon\Carbon::parse($rawDate)->format('Y-m-d');
-                                        } catch (\Exception $e) {
-                                            if (is_numeric($rawDate) && $rawDate > 25000 && $rawDate < 60000) {
-                                                $exp = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float)$rawDate)->format('Y-m-d');
-                                            }
-                                        }
-                                    }
+                                    $exp = $this->normalizeSerialExpDate($row[$expIdx]);
                                 }
 
                                 $parsedRows[] = [
@@ -4931,7 +4965,7 @@ class SaleController extends Controller
                         $parsedRows[] = [
                             'part_number' => strtoupper($parts[0]),
                             'serial' => $parts[1],
-                            'exp_date' => isset($parts[2]) ? $parts[2] : '',
+                            'exp_date' => isset($parts[2]) ? $this->normalizeSerialExpDate($parts[2]) : '',
                         ];
                     } elseif (count($parts) === 1 && !empty($parts[0])) {
                         $parsedRows[] = [
@@ -4955,7 +4989,7 @@ class SaleController extends Controller
                     $parsedRows[] = [
                         'part_number' => strtoupper($parts[0]),
                         'serial' => $parts[1],
-                        'exp_date' => isset($parts[2]) ? $parts[2] : '',
+                        'exp_date' => isset($parts[2]) ? $this->normalizeSerialExpDate($parts[2]) : '',
                     ];
                 } elseif (count($parts) === 1 && !empty($parts[0])) {
                     $parsedRows[] = [
