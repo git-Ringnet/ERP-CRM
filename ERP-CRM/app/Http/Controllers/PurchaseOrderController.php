@@ -1875,7 +1875,7 @@ class PurchaseOrderController extends Controller
         $this->authorize('update', $item->purchaseOrder);
 
         if ($item->purchaseOrder?->status === 'cancelled') {
-            return back()->with('error', 'PO đã hủy, không thể cập nhật.');
+            return back()->withFragment('po-item-' . $item->id)->with('error', 'PO đã hủy, không thể cập nhật.');
         }
 
         $request->validate([
@@ -1920,7 +1920,7 @@ class PurchaseOrderController extends Controller
             }
         }
 
-        return back()->with('success', 'Đã tải lên license cho sản phẩm ' . $item->product_name);
+        return back()->withFragment('po-item-' . $item->id)->with('success', 'Đã tải lên license cho sản phẩm ' . $item->product_name);
     }
 
     /**
@@ -1931,7 +1931,7 @@ class PurchaseOrderController extends Controller
         $this->authorize('update', $item->purchaseOrder);
 
         if ($item->purchaseOrder?->status === 'cancelled') {
-            return back()->with('error', 'PO đã hủy, không thể cập nhật.');
+            return back()->withFragment('po-item-' . $item->id)->with('error', 'PO đã hủy, không thể cập nhật.');
         }
 
         $request->validate([
@@ -1966,11 +1966,11 @@ class PurchaseOrderController extends Controller
                     $item->update(['license_file' => json_encode($files)]);
                 }
 
-                return back()->with('success', 'Đã xóa file license thành công.');
+                return back()->withFragment('po-item-' . $item->id)->with('success', 'Đã xóa file license thành công.');
             }
         }
 
-        return back()->with('error', 'Không tìm thấy file để xóa.');
+        return back()->withFragment('po-item-' . $item->id)->with('error', 'Không tìm thấy file để xóa.');
     }
 
     /**

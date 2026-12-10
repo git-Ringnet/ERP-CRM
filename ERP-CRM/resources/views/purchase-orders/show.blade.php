@@ -799,7 +799,7 @@
                 </thead>
                 <tbody class="divide-y divide-gray-200">
                     @foreach($purchaseOrder->items as $index => $item)
-                        <tr>
+                        <tr id="po-item-{{ $item->id }}" class="scroll-mt-24 transition-colors duration-700">
                             <td class="px-4 py-3">{{ $index + 1 }}</td>
                             <td class="px-4 py-3">
                                 <div class="font-medium text-gray-900">{{ $item->product_name }}</div>
@@ -1476,6 +1476,31 @@ document.addEventListener('DOMContentLoaded', function() {
                     }, 300);
                 }
             }
+        </script>
+        <script>
+            // Sau upload / xoá license: trang quay về đúng dòng sản phẩm (#po-item-...), làm nổi dòng đó
+            // và hiện thông báo nhỏ tại chỗ để không phải cuộn lên đầu trang xem kết quả
+            document.addEventListener('DOMContentLoaded', function () {
+                if (!location.hash.startsWith('#po-item-')) return;
+                const row = document.querySelector(location.hash);
+                if (!row) return;
+                row.scrollIntoView({ block: 'center' });
+                row.classList.add('bg-emerald-50');
+                setTimeout(() => row.classList.remove('bg-emerald-50'), 2500);
+
+                const msg = @json(session('success') ?: session('error'));
+                if (msg) {
+                    const isError = @json((bool) session('error') && !session('success'));
+                    const toast = document.createElement('div');
+                    toast.className = 'fixed bottom-6 right-6 z-50 px-4 py-3 rounded-lg shadow-lg text-sm font-medium text-white '
+                        + (isError ? 'bg-red-600' : 'bg-emerald-600');
+                    toast.textContent = msg;
+                    document.body.appendChild(toast);
+                    setTimeout(() => toast.remove(), 4000);
+                }
+                // Bỏ hash để F5 không nhảy lại
+                history.replaceState(null, '', location.pathname + location.search);
+            });
         </script>
     @endpush
 
