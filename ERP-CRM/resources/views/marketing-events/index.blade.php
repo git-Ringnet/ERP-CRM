@@ -1240,9 +1240,9 @@ function marketingEventsPage() {
                                 @endif
                             </td>
                             <td class="px-4 py-2.5 text-purple-700 font-medium">{{ $fund->name }}</td>
-                            <td class="px-4 py-2.5 text-center text-gray-600">{{ $fund->quarter }} - {{ $fund->year }}</td>
-                            <td class="px-4 py-2.5 text-right font-semibold text-gray-800">{{ number_format($fund->amount) }} đ</td>
-                            <td class="px-4 py-2.5 text-right text-red-600">{{ number_format($fund->used_amount) }} đ</td>
+                            <td class="px-4 py-2.5 text-center text-gray-600 whitespace-nowrap">{{ $fund->quarter }} - {{ $fund->year }}</td>
+                            <td class="px-4 py-2.5 text-right font-semibold text-gray-800 whitespace-nowrap">{{ number_format($fund->amount) }} đ</td>
+                            <td class="px-4 py-2.5 text-right text-red-600 whitespace-nowrap">{{ number_format($fund->used_amount) }} đ</td>
                             <td class="px-4 py-2.5 text-right font-bold whitespace-nowrap">
                                 @if($fund->remaining_amount < 0)
                                     <span class="text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded text-xs inline-flex items-center gap-1 font-black">
