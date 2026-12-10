@@ -929,83 +929,75 @@
 @push('scripts')
 <script>
     function initExpDatePicker(selectorOrElement) {
-        if (typeof flatpickr !== 'undefined') {
-            flatpickr(selectorOrElement, {
-                dateFormat: "Y-m-d",
+        if (typeof flatpickr === 'undefined') return;
+
+        // Ô hiển thị cho người dùng: dd/mm/yyyy (giống các ngày khác trên hệ thống).
+        // Ô gốc (ẩn) vẫn gửi Y-m-d lên server nên validate/lưu không đổi.
+        const parseExpDate = function (datestr) {
+            const s = String(datestr || '').trim();
+            let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+            if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+            m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/);
+            if (m) {
+                const y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+                const d = new Date(y, +m[2] - 1, +m[1]);
+                return (d.getMonth() === +m[2] - 1) ? d : undefined;
+            }
+            return undefined;
+        };
+
+        const elements = (typeof selectorOrElement === 'string')
+            ? document.querySelectorAll(selectorOrElement)
+            : [selectorOrElement];
+
+        elements.forEach(el => {
+            if (!el || el._flatpickr) return;
+
+            const fp = flatpickr(el, {
+                dateFormat: 'Y-m-d',
+                altInput: true,
+                altFormat: 'd/m/Y',
                 allowInput: true,
-                parseDate: function(datestr, format) {
-                    const matches = datestr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-                    if (matches) {
-                        return new Date(
-                            parseInt(matches[1], 10),
-                            parseInt(matches[2], 10) - 1,
-                            parseInt(matches[3], 10)
-                        );
-                    }
-                    const d = new Date(datestr);
-                    if (!isNaN(d.getTime())) {
-                        return d;
-                    }
-                    return null;
-                },
-                formatDate: function(date, format, locale) {
-                    const year = date.getFullYear();
-                    const month = String(date.getMonth() + 1).padStart(2, '0');
-                    const day = String(date.getDate()).padStart(2, '0');
-                    return `${year}-${month}-${day}`;
-                }
+                parseDate: parseExpDate,
             });
-            
-            const elements = (typeof selectorOrElement === 'string') 
-                ? document.querySelectorAll(selectorOrElement) 
-                : [selectorOrElement];
-                
-            elements.forEach(el => {
-                if (el && !el.dataset.maskBound) {
-                    el.dataset.maskBound = 'true';
-                    
-                    let prevValue = el.value || '';
-                    
-                    el.addEventListener('input', function(e) {
-                        const currentVal = this.value;
-                        if (currentVal.length < prevValue.length) {
-                            prevValue = currentVal;
-                            return;
-                        }
-                        
-                        let digits = currentVal.replace(/\D/g, '');
-                        let formatted = '';
-                        if (digits.length > 0) {
-                            formatted += digits.substring(0, 4);
-                            if (digits.length >= 4) {
-                                formatted += '-';
-                                formatted += digits.substring(4, 6);
-                                if (digits.length >= 6) {
-                                    formatted += '-';
-                                    formatted += digits.substring(6, 8);
-                                }
-                            }
-                        }
-                        
-                        this.value = formatted;
-                        prevValue = formatted;
-                    });
-                    
-                    el.addEventListener('blur', function() {
-                        prevValue = this.value;
-                    });
-                    
-                    el.addEventListener('change', function() {
-                        prevValue = this.value;
-                    });
+
+            const alt = fp.altInput;
+            if (!alt) return;
+            alt.classList.remove('exp-date-picker');
+            alt.placeholder = 'DD/MM/YYYY';
+
+            // Gõ tay: tự chèn dấu "/" theo dd/mm/yyyy
+            let prevValue = alt.value || '';
+            alt.addEventListener('input', function () {
+                const currentVal = this.value;
+                if (currentVal.length < prevValue.length) {
+                    prevValue = currentVal;
+                    return;
                 }
+                const digits = currentVal.replace(/\D/g, '').substring(0, 8);
+                let formatted = digits.substring(0, 2);
+                if (digits.length >= 2) formatted += '/' + digits.substring(2, 4);
+                if (digits.length >= 4) formatted += '/' + digits.substring(4, 8);
+                this.value = formatted;
+                prevValue = formatted;
             });
-        }
+            alt.addEventListener('blur', function () {
+                prevValue = this.value;
+                // Xoá trắng ô hiển thị thì xoá luôn giá trị gửi lên
+                if (this.value.trim() === '') fp.clear();
+            });
+        });
     }
 
     let rowIdx = {{ count($sale->items) }};
     const suppliers = @json($suppliers->map(fn($s) => ['id' => $s->id, 'name' => $s->name]));
     const orderTypes = @json(\App\Models\SaleOrderRequest::TYPES);
+
+    // Hạn S/N trả về dạng Y-m-d → hiển thị dd/mm/yyyy
+    function fmtSnExpDate(v) {
+        const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return m ? `${m[3]}/${m[2]}/${m[1]}` : (v || '');
+    }
 
     function initSearchableSelect(container, onSelect) {
         const input = container.querySelector('.searchable-input');
@@ -1875,7 +1867,7 @@
         if (targetMode === 'specific') {
             const tr = document.createElement('tr');
             const samplePills = (data.raw_items || []).slice(0, 6).map(it => 
-                `<span class="inline-block bg-gray-100 text-gray-800 text-[10px] px-1.5 py-0.5 rounded font-mono border border-gray-200">${it.serial}${it.exp_date ? ' (' + it.exp_date + ')' : ''}</span>`
+                `<span class="inline-block bg-gray-100 text-gray-800 text-[10px] px-1.5 py-0.5 rounded font-mono border border-gray-200">${it.serial}${it.exp_date ? ' (' + fmtSnExpDate(it.exp_date) + ')' : ''}</span>`
             ).join(' ');
             const moreCount = (data.raw_items || []).length > 6 ? ` <span class="text-gray-400 text-[10px]">+${data.raw_items.length - 6} nữa</span>` : '';
 
@@ -1922,7 +1914,7 @@
             const items = byPart[pn];
             const tr = document.createElement('tr');
             const samplePills = items.slice(0, 5).map(it => 
-                `<span class="inline-block bg-gray-100 text-gray-800 text-[10px] px-1.5 py-0.5 rounded font-mono border border-gray-200">${it.serial}${it.exp_date ? ' (' + it.exp_date + ')' : ''}</span>`
+                `<span class="inline-block bg-gray-100 text-gray-800 text-[10px] px-1.5 py-0.5 rounded font-mono border border-gray-200">${it.serial}${it.exp_date ? ' (' + fmtSnExpDate(it.exp_date) + ')' : ''}</span>`
             ).join(' ');
             const moreCount = items.length > 5 ? ` <span class="text-gray-400 text-[10px]">+${items.length - 5} nữa</span>` : '';
 
@@ -2013,7 +2005,9 @@
                         updatedExpInputs[targetSlot].value = item.exp_date;
                     }
                     if (item.exp_date && rowExpPicker && !rowExpPicker.value) {
-                        rowExpPicker.value = item.exp_date;
+                        // Ô có flatpickr (hiển thị dd/mm/yyyy) phải set qua setDate để ô hiển thị cập nhật theo
+                        if (rowExpPicker._flatpickr) rowExpPicker._flatpickr.setDate(item.exp_date, false);
+                        else rowExpPicker.value = item.exp_date;
                     }
                     filled++;
                 }

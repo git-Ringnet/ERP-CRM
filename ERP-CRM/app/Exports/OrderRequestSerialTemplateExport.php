@@ -10,6 +10,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 
 class OrderRequestSerialTemplateExport implements FromArray, WithHeadings, WithStyles, WithColumnWidths
 {
@@ -20,28 +21,28 @@ class OrderRequestSerialTemplateExport implements FromArray, WithHeadings, WithS
                 '1',
                 'FG-100F',
                 'FGT100FT18000001',
-                '2028-12-31',
+                '31/12/2028',
                 'Thiết bị tường lửa chính',
             ],
             [
                 '2',
                 'FG-100F',
                 'FGT100FT18000002',
-                '2028-12-31',
+                '31/12/2028',
                 'Thiết bị tường lửa dự phòng HA',
             ],
             [
                 '3',
                 'FC-10-F100F-950-02-12',
                 'FGT100FT18000001',
-                '2027-10-31',
+                '31/10/2027',
                 'License UTP gia hạn 1 năm cho SN 1',
             ],
             [
                 '4',
                 'FC-10-F100F-950-02-12',
                 'FGT100FT18000002',
-                '2027-10-31',
+                '31/10/2027',
                 'License UTP gia hạn 1 năm cho SN 2',
             ],
             [
@@ -60,7 +61,7 @@ class OrderRequestSerialTemplateExport implements FromArray, WithHeadings, WithS
             'STT',
             'Part Number / P/N (*)',
             'Serial Number (S/N) (*)',
-            'Hạn dùng (YYYY-MM-DD)',
+            'Hạn dùng (DD/MM/YYYY)',
             'Ghi chú',
         ];
     }
@@ -111,6 +112,8 @@ class OrderRequestSerialTemplateExport implements FromArray, WithHeadings, WithS
         $sheet->getStyle("A2:A{$lastRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         $sheet->getStyle("B2:C{$lastRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
         $sheet->getStyle("D2:D{$lastRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        // Cột hạn dùng để dạng chữ: giữ đúng dd/mm/yyyy, Excel không tự đổi theo định dạng máy
+        $sheet->getStyle("D2:D500")->getNumberFormat()->setFormatCode(NumberFormat::FORMAT_TEXT);
 
         return [];
     }

@@ -4845,10 +4845,18 @@ class SaleController extends Controller
         // Bỏ phần giờ nếu có (VD "2028-12-31 00:00:00")
         $datePart = preg_split('/[\sT]+/', $raw)[0];
 
-        foreach (['Y-m-d', 'Y/m/d', 'd/m/Y', 'd-m-Y', 'd.m.Y', 'j/n/Y', 'j-n-Y', 'd/m/y'] as $fmt) {
+        // Bắt đầu bằng 4 chữ số → năm trước (Y-m-d); còn lại là ngày/tháng/năm kiểu VN
+        $formats = preg_match('/^\d{4}[-\/.]/', $datePart)
+            ? ['Y-m-d', 'Y/m/d', 'Y.m.d']
+            : ['d/m/Y', 'd-m-Y', 'd.m.Y', 'j/n/Y', 'j-n-Y'];
+        foreach ($formats as $fmt) {
             $dt = \DateTime::createFromFormat('!' . $fmt, $datePart);
             $errors = \DateTime::getLastErrors();
             if ($dt && (!$errors || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                // Năm 2 chữ số (31/12/28): định dạng Y đọc ra năm 0028 → đổi thành 2028
+                if ((int) $dt->format('Y') < 100) {
+                    $dt->modify('+2000 years');
+                }
                 return $dt->format('Y-m-d');
             }
         }
