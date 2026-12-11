@@ -1617,6 +1617,9 @@
         window.addEventListener('refreshSidebarBadges', refreshSidebarBadges);
     </script>
 
+    @auth
+        @include('partials.forecast-login-reminder')
+    @endauth
     @include('partials.file-preview-modal')
     @include('partials.excel-column-filter')
     @include('partials.table-column-customizer')

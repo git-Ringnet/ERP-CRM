@@ -14,15 +14,13 @@ class RemindMonthlyForecast extends Command
 
     public function handle(): int
     {
-        if (!$this->option('force') && now()->day < 25) {
+        if (!$this->option('force') && now()->day < Project::FORECAST_REMINDER_DAY) {
             $this->info('Chưa tới ngày 25 hàng tháng, bỏ qua.');
             return 0;
         }
 
         // Chỉ nhắc dự án chưa được Sales cập nhật kể từ ngày 25 tháng này: cập nhật xong thì ngừng nhắc
-        $windowStart = now()->startOfMonth()->addDays(24)->startOfDay();
-        $projects = Project::activeForecast()
-            ->where(fn ($q) => $q->whereNull('last_sales_updated_at')->orWhere('last_sales_updated_at', '<', $windowStart))
+        $projects = Project::needsForecastReview()
             ->where(fn ($q) => $q->whereNotNull('manager_id')->orWhereNotNull('secondary_manager_id'))
             ->get(['id', 'code', 'name', 'manager_id', 'secondary_manager_id', 'forecast_stage']);
 

@@ -827,6 +827,18 @@ class Project extends Model
             });
     }
 
+    /** Ngày trong tháng bắt đầu nhắc Sales cập nhật Forecast */
+    public const FORECAST_REMINDER_DAY = 25;
+
+    /** Dự án Active chưa được Sales cập nhật kể từ ngày 25 tháng này */
+    public function scopeNeedsForecastReview(Builder $query): Builder
+    {
+        $windowStart = now()->startOfMonth()->addDays(self::FORECAST_REMINDER_DAY - 1);
+
+        return $query->activeForecast()
+            ->where(fn ($q) => $q->whereNull('last_sales_updated_at')->orWhere('last_sales_updated_at', '<', $windowStart));
+    }
+
     public function canUserEditForecast(?User $user = null): bool
     {
         $user = $user ?? auth()->user();
