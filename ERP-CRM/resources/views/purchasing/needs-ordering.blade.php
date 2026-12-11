@@ -3475,6 +3475,7 @@
                 filterNeedsOrdering();
             });
         </script>
+        @include('purchasing.partials.keep-position')
     @endpush
 
     <style>

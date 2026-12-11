@@ -879,3 +879,7 @@
     }
 </script>
 @endsection
+
+@push('scripts')
+    @include('purchasing.partials.keep-position')
+@endpush
