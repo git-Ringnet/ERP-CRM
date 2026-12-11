@@ -14,11 +14,22 @@ class FtnDealRegImportService
 {
     private const FTN_TABS = ['Opportunity', 'Expired', 'Reject'];
 
+    /** Trạng thái đã kết thúc / đang chờ xử lý trong ERP: file FTN không được ghi đè. */
+    private const PROTECTED_STATUSES = [
+        'closed_won' => 'Dự án đã Closed Won',
+        'closed_lost' => 'Dự án đã Closed Lost',
+        'cancelled' => 'Dự án đã hủy',
+        'duplicate' => 'Dự án trùng',
+        'submitted' => 'Dự án chưa được tiếp nhận',
+        'pending' => 'Dự án chưa được tiếp nhận',
+        'incomplete' => 'Dự án đang bị trả về, chờ Sales điều chỉnh',
+    ];
+
     /**
      * Parse and validate an uploaded FTN Deal Reg Excel/CSV file (supports multi-tab Form update.xlsx
      * with Opportunity / Expired / Reject tabs as well as single-sheet templates).
      *
-     * @return array{ok: bool, error?: string, valid: array, invalid: array, unmatched_total?: int}
+     * @return array{ok: bool, error?: string, valid: array, invalid: array, missing?: array, summary?: array}
      */
     public function parseAndPreview(string $filePath): array
     {
@@ -86,7 +97,8 @@ class FtnDealRegImportService
         $valid = [];
         $invalid = [];
         $matchedAnyHeader = false;
-        $unmatchedCount = 0;
+        $matchedIds = [];
+        $skippedTabs = [];
 
         foreach ($sheetsToScan as $tabLabel => $sheet) {
             $rows = $this->readSheetRows($sheet);
@@ -107,6 +119,7 @@ class FtnDealRegImportService
             }
 
             if ($headerIdx === null) {
+                $skippedTabs[] = $tabLabel;
                 continue;
             }
             $matchedAnyHeader = true;
@@ -141,6 +154,8 @@ class FtnDealRegImportService
                 $nextStep = isset($colMap['next_step']) ? trim((string) ($row[$colMap['next_step']] ?? '')) : '';
                 $note = isset($colMap['note']) ? trim((string) ($row[$colMap['note']] ?? '')) : '';
 
+                $endUser = isset($colMap['end_user']) ? trim((string) ($row[$colMap['end_user']] ?? '')) : '';
+
                 $identifierLabel = $projectCode ?: ($dealId ?: ($projectName ?: ($taxCode ?: '(Trống)')));
 
                 $project = $this->matchProjectInMemory(
@@ -155,36 +170,53 @@ class FtnDealRegImportService
                 );
 
                 if (!$project) {
-                    $unmatchedCount++;
-                    if (count($invalid) < 50) {
-                        $invalid[] = [
-                            'tab' => $tabLabel,
-                            'row' => $excelRowNum,
-                            'identifier' => $identifierLabel,
-                            'reason' => 'Không tìm thấy dự án hoặc thông tin khớp với nhiều dự án; cần đối chiếu mã dự án',
-                        ];
-                    }
+                    $candidates = $this->ambiguousCandidates($projectCode, $dealId, $projectName, $taxCode, $byDealId, $byName, $byMst);
+                    $invalid[] = [
+                        'type' => $candidates ? 'ambiguous' : 'unmatched',
+                        'tab' => $tabLabel,
+                        'row' => $excelRowNum,
+                        'identifier' => $identifierLabel,
+                        'end_user' => $endUser,
+                        'reason' => $candidates
+                            ? 'Khớp với nhiều dự án: ' . implode(', ', array_slice($candidates, 0, 10)) . (count($candidates) > 10 ? '...' : '')
+                            : 'Không tìm thấy dự án trong hệ thống',
+                    ];
+                    continue;
+                }
+                $matchedIds[$project->id] = true;
+
+                if (!$project->isFtnProject()) {
+                    $invalid[] = [
+                        'type' => 'not_ftn',
+                        'tab' => $tabLabel,
+                        'row' => $excelRowNum,
+                        'identifier' => "{$project->code} - {$project->name}",
+                        'end_user' => $endUser,
+                        'reason' => 'Dự án không thuộc hãng FTN/Fortinet; file FTN không áp dụng cho dự án này',
+                    ];
                     continue;
                 }
 
-                if (!$project->isFtnProject()) {
-                    if (count($invalid) < 50) {
-                        $invalid[] = [
-                            'tab' => $tabLabel,
-                            'row' => $excelRowNum,
-                            'identifier' => "{$project->code} - {$project->name}",
-                            'reason' => 'Dự án không thuộc hãng FTN/Fortinet; file FTN không áp dụng cho dự án này',
-                        ];
-                    }
+                if ($protectedReason = $this->protectedReason($project)) {
+                    $invalid[] = [
+                        'type' => 'protected',
+                        'tab' => $tabLabel,
+                        'row' => $excelRowNum,
+                        'identifier' => "{$project->code} - {$project->name}",
+                        'end_user' => $endUser,
+                        'reason' => $protectedReason . '; giữ nguyên, không cập nhật từ file',
+                    ];
                     continue;
                 }
 
                 $expiredDate = $this->parseExcelDate($rawExpired);
                 if ($expiredDate === null && !$isRejectTab) {
                     $invalid[] = [
+                        'type' => 'bad_date',
                         'tab' => $tabLabel,
                         'row' => $excelRowNum,
                         'identifier' => "{$project->code} - {$project->name}",
+                        'end_user' => $endUser,
                         'reason' => 'Thiếu hoặc sai định dạng Expired date',
                     ];
                     continue;
@@ -201,8 +233,9 @@ class FtnDealRegImportService
                     'project_id' => $project->id,
                     'project_code' => $project->code,
                     'project_name' => $project->name,
+                    'end_user' => $endUser,
                     'ftn_project_code' => $projectCode ?: $dealId,
-                    'old_status' => $project->ftn_status ?: $project->registration_status_label,
+                    'old_status' => $project->ftn_status ?: $project->registration_status_badge['label'],
                     'new_status' => $displayNewStatus,
                     'mapped_registration_status' => $mappedRegStatus,
                     'old_expired_date' => $project->vendor_quote_valid_until ? $project->vendor_quote_valid_until->format('d/m/Y') : '-',
@@ -224,11 +257,39 @@ class FtnDealRegImportService
             ];
         }
 
+        // Chiều ngược lại: dự án FTN đang chạy trong ERP mà không khớp được dòng nào trong file
+        $missing = $projects
+            ->filter(fn (Project $p) => !isset($matchedIds[$p->id]) && $p->isFtnProject() && $p->isActiveForecastEligible())
+            ->map(fn (Project $p) => [
+                'project_id' => $p->id,
+                'code' => $p->code,
+                'name' => $p->name,
+                'end_user' => $p->eu_name_vi ?: $p->eu_name_en,
+                'tax_code' => $p->eu_tax_code,
+                'status' => $p->registration_status_badge['label'],
+            ])
+            ->values()
+            ->all();
+
+        $rowsPerProject = array_count_values(array_column($valid, 'project_id'));
+        $byType = array_count_values(array_column($invalid, 'type'));
+
         return [
             'ok' => true,
             'valid' => $valid,
             'invalid' => $invalid,
-            'unmatched_total' => $unmatchedCount,
+            'missing' => $missing,
+            'summary' => [
+                'total_rows' => count($valid) + count($invalid),
+                'valid_rows' => count($valid),
+                'valid_projects' => count($rowsPerProject),
+                'duplicated_projects' => count(array_filter($rowsPerProject, fn ($n) => $n > 1)),
+                'unmatched' => $byType['unmatched'] ?? 0,
+                'ambiguous' => $byType['ambiguous'] ?? 0,
+                'protected' => $byType['protected'] ?? 0,
+                'other_invalid' => ($byType['bad_date'] ?? 0) + ($byType['not_ftn'] ?? 0),
+                'skipped_tabs' => $skippedTabs,
+            ],
         ];
     }
 
@@ -240,7 +301,8 @@ class FtnDealRegImportService
         $updatedCount = 0;
         foreach ($validRows as $row) {
             $project = Project::find($row['project_id'] ?? 0);
-            if (!$project || !$project->isFtnProject()) {
+            // Kiểm tra lại vì trạng thái có thể đã đổi sau bước xem trước
+            if (!$project || !$project->isFtnProject() || $this->protectedReason($project)) {
                 continue;
             }
 
@@ -252,7 +314,10 @@ class FtnDealRegImportService
                 $tabPrefix = !empty($row['tab']) ? "[{$row['tab']}] " : '';
                 $updateData['ftn_status'] = $tabPrefix . $row['new_status'];
             }
-            if (!empty($row['mapped_registration_status'])) {
+            // Dự án đang tạm dừng: chỉ đổi khi hãng báo kết thúc, không tự mở lại
+            $keepOnHold = $project->registration_status === 'on_hold'
+                && !in_array($row['mapped_registration_status'] ?? null, ['expired', 'vendor_rejected', 'closed_won', 'closed_lost', 'cancelled'], true);
+            if (!empty($row['mapped_registration_status']) && !$keepOnHold) {
                 $updateData['registration_status'] = $row['mapped_registration_status'];
             }
             if (($row['new_next_step'] ?? '') !== '') {
@@ -316,6 +381,8 @@ class FtnDealRegImportService
                 $map['project_code'] = $idx;
             } elseif (!isset($map['project_name']) && ($hNorm === 'project name' || str_contains($hNorm, 'tên dự án') || str_contains($hNorm, 'ten du an'))) {
                 $map['project_name'] = $idx;
+            } elseif (!isset($map['end_user']) && (str_contains($hNorm, 'end user') || str_contains($hNorm, 'khách hàng'))) {
+                $map['end_user'] = $idx;
             } elseif (!isset($map['tax_code']) && (str_contains($hNorm, 'tax code') || str_contains($hNorm, 'mst') || str_contains($hNorm, 'mã số thuế'))) {
                 $map['tax_code'] = $idx;
             } elseif (!isset($map['status']) && (str_contains($hNorm, 'approval status') || str_contains($hNorm, 'tình trạng') || str_contains($hNorm, 'trạng thái') || $hNorm === 'status' || str_contains($hNorm, 'registration status'))) {
@@ -425,6 +492,40 @@ class FtnDealRegImportService
         return $a === '' || $b === '' || str_starts_with($a, $b) || str_starts_with($b, $a);
     }
 
+    /**
+     * Mã các dự án cùng khớp một dòng trong file (khi không xác định được duy nhất một dự án).
+     */
+    private function ambiguousCandidates(
+        string $code,
+        string $dealId,
+        string $name,
+        string $taxCode,
+        array $byDealId,
+        array $byName,
+        array $byMst
+    ): array {
+        $found = [];
+        foreach (array_filter([$code, $dealId], fn ($v) => $v !== '') as $key) {
+            foreach ($byDealId[mb_strtolower($key)] ?? [] as $p) {
+                $found[$p->id] = $p->code;
+            }
+        }
+        if ($taxCode !== '') {
+            foreach ($byMst[$taxCode] ?? [] as $p) {
+                $found[$p->id] = $p->code;
+            }
+        }
+        if ($name !== '') {
+            foreach ($byName[mb_strtolower($name)] ?? [] as $p) {
+                if ($this->taxCodesCompatible($taxCode, $this->normalizeTaxCode((string) $p->eu_tax_code))) {
+                    $found[$p->id] = $p->code;
+                }
+            }
+        }
+
+        return array_values($found);
+    }
+
     private function parseExcelDate(mixed $value): ?Carbon
     {
         if ($value === null || trim((string) $value) === '') {
@@ -456,6 +557,22 @@ class FtnDealRegImportService
         }
     }
 
+    /**
+     * Lý do không được ghi đè dự án bằng dữ liệu file FTN, null nếu được phép cập nhật.
+     */
+    private function protectedReason(Project $project): ?string
+    {
+        if (isset(self::PROTECTED_STATUSES[$project->registration_status])) {
+            return self::PROTECTED_STATUSES[$project->registration_status];
+        }
+
+        return match ($project->status) {
+            'completed' => 'Dự án đã hoàn thành',
+            'cancelled' => 'Dự án đã hủy',
+            default => null,
+        };
+    }
+
     private function resolveRegistrationStatus(string $tabLabel, string $approvalStatus, string $stage): ?string
     {
         $tab = mb_strtolower(trim($tabLabel));
@@ -468,7 +585,7 @@ class FtnDealRegImportService
 
         $combined = mb_strtolower(trim($approvalStatus . ' ' . $stage));
         if ($combined === '') {
-            return 'registered';
+            return null;
         }
 
         return match (true) {
@@ -478,9 +595,10 @@ class FtnDealRegImportService
             str_contains($combined, 'expir') || str_contains($combined, 'hết hạn') => 'expired',
             str_contains($combined, 'cancel') || str_contains($combined, 'hủy') => 'cancelled',
             str_contains($combined, 'quot') || str_contains($combined, 'báo giá') => 'vendor_quoted',
-            str_contains($combined, 'approv') || str_contains($combined, 'register') || str_contains($combined, 'đã đk') => 'registered',
+            str_contains($combined, 'approv') || str_contains($combined, 'register') || str_contains($combined, 'đã đk') => 'update_status',
             str_contains($combined, 'process') || str_contains($combined, 'pending') || str_contains($combined, 'chờ') => 'vendor_processing',
-            default => 'registered',
+            // Không rõ trạng thái (vd. Open): giữ nguyên trạng thái hiện tại của dự án
+            default => null,
         };
     }
 }

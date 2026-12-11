@@ -30,7 +30,7 @@
         </div>
 
         <!-- Team Filter Tabs -->
-        <div class="flex border-b border-gray-200 bg-white rounded-t-lg overflow-hidden px-4 pt-3 gap-2">
+        <div class="flex flex-wrap border-b border-gray-200 bg-white rounded-t-lg overflow-hidden px-4 pt-3 gap-2">
             <a href="{{ route('projects.index', array_merge(request()->query(), ['team' => ''])) }}"
                class="px-4 py-2 text-sm font-semibold border-b-2 transition-all {{ !request('team') ? 'border-primary text-primary bg-blue-50/50' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
                 <i class="fas fa-layer-group mr-1.5"></i> Tất cả dự án
@@ -55,6 +55,16 @@
                         {{ $duplicateProjectsCount }}
                     </span>
                 @endif
+            </a>
+            <a href="{{ route('projects.index', array_merge(request()->except('page', 'registration_status'), ['team' => 'expired'])) }}"
+               class="px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 {{ request('team') === 'expired' ? 'border-slate-600 text-slate-800 bg-slate-100' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+                <i class="fas fa-hourglass-end text-slate-600"></i> Expired
+                <span class="px-2 py-0.5 text-xs rounded-full font-bold bg-gray-100 text-gray-600">{{ $expiredProjectsCount ?? 0 }}</span>
+            </a>
+            <a href="{{ route('projects.index', array_merge(request()->except('page', 'registration_status'), ['team' => 'rejected'])) }}"
+               class="px-4 py-2 text-sm font-semibold border-b-2 transition-all flex items-center gap-1.5 {{ request('team') === 'rejected' ? 'border-red-600 text-red-700 bg-red-50' : 'border-transparent text-gray-500 hover:text-gray-700' }}">
+                <i class="fas fa-ban text-red-600"></i> Reject
+                <span class="px-2 py-0.5 text-xs rounded-full font-bold bg-gray-100 text-gray-600">{{ $rejectedProjectsCount ?? 0 }}</span>
             </a>
         </div>
 
@@ -109,6 +119,8 @@
                         <option value="">-- Cảnh báo SLA --</option>
                         <option value="sales_update_overdue" {{ request('sla_alert') == 'sales_update_overdue' ? 'selected' : '' }}>Quá hạn cập nhật Status</option>
                         <option value="sales_update_due_soon" {{ request('sla_alert') == 'sales_update_due_soon' ? 'selected' : '' }}>Sắp tới hạn cập nhật Status</option>
+                        <option value="expiring_soon" {{ request('sla_alert') == 'expiring_soon' ? 'selected' : '' }}>Sắp hết hạn (còn 5 ngày)</option>
+                        <option value="expiry_passed" {{ request('sla_alert') == 'expiry_passed' ? 'selected' : '' }}>Đã quá Expired date</option>
                         <option value="needs_revision" {{ request('sla_alert') == 'needs_revision' ? 'selected' : '' }}>Bị trả về - Cần Sales điều chỉnh</option>
                     </select>
                 </div>
@@ -354,6 +366,13 @@
                                 </td>
                                 <!-- 6. Cảnh báo SLA -->
                                 <td class="px-4 py-3 text-center whitespace-nowrap">
+                                    @php $daysToExpiry = $project->days_to_expiry; @endphp
+                                    @if($daysToExpiry !== null && $daysToExpiry <= \App\Models\Project::EXPIRY_WARNING_DAYS)
+                                        <span class="inline-block mb-1 px-2 py-1 text-xs font-bold bg-red-100 text-red-800 rounded-full border border-red-300 whitespace-nowrap"
+                                            title="Expired date: {{ $project->expiry_date->format('d/m/Y') }}">
+                                            ⏰ {{ $daysToExpiry < 0 ? 'Quá Expired date ' . abs($daysToExpiry) . ' ngày' : ($daysToExpiry === 0 ? 'Hết hạn hôm nay' : 'Còn ' . $daysToExpiry . ' ngày hết hạn') }}
+                                        </span><br>
+                                    @endif
                                     @if($project->registration_status === 'duplicate')
                                         <span class="px-2 py-1 text-xs font-bold bg-orange-100 text-orange-800 rounded-full border border-orange-300 whitespace-nowrap">
                                             ⚠️ Dự án trùng
@@ -746,8 +765,12 @@
                     <button type="button" onclick="previewFtnFile()" class="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700">
                         <i class="fas fa-search mr-1"></i> Kiểm tra file
                     </button>
+                    <a href="{{ route('projects.ftn-import.history') }}" class="px-4 py-2 border border-gray-300 text-gray-700 text-sm font-semibold rounded-lg hover:bg-gray-100">
+                        <i class="fas fa-history mr-1"></i> Lịch sử import
+                    </a>
                 </div>
                 <div id="ftnImportError" class="hidden p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"></div>
+                <div id="ftnImportSummary" class="hidden p-3 rounded-lg bg-gray-50 border border-gray-200 text-sm text-gray-800"></div>
                 <div id="ftnImportInvalidWrap" class="hidden space-y-2">
                     <h4 class="text-xs font-bold uppercase text-amber-700">Dòng không khớp / thiếu thông tin (sẽ bỏ qua):</h4>
                     <div id="ftnImportInvalidList" class="text-xs bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-1 max-h-36 overflow-y-auto"></div>
@@ -800,6 +823,7 @@
             const invalidWrap = document.getElementById('ftnImportInvalidWrap');
             const confirmBtn = document.getElementById('ftnConfirmBtn');
             errBox.classList.add('hidden');
+            document.getElementById('ftnImportSummary').classList.add('hidden');
             validWrap.classList.add('hidden');
             invalidWrap.classList.add('hidden');
             confirmBtn.disabled = true;
@@ -830,9 +854,27 @@
             }
 
             ftnPreviewToken = data.token || '';
+            // Dữ liệu lấy từ file người dùng tải lên: luôn escape trước khi đưa vào HTML
+            const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const s = data.summary;
+            if (s) {
+                const line = (label, n, note = '') => n ? `<div>• ${label}: <strong>${n}</strong>${note}</div>` : '';
+                document.getElementById('ftnImportSummary').innerHTML =
+                    `<div class="flex flex-wrap items-start justify-between gap-3"><div class="space-y-1">
+                        <div class="font-bold">File có ${s.total_rows} dòng: ${s.valid_rows} dòng sẽ cập nhật, ${s.total_rows - s.valid_rows} dòng bỏ qua</div>`
+                    + line('Dự án sẽ cập nhật', s.valid_projects, s.duplicated_projects ? ` (${s.duplicated_projects} dự án có nhiều dòng, lấy dòng cuối)` : '')
+                    + line('Không tìm thấy dự án', s.unmatched)
+                    + line('Khớp với nhiều dự án', s.ambiguous)
+                    + line('Giữ nguyên vì đã kết thúc / chưa tiếp nhận', s.protected)
+                    + line('Thiếu Expired date hoặc không thuộc FTN', s.other_invalid)
+                    + line('Dự án FTN đang chạy trên hệ thống nhưng không khớp dòng nào trong file', s.missing)
+                    + (s.skipped_tabs && s.skipped_tabs.length ? `<div class="text-red-700 font-semibold">• Không đọc được tab: ${esc(s.skipped_tabs.join(', '))} (không tìm thấy dòng tiêu đề)</div>` : '')
+                    + `</div><a href="${esc(data.report_url)}" class="px-3 py-2 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 whitespace-nowrap"><i class="fas fa-file-excel mr-1"></i> Tải file đối chiếu</a></div>`;
+                document.getElementById('ftnImportSummary').classList.remove('hidden');
+            }
             if (data.invalid && data.invalid.length) {
                 document.getElementById('ftnImportInvalidList').innerHTML = data.invalid
-                    .map(r => `<div>• <strong>[${r.tab || 'Sheet'}]</strong> Dòng <strong>${r.row}</strong> (${r.identifier}): <span class="text-red-700">${r.reason}</span></div>`)
+                    .map(r => `<div>• <strong>[${esc(r.tab || 'Sheet')}]</strong> Dòng <strong>${r.row}</strong> (${esc(r.identifier)}${r.end_user ? ' - ' + esc(r.end_user) : ''}): <span class="text-red-700">${esc(r.reason)}</span></div>`)
                     .join('');
                 invalidWrap.classList.remove('hidden');
             }
@@ -840,12 +882,12 @@
                 document.getElementById('ftnValidCount').textContent = data.valid.length;
                 document.getElementById('ftnImportValidBody').innerHTML = data.valid
                     .map(r => `<tr>
-                        <td class="px-3 py-2"><span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">${r.tab || '-'}</span></td>
+                        <td class="px-3 py-2"><span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">${esc(r.tab || '-')}</span></td>
                         <td class="px-3 py-2">${r.row}</td>
-                        <td class="px-3 py-2 font-medium">${r.project_code} - ${r.project_name}</td>
-                        <td class="px-3 py-2">${r.old_status} → <strong class="text-indigo-700">${r.new_status}</strong></td>
+                        <td class="px-3 py-2 font-medium">${esc(r.project_code)} - ${esc(r.project_name)}</td>
+                        <td class="px-3 py-2">${esc(r.old_status)} → <strong class="text-indigo-700">${esc(r.new_status)}</strong></td>
                         <td class="px-3 py-2">${r.old_expired_date} → <strong class="text-emerald-700">${r.new_expired_date_display}</strong></td>
-                        <td class="px-3 py-2">${r.new_next_step || '-'}</td>
+                        <td class="px-3 py-2">${esc(r.new_next_step || '-')}</td>
                     </tr>`)
                     .join('');
                 validWrap.classList.remove('hidden');

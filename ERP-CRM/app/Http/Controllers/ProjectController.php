@@ -52,7 +52,7 @@ class ProjectController extends Controller
     {
         $this->authorize('viewAny', Project::class);
 
-        $query = Project::with(['customer', 'collaborateCustomer', 'manager', 'secondaryManager', 'followers', 'vendor', 'initialProcessedBy'])
+        $query = Project::with(['customer', 'collaborateCustomer', 'manager', 'secondaryManager', 'followers', 'vendor', 'initialProcessedBy', 'sales'])
             ->forUser(Auth::user());
 
         // Search
@@ -63,6 +63,10 @@ class ProjectController extends Controller
         // Filter by team, duplicate tab, or Active Forecast tab (SAL-PRJ-021..025)
         if ($request->team === 'duplicate') {
             $query->where('registration_status', 'duplicate');
+        } elseif ($request->team === 'expired') {
+            $query->where('registration_status', 'expired');
+        } elseif ($request->team === 'rejected') {
+            $query->where('registration_status', 'vendor_rejected');
         } elseif ($request->team === 'active_forecast') {
             $query->activeForecast();
             $currentUser = Auth::user();
@@ -74,6 +78,13 @@ class ProjectController extends Controller
             }
         } elseif ($request->filled('team')) {
             $query->where('assigned_team', $request->team);
+        }
+
+        // Dự án Expired / Reject nằm ở tab riêng; vẫn tìm thấy khi gõ tìm kiếm hoặc lọc đúng trạng thái
+        if (!in_array($request->team, ['expired', 'rejected'], true)
+            && !$request->filled('search') && !$request->filled('registration_status')
+            && !$request->filled('col_filter.status')) {
+            $query->withoutVendorClosed();
         }
 
         // Filter by registration status
@@ -109,6 +120,8 @@ class ProjectController extends Controller
         // Filter by SLA alert: projects overdue for monthly Sales status update (same rule as the red banner)
         if (in_array($request->sla_alert, ['sales_update_overdue', 'sales_update_due_soon'], true)) {
             $query->whereIn('projects.id', Project::salesUpdateAlertIds($request->sla_alert));
+        } elseif (in_array($request->sla_alert, ['expiring_soon', 'expiry_passed'], true)) {
+            $query->whereIn('projects.id', Project::expiryAlertIds($request->sla_alert));
         } elseif ($request->sla_alert === 'needs_revision') {
             $query->needsSalesRevision();
         }
@@ -221,11 +234,16 @@ class ProjectController extends Controller
         $suppliers = Supplier::orderBy('name')->get();
         $salespersons = User::where('status', 'active')->orderBy('name')->get(['id', 'name']);
 
-        $duplicateProjectsCount = Project::forUser(Auth::user())
-            ->where('registration_status', 'duplicate')
-            ->count();
+        $statusCounts = Project::forUser(Auth::user())
+            ->whereIn('registration_status', ['duplicate', 'expired', 'vendor_rejected'])
+            ->selectRaw('registration_status, COUNT(*) as total')
+            ->groupBy('registration_status')
+            ->pluck('total', 'registration_status');
+        $duplicateProjectsCount = (int) ($statusCounts['duplicate'] ?? 0);
+        $expiredProjectsCount = (int) ($statusCounts['expired'] ?? 0);
+        $rejectedProjectsCount = (int) ($statusCounts['vendor_rejected'] ?? 0);
 
-        return view('projects.index', compact('projects', 'customers', 'suppliers', 'salespersons', 'duplicateProjectsCount'));
+        return view('projects.index', compact('projects', 'customers', 'suppliers', 'salespersons', 'duplicateProjectsCount', 'expiredProjectsCount', 'rejectedProjectsCount'));
     }
 
     /**
@@ -2351,6 +2369,8 @@ class ProjectController extends Controller
         ]);
         $filters['export_type'] = 'detailed';
         $filters['export_user_id'] = Auth::id();
+        // Danh sách dự án tách Expired / Reject ra tab riêng; trang Báo cáo vẫn xuất đủ
+        $filters['hide_vendor_closed'] = $request->input('source') !== 'report';
         // Xuất từ trang Báo cáo: người có quyền xem báo cáo được xuất toàn bộ như trên báo cáo.
         // Mọi trường hợp khác: chỉ xuất các dự án người dùng được xem (giống danh sách dự án).
         $filters['restrict_to_user'] = !($request->input('source') === 'report' && Auth::user()->can('viewReport', Project::class));
@@ -2609,12 +2629,46 @@ class ProjectController extends Controller
         $token = bin2hex(random_bytes(12));
         session()->put("ftn_import_preview_{$token}", $result['valid']);
 
+        // Chỉ đối chiếu các dự án người dùng được xem
+        $visibleIds = Project::forUser(Auth::user())->pluck('id')->flip();
+        $missing = array_values(array_filter($result['missing'], fn ($p) => $visibleIds->has($p['project_id'])));
+        $result['summary']['missing'] = count($missing);
+
+        // Chỉ giữ báo cáo của lần kiểm tra gần nhất
+        session()->put('ftn_import_report', [
+            'token' => $token,
+            'file_name' => mb_substr($request->file('ftn_file')->getClientOriginalName(), 0, 255),
+            'summary' => $result['summary'],
+            'valid' => $result['valid'],
+            'invalid' => $result['invalid'],
+            'missing' => $missing,
+        ]);
+
         return response()->json([
             'ok' => true,
             'token' => $token,
             'valid' => $result['valid'],
             'invalid' => $result['invalid'],
+            'summary' => $result['summary'],
+            'report_url' => route('projects.ftn-import.report', $token),
         ]);
+    }
+
+    /**
+     * Tải file Excel đối chiếu của lần kiểm tra file FTN gần nhất: dòng bỏ qua, dòng hợp lệ, dự án không có trong file.
+     */
+    public function downloadFtnImportReport(string $token)
+    {
+        $report = session('ftn_import_report');
+        if (!$report || !hash_equals((string) $report['token'], $token)) {
+            return redirect()->route('projects.index')
+                ->with('error', 'Báo cáo đối chiếu đã hết hạn, vui lòng kiểm tra lại file FTN.');
+        }
+
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Exports\FtnImportReportExport($report),
+            'Doi_chieu_file_FTN_' . now()->format('Ymd_Hi') . '.xlsx'
+        );
     }
 
     /**
@@ -2633,13 +2687,74 @@ class ProjectController extends Controller
             ], 422);
         }
 
-        $updatedCount = $service->applyUpdates($validRows);
+        $report = session('ftn_import_report');
+        $hasReport = $report && ($report['token'] ?? null) === $token;
+
+        // Cập nhật dự án và ghi lịch sử import trong cùng transaction
+        $updatedCount = DB::transaction(function () use ($service, $validRows, $report, $hasReport) {
+            $count = $service->applyUpdates($validRows);
+            $total = $hasReport ? $report['summary']['total_rows'] : count($validRows);
+            $fileName = $hasReport ? $report['file_name'] : '(không rõ)';
+
+            \App\Models\FtnImport::create([
+                'user_id' => Auth::id(),
+                'user_name' => Auth::user()->name,
+                'file_name' => $fileName,
+                'updated_rows' => $count,
+                'summary' => $hasReport ? $report['summary'] : ['total_rows' => $total],
+                'report' => [
+                    'valid' => $validRows,
+                    'invalid' => $hasReport ? $report['invalid'] : [],
+                    'missing' => $hasReport ? $report['missing'] : [],
+                ],
+            ]);
+
+            app(\App\Services\ActivityLogService::class)->log(
+                'updated',
+                null,
+                null,
+                "Import file FTN \"{$fileName}\": cập nhật {$count} dòng, bỏ qua " . ($total - $count) . " dòng (tổng {$total} dòng)"
+            );
+
+            return $count;
+        });
 
         return response()->json([
             'ok' => true,
             'updated_count' => $updatedCount,
             'message' => "Đã cập nhật thành công {$updatedCount} dự án từ file FTN.",
         ]);
+    }
+
+    /**
+     * Lịch sử các lần cập nhật dự án từ file FTN.
+     */
+    public function ftnImportHistory()
+    {
+        $this->authorize('viewAny', Project::class);
+
+        $imports = \App\Models\FtnImport::visibleTo(Auth::user())
+            ->select('id', 'user_id', 'user_name', 'file_name', 'updated_rows', 'summary', 'created_at')
+            ->with('user:id,name')
+            ->latest('id')
+            ->paginate(20);
+
+        return view('projects.ftn-import-history', compact('imports'));
+    }
+
+    /**
+     * Tải lại file đối chiếu của một lần import FTN.
+     */
+    public function downloadFtnImportHistory(int $id)
+    {
+        $this->authorize('viewAny', Project::class);
+
+        $import = \App\Models\FtnImport::visibleTo(Auth::user())->findOrFail($id);
+
+        return \Maatwebsite\Excel\Facades\Excel::download(
+            new \App\Exports\FtnImportReportExport($import->report),
+            'Doi_chieu_file_FTN_' . $import->created_at->format('Ymd_Hi') . '.xlsx'
+        );
     }
 
     /**

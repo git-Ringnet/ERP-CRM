@@ -376,6 +376,9 @@ Route::middleware(['auth'])->group(function () {
     Route::match(['get', 'post'], '/projects/{project}/duplicate', [ProjectController::class, 'duplicate'])->name('projects.duplicate');
     Route::post('/projects/ftn-import/preview', [ProjectController::class, 'previewFtnImport'])->name('projects.ftn-import.preview');
     Route::post('/projects/ftn-import/confirm', [ProjectController::class, 'confirmFtnImport'])->name('projects.ftn-import.confirm');
+    Route::get('/projects/ftn-import/history', [ProjectController::class, 'ftnImportHistory'])->name('projects.ftn-import.history');
+    Route::get('/projects/ftn-import/history/{id}/download', [ProjectController::class, 'downloadFtnImportHistory'])->whereNumber('id')->name('projects.ftn-import.history.download');
+    Route::get('/projects/ftn-import/report/{token}', [ProjectController::class, 'downloadFtnImportReport'])->name('projects.ftn-import.report');
     Route::post('/projects/bulk-forecast-update', [ProjectController::class, 'bulkForecastUpdate'])->name('projects.bulk-forecast-update');
     Route::resource('projects', ProjectController::class);
 

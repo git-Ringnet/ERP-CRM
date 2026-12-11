@@ -1323,47 +1323,7 @@
                 @endif
 
                 @if(auth()->check() && request()->routeIs('dashboard', 'dashboard.*', 'projects.*'))
-                    @php
-                        $overdueSalesProjects = \App\Models\Project::salesUpdateOverdueQuery()
-                            ->when(!auth()->user()->hasAnyRole(['super_admin', 'admin', 'sales_manager']), fn ($q) => $q->where('manager_id', auth()->id()))
-                            ->get()
-                            ->filter(fn ($p) => $p->is_sales_update_overdue)
-                            ->values();
-                    @endphp
-                    @if($overdueSalesProjects->isNotEmpty())
-                        <div id="overdue-project-alert-banner" class="mb-4 bg-red-50 border-2 border-red-500 text-red-900 px-4 py-3 rounded-xl shadow-md flex-shrink-0">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <div class="flex items-center gap-2.5">
-                                    <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-white animate-pulse">
-                                        <i class="fas fa-bell"></i>
-                                    </span>
-                                    <div>
-                                        <p class="text-sm font-bold text-red-900">
-                                            CẢNH BÁO KHẨN: Có {{ $overdueSalesProjects->count() }} dự án đã quá hạn 1 tháng chưa cập nhật Status!
-                                        </p>
-                                        <div class="flex flex-wrap gap-2 mt-1">
-                                            @foreach($overdueSalesProjects->take(5) as $op)
-                                                <a href="{{ route('projects.show', $op->id) }}"
-                                                   class="inline-flex items-center gap-1 px-2.5 py-0.5 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-full shadow-xs">
-                                                    <i class="fas fa-exclamation-circle"></i>
-                                                    {{ $op->code }} ({{ $op->sales_update_days_since_anchor }} ngày) – Cập nhật ngay
-                                                </a>
-                                            @endforeach
-                                            @if($overdueSalesProjects->count() > 5)
-                                                <a href="{{ route('projects.index', ['sla_alert' => 'sales_update_overdue']) }}" class="text-xs font-bold underline text-red-700 self-center">
-                                                    +{{ $overdueSalesProjects->count() - 5 }} dự án khác
-                                                </a>
-                                            @else
-                                                <a href="{{ route('projects.index', ['sla_alert' => 'sales_update_overdue']) }}" class="text-xs font-bold underline text-red-700 self-center">
-                                                    <i class="fas fa-filter mr-0.5"></i>Xem tất cả
-                                                </a>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    @endif
+                    @include('projects.partials.alert-banners')
 
                     @php
                         // Dự án bị PO/PM Team trả về, chờ Sales điều chỉnh và gửi đăng ký lại

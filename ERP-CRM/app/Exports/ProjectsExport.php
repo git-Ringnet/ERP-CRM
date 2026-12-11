@@ -41,6 +41,10 @@ class ProjectsExport implements FromArray, WithHeadings, WithStyles
         $team = $this->filters['team'] ?? null;
         if ($team === 'duplicate') {
             $query->where('registration_status', 'duplicate');
+        } elseif ($team === 'expired') {
+            $query->where('registration_status', 'expired');
+        } elseif ($team === 'rejected') {
+            $query->where('registration_status', 'vendor_rejected');
         } elseif ($team === 'active_forecast') {
             $query->activeForecast();
             if ($exportUser && !$exportUser->hasAnyRole(['super_admin', 'admin', 'director', 'sales_manager'])) {
@@ -51,6 +55,10 @@ class ProjectsExport implements FromArray, WithHeadings, WithStyles
             }
         } elseif (!empty($team)) {
             $query->where('assigned_team', $team);
+        }
+        if (!empty($this->filters['hide_vendor_closed']) && !in_array($team, ['expired', 'rejected'], true)
+            && empty($this->filters['project_id']) && empty($this->filters['search']) && empty($this->filters['registration_status'])) {
+            $query->withoutVendorClosed();
         }
 
         if (!empty($this->filters['project_id'])) {
@@ -73,6 +81,8 @@ class ProjectsExport implements FromArray, WithHeadings, WithStyles
         }
         if (in_array($this->filters['sla_alert'] ?? null, ['sales_update_overdue', 'sales_update_due_soon'], true)) {
             $query->whereIn('projects.id', \App\Models\Project::salesUpdateAlertIds($this->filters['sla_alert']));
+        } elseif (in_array($this->filters['sla_alert'] ?? null, ['expiring_soon', 'expiry_passed'], true)) {
+            $query->whereIn('projects.id', \App\Models\Project::expiryAlertIds($this->filters['sla_alert']));
         } elseif (($this->filters['sla_alert'] ?? null) === 'needs_revision') {
             $query->needsSalesRevision();
         }

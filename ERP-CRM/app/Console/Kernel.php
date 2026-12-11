@@ -30,8 +30,11 @@ class Kernel extends ConsoleKernel
         // Kiểm tra hạn thanh toán từng đợt (milestones) mỗi ngày lúc 8h sáng
         $schedule->command('payment:check-due-dates')->dailyAt('08:00');
 
-        // Kiểm tra dự án đến hạn update 30 ngày hoặc quá hạn 90 ngày tự động chuyển Expired mỗi ngày lúc 8h30
+        // Kiểm tra dự án đến hạn update 30 ngày mỗi ngày lúc 8h30
         $schedule->command('projects:check-update-deadlines')->dailyAt('08:30');
+
+        // Cảnh báo dự án còn 5 ngày nữa hết hạn (Expired date) mỗi ngày lúc 8h30
+        $schedule->command('projects:check-expiry')->dailyAt('08:30');
 
         // SAL-PRJ-023: Nhắc Sales cập nhật Forecast (từ ngày 25 đến cuối tháng)
         $schedule->command('projects:remind-monthly-forecast')

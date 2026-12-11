@@ -849,8 +849,11 @@
                     <div>
                         <p class="text-xs text-gray-400 mb-1">Ngày hết hạn (Expired Date)</p>
                         <p class="text-sm text-gray-700">
-                            {{ $project->end_date?->format('d/m/Y') ?? '-' }}
-                            @if($project->estimated_close_months)
+                            {{ $project->expiry_date?->format('d/m/Y') ?? '-' }}
+                            @if($project->days_to_expiry !== null && $project->days_to_expiry <= \App\Models\Project::EXPIRY_WARNING_DAYS)
+                                <span class="text-xs font-semibold text-red-600 ml-1">({{ $project->days_to_expiry < 0 ? 'Đã quá hạn ' . abs($project->days_to_expiry) . ' ngày' : ($project->days_to_expiry === 0 ? 'Hết hạn hôm nay' : 'Còn ' . $project->days_to_expiry . ' ngày') }})</span>
+                            @endif
+                            @if($project->estimated_close_months && $project->expiry_date?->equalTo($project->end_date))
                                 <span class="text-xs text-gray-400 ml-1">(+{{ $project->estimated_close_months }}M)</span>
                             @endif
                         </p>

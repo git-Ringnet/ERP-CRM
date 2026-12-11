@@ -736,6 +736,70 @@ class Project extends Model
         return !in_array($this->status, ['completed', 'cancelled'], true);
     }
 
+    /** Dự án hết hạn / bị hãng từ chối: tách ra tab riêng, không hiện chung ở các tab danh sách. */
+    public const VENDOR_CLOSED_STATUSES = ['expired', 'vendor_rejected'];
+
+    /** Số ngày trước Expired date bắt đầu cảnh báo sắp hết hạn. */
+    public const EXPIRY_WARNING_DAYS = 5;
+
+    public function scopeWithoutVendorClosed(Builder $query): Builder
+    {
+        return $query->where(fn ($q) => $q->whereNull('projects.registration_status')
+            ->orWhereNotIn('projects.registration_status', self::VENDOR_CLOSED_STATUSES));
+    }
+
+    /**
+     * Ngày hết hạn bảo hộ: dự án FTN ưu tiên Expired date từ file hãng, còn lại theo ngày hết hạn của dự án.
+     */
+    public function getExpiryDateAttribute(): ?\Carbon\Carbon
+    {
+        return ($this->isFtnProject() ? $this->vendor_quote_valid_until : null) ?? $this->end_date;
+    }
+
+    /**
+     * Số ngày còn lại đến Expired date (âm = đã quá hạn), null nếu dự án không cần theo dõi hạn.
+     */
+    public function getDaysToExpiryAttribute(): ?int
+    {
+        $expiry = $this->expiry_date;
+        if (!$expiry || !$this->isActiveForecastEligible()) {
+            return null;
+        }
+        $hasOrder = $this->relationLoaded('sales')
+            ? $this->sales->where('status', '!=', 'cancelled')->isNotEmpty()
+            : $this->sales()->where('status', '!=', 'cancelled')->exists();
+
+        return $hasOrder ? null : (int) today()->diffInDays($expiry->copy()->startOfDay(), false);
+    }
+
+    /**
+     * Dự án đang chạy (chưa có đơn hàng) sắp hết hạn hoặc đã quá Expired date.
+     */
+    public static function expiryAlertProjects(?callable $scope = null): \Illuminate\Support\Collection
+    {
+        $limit = today()->addDays(self::EXPIRY_WARNING_DAYS)->toDateString();
+
+        return static::activeForecast()
+            ->with(['vendor', 'sales', 'manager'])
+            ->where(fn ($q) => $q->whereDate('end_date', '<=', $limit)->orWhereDate('vendor_quote_valid_until', '<=', $limit))
+            ->when($scope, fn ($q) => $scope($q))
+            ->get()
+            ->filter(fn ($p) => $p->days_to_expiry !== null && $p->days_to_expiry <= self::EXPIRY_WARNING_DAYS)
+            ->sortBy('days_to_expiry')
+            ->values();
+    }
+
+    /**
+     * ID dự án theo cảnh báo hết hạn: 'expiring_soon' (còn 0-5 ngày) hoặc 'expiry_passed' (đã quá Expired date).
+     */
+    public static function expiryAlertIds(string $alert): array
+    {
+        return static::expiryAlertProjects()
+            ->filter(fn ($p) => $alert === 'expiry_passed' ? $p->days_to_expiry < 0 : $p->days_to_expiry >= 0)
+            ->pluck('id')
+            ->all();
+    }
+
     /**
      * Có thể chuyển tay sang Hết hạn / Hãng từ chối: dự án đã được tiếp nhận và chưa kết thúc.
      */
