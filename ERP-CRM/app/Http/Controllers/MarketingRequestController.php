@@ -51,7 +51,8 @@ class MarketingRequestController extends Controller
             $paymentLines = [];
             foreach ((array) $request->input('payment_lines', []) as $line) {
                 $line = is_array($line) ? $line : [];
-                $lineAmount = \App\Helpers\NumberHelper::parseMoney($line['amount'] ?? 0);
+                $lineCurrency = ($line['currency'] ?? 'VND') === 'USD' ? 'USD' : 'VND';
+                $lineAmount = round(\App\Helpers\NumberHelper::parseMoney($line['amount'] ?? 0), $lineCurrency === 'USD' ? 2 : 0);
                 $payee = trim((string) ($line['payee'] ?? ''));
                 $content = trim((string) ($line['content'] ?? ''));
                 if ($payee === '' && $content === '' && $lineAmount <= 0) {
@@ -62,19 +63,28 @@ class MarketingRequestController extends Controller
                     'content'       => $content,
                     'payee'         => $payee,
                     'amount'        => $lineAmount,
+                    'currency'      => $lineCurrency,
                     'category'      => array_key_exists($line['category'] ?? '', MarketingRequest::PAYMENT_CATEGORIES) ? $line['category'] : null,
+                    'category_other' => ($line['category'] ?? '') === 'other' ? trim((string) ($line['category_other'] ?? '')) : '',
                     'method'        => $method,
                     'bank_info'     => $method === 'transfer' ? trim((string) ($line['bank_info'] ?? '')) : '',
                     'transfer_note' => $method === 'transfer' ? trim((string) ($line['transfer_note'] ?? '')) : '',
                 ];
             }
 
-            $currency = in_array($request->input('payment_currency'), ['VND', 'USD'], true) ? $request->input('payment_currency') : 'VND';
-            $exchangeRate = $currency === 'VND' ? 1 : \App\Helpers\NumberHelper::parseMoney($request->input('payment_exchange_rate'));
+            if (empty($paymentLines)) {
+                return back()->withInput()->with('error', 'Vui lòng nhập ít nhất 1 khoản chi (người nhận / nhà cung cấp và số tiền).');
+            }
+
+            // Tổng VND và USD tách riêng. Phần USD chỉ quy ra VND khi Kế toán nhập tỷ giá lúc xác nhận đã chi,
+            // nên "amount" lúc tạo ticket chỉ gồm phần VND.
+            $linesByCurrency = collect($paymentLines)->groupBy('currency');
+            $totalVnd = (float) ($linesByCurrency->get('VND')?->sum('amount') ?? 0);
+            $totalUsd = round((float) ($linesByCurrency->get('USD')?->sum('amount') ?? 0), 2);
+            $currency = $totalUsd > 0 ? ($totalVnd > 0 ? 'MIXED' : 'USD') : 'VND';
             if (!empty($paymentLines)) {
-                $linesTotal = array_sum(array_column($paymentLines, 'amount'));
                 $request->merge([
-                    'amount' => (string) round($linesTotal * ($exchangeRate ?: 0)),
+                    'amount' => (string) $totalVnd,
                     'payment_content' => trim((string) $request->input('payment_content')) ?: collect($paymentLines)
                         ->map(fn ($l) => trim(($l['payee'] ?: 'Khoản chi') . ($l['content'] ? ': ' . $l['content'] : '')))
                         ->implode('; '),
@@ -84,11 +94,9 @@ class MarketingRequestController extends Controller
             $request->validate([
                 'payment_request_type'   => 'required|in:' . implode(',', array_keys(MarketingRequest::PAYMENT_REQUEST_TYPES)),
                 'payment_due_date'       => 'required|date',
-                'payment_currency'       => 'nullable|in:VND,USD',
-                'payment_exchange_rate'  => $currency === 'VND' ? 'nullable' : 'required',
                 'payment_lines'          => 'required|array|min:1',
                 'payment_content'        => 'required|string',
-                'amount'                 => 'required|numeric|min:1',
+                'amount'                 => 'required|numeric|min:0',
                 'amount_in_words'        => 'nullable|string',
                 'reference_request_code' => 'nullable|string',
                 'funding_source'         => 'nullable|string',
@@ -99,15 +107,16 @@ class MarketingRequestController extends Controller
             ], [
                 'payment_request_type.required' => 'Vui lòng chọn loại yêu cầu (Đề xuất thanh toán / Tạm ứng / Hoàn ứng).',
                 'payment_due_date.required'     => 'Vui lòng chọn hạn thanh toán.',
-                'payment_exchange_rate.required'=> 'Thanh toán bằng USD: vui lòng nhập tỷ giá quy đổi.',
                 'payment_lines.required'        => 'Vui lòng nhập ít nhất 1 khoản chi (người nhận / nhà cung cấp và số tiền).',
-                'amount.min'                    => 'Tổng số tiền thanh toán phải lớn hơn 0.',
             ]);
 
             foreach ($paymentLines as $i => $line) {
                 $no = $i + 1;
                 if ($line['payee'] === '' || $line['amount'] <= 0 || !$line['category']) {
                     return back()->withInput()->with('error', "Khoản chi {$no}: vui lòng nhập đủ người nhận / nhà cung cấp, số tiền và hạng mục chi phí.");
+                }
+                if ($line['category'] === 'other' && $line['category_other'] === '') {
+                    return back()->withInput()->with('error', "Khoản chi {$no}: hạng mục \"Khác\" cần ghi rõ là chi phí gì.");
                 }
                 if ($line['method'] === 'transfer' && $line['bank_info'] === '') {
                     return back()->withInput()->with('error', "Khoản chi {$no} ({$line['payee']}): chuyển khoản cần nhập thông tin ngân hàng.");
@@ -261,6 +270,7 @@ class MarketingRequestController extends Controller
                 foreach ($rawAllocations as $alloc) {
                     if (empty($alloc)) continue;
                     $allocAmount = \App\Helpers\NumberHelper::parseMoney(($alloc['amount'] ?? 0));
+                    $allocUsd = $totalUsd > 0 ? round(\App\Helpers\NumberHelper::parseMoney($alloc['amount_usd'] ?? 0), 2) : 0.0;
                     $fundId = !empty($alloc['fund_id']) ? (int)$alloc['fund_id'] : null;
                     $name = trim($alloc['name'] ?? '');
                     if ($fundId && !$name) {
@@ -269,7 +279,7 @@ class MarketingRequestController extends Controller
                             $name = $foundFund->owner_name . ' - ' . $foundFund->name;
                         }
                     }
-                    if ($name || $allocAmount > 0 || $fundId) {
+                    if ($name || $allocAmount > 0 || $allocUsd > 0 || $fundId) {
                         if (!$firstFundId && $fundId) {
                             $firstFundId = $fundId;
                         }
@@ -286,10 +296,12 @@ class MarketingRequestController extends Controller
                             'source_type'            => $alloc['source_type'] ?? 'fund',
                             'name'                   => $name,
                             'amount'                 => $allocAmount,
+                            'amount_usd'             => $allocUsd,
                             'supplier_debt_checked'  => $debtChecked,
                         ];
                         if ($name) {
-                            $allocationNames[] = $name . ($allocAmount > 0 ? ' (' . number_format($allocAmount) . ' đ)' : '');
+                            $allocationNames[] = $name . ($allocAmount > 0 || $allocUsd > 0
+                                ? ' (' . MarketingRequest::formatTotals(['VND' => $allocAmount, 'USD' => $allocUsd]) . ')' : '');
                         }
                     }
                 }
@@ -299,15 +311,18 @@ class MarketingRequestController extends Controller
                 if (count($cleanedAllocations) === 1) {
                     // 1 nguồn: số tiền chi của nguồn = số tiền thanh toán
                     $cleanedAllocations[0]['amount'] = $paymentAmount;
+                    $cleanedAllocations[0]['amount_usd'] = $totalUsd;
                     $allocationNames = array_filter([
-                        $cleanedAllocations[0]['name'] ? $cleanedAllocations[0]['name'] . ' (' . number_format($paymentAmount) . ' đ)' : null,
+                        $cleanedAllocations[0]['name'] ? $cleanedAllocations[0]['name'] . ' (' . MarketingRequest::formatTotals(['VND' => $paymentAmount, 'USD' => $totalUsd]) . ')' : null,
                     ]);
                 } elseif (count($cleanedAllocations) > 1) {
                     $allocTotal = array_sum(array_column($cleanedAllocations, 'amount'));
-                    if (abs($allocTotal - $paymentAmount) >= 1) {
+                    $allocTotalUsd = array_sum(array_column($cleanedAllocations, 'amount_usd'));
+                    if (abs($allocTotal - $paymentAmount) >= 1 || abs($allocTotalUsd - $totalUsd) >= 0.01) {
                         DB::rollBack();
                         return back()->withInput()->with('error',
-                            'Tổng phân bổ nguồn chi (' . number_format($allocTotal) . ' đ) phải bằng số tiền thanh toán (' . number_format($paymentAmount) . ' đ).');
+                            'Tổng phân bổ nguồn chi (' . MarketingRequest::formatTotals(['VND' => $allocTotal, 'USD' => $allocTotalUsd])
+                            . ') phải bằng số tiền thanh toán (' . MarketingRequest::formatTotals(['VND' => $paymentAmount, 'USD' => $totalUsd]) . ').');
                     }
                 }
                 $paymentWithoutFund = collect($cleanedAllocations)->whereNotNull('fund_id')->isEmpty();
@@ -329,7 +344,7 @@ class MarketingRequestController extends Controller
                     'payment_request_type'       => $request->payment_request_type,
                     'payment_due_date'           => $request->payment_due_date,
                     'payment_currency'           => $currency,
-                    'payment_exchange_rate'      => $currency === 'VND' ? null : $exchangeRate,
+                    'payment_exchange_rate'      => null,
                     'payment_lines'              => $paymentLines ?: null,
                     'reference_request_code'     => $request->reference_request_code,
                     'funding_source'             => $fundingSourceText,
@@ -403,11 +418,9 @@ class MarketingRequestController extends Controller
 
         $assignee = User::find($request->assigned_to);
 
-        $marketingRequest->update([
-            'assigned_to' => $assignee->id,
-            // Trạng thái cập nhật: đã tiếp nhận/đang thực hiện
-            'status' => 'in_progress',
-        ]);
+        // Payment / Công tác giữ nguyên trạng thái duyệt; các loại khác chuyển sang đang thực hiện
+        $keepStatus = $marketingRequest->followsApprovalFlow();
+        $marketingRequest->update(['assigned_to' => $assignee->id] + ($keepStatus ? [] : ['status' => 'in_progress']));
 
         // Tạo log comment tự động
         MarketingRequestComment::create([
@@ -417,7 +430,9 @@ class MarketingRequestController extends Controller
         ]);
 
         // Cập nhật trạng thái ticket
-        $marketingRequest->ticket->update(['status' => 'in_progress']);
+        if (!$keepStatus) {
+            $marketingRequest->ticket->update(['status' => 'in_progress']);
+        }
 
         // Thông báo cho nhân sự được giao
         if ($assignee->id !== $user->id && $marketingRequest->marketing_event_id) {
@@ -519,6 +534,9 @@ class MarketingRequestController extends Controller
         if ($marketingRequest->assigned_to !== Auth::id()) {
             return back()->with('error', 'Bạn không phải là nhân sự được gán cho yêu cầu này.');
         }
+        if ($marketingRequest->followsApprovalFlow()) {
+            return back()->with('error', 'Yêu cầu thanh toán / công tác xử lý theo luồng duyệt, không cần bấm tiếp nhận.');
+        }
 
         $marketingRequest->update(['status' => 'in_progress']);
 
@@ -588,6 +606,14 @@ class MarketingRequestController extends Controller
                         'user_id' => $user->id,
                         'comment' => "BOD đã phê duyệt chi. Chuyển hồ sơ sang bộ phận Kế toán thanh toán.",
                     ]);
+
+                    // Báo Kế toán vào chi: người được phân công, chưa phân công thì báo cả team Kế toán
+                    $accountantIds = $marketingRequest->assigned_to
+                        ? [$marketingRequest->assigned_to]
+                        : User::whereHas('roles', fn ($q) => $q->whereIn('slug', MarketingRequest::TEAM_ROLES['accounting']))->pluck('id')->all();
+                    foreach ($accountantIds as $accountantId) {
+                        $this->notifyRequestUser($accountantId, $marketingRequest, 'BOD đã duyệt chi, chờ Kế toán thanh toán', 'fas fa-money-check-alt');
+                    }
                 } elseif ($targetStatus === 'rejected') {
                     $marketingRequest->update(['status' => 'rejected']);
                     MarketingRequestComment::create([
@@ -603,9 +629,44 @@ class MarketingRequestController extends Controller
                 }
 
                 if ($targetStatus === 'completed') {
+                    // Có khoản USD: Kế toán nhập tỷ giá thực chi để quy ra VND, quỹ / công nợ / chi phí thực tế tính theo số này
+                    $rateUpdate = [];
+                    $rateNote = '';
+                    if ($marketingRequest->needs_exchange_rate) {
+                        $rate = \App\Helpers\NumberHelper::parseMoney($request->input('payment_exchange_rate'));
+                        if ($rate < 1000) {
+                            return back()->with('error', 'Ticket ' . $marketingRequest->code . ' có khoản USD: vui lòng nhập tỷ giá quy đổi ra VND (VD: 25,400).');
+                        }
+                        $totals = $marketingRequest->payment_totals;
+                        $amountVnd = round($totals['VND'] + $totals['USD'] * $rate);
+                        $rateUpdate = [
+                            'payment_exchange_rate' => $rate,
+                            'amount'                => $amountVnd,
+                        ];
+
+                        $allocs = is_array($marketingRequest->funding_allocations) ? $marketingRequest->funding_allocations : [];
+                        if (!empty($allocs)) {
+                            $lastUsdIdx = null;
+                            foreach ($allocs as $i => $alloc) {
+                                if ((float) ($alloc['amount_usd'] ?? 0) > 0) {
+                                    $allocs[$i]['amount'] = round((float) ($alloc['amount'] ?? 0) + (float) $alloc['amount_usd'] * $rate);
+                                    $lastUsdIdx = $i;
+                                }
+                            }
+                            if ($lastUsdIdx !== null) {
+                                // Lệch do làm tròn dồn vào nguồn cuối có USD
+                                $allocs[$lastUsdIdx]['amount'] += $amountVnd - array_sum(array_column($allocs, 'amount'));
+                            }
+                            $rateUpdate['funding_allocations'] = $allocs;
+                        }
+
+                        $rateNote = ' ' . MarketingRequest::formatUsd($totals['USD']) . ' USD × tỷ giá ' . number_format($rate, fmod($rate, 1) == 0.0 ? 0 : 2)
+                            . ', tổng chi ' . number_format($amountVnd) . ' VND.';
+                    }
+
                     DB::beginTransaction();
                     try {
-                        $marketingRequest->update([
+                        $marketingRequest->update($rateUpdate + [
                             'status' => 'completed',
                             'completed_at' => now()
                         ]);
@@ -696,7 +757,7 @@ class MarketingRequestController extends Controller
                         MarketingRequestComment::create([
                             'marketing_request_id' => $marketingRequest->id,
                             'user_id' => $user->id,
-                            'comment' => "Kế toán đã hoàn tất thanh toán/tạm ứng tiền mặt/chuyển khoản.",
+                            'comment' => "Kế toán đã hoàn tất thanh toán/tạm ứng tiền mặt/chuyển khoản." . $rateNote,
                         ]);
 
                         // Sự kiện đã nghiệm thu (đã trừ quỹ phần quyết toán) → tính lại để không trừ trùng với ticket này

@@ -338,6 +338,7 @@
         },
         canAssign(req) {
             if (!req) return false;
+            if (req.ticket && ['payment', 'business_trip'].includes(req.ticket.type) && ['completed', 'rejected'].includes(req.status)) return false;
             return this.canAssignAllTeams || this.coordinates(req);
         },
         initFromUrl() {
@@ -889,6 +890,7 @@
                                     <th class="px-4 py-3">Mã Request</th>
                                     <th class="px-4 py-3">Nội dung</th>
                                     <th class="px-4 py-3">Số tiền (VND)</th>
+                                    <th class="px-4 py-3">Số tiền (USD)</th>
                                     <th class="px-4 py-3">Nguồn tiền</th>
                                     <th class="px-4 py-3 text-center">Trạng thái</th>
                                     <th class="px-4 py-3 text-center">Ngày tạo</th>
@@ -899,7 +901,14 @@
                                 <tr class="border-b border-gray-100 hover:bg-gray-50/50">
                                     <td class="px-4 py-3 font-bold text-gray-700">{{ $req->code }}</td>
                                     <td class="px-4 py-3 font-semibold text-gray-800">{{ $req->description }}</td>
-                                    <td class="px-4 py-3 font-bold text-emerald-600">{{ number_format($req->amount) }}</td>
+                                    @php $reqTotals = $req->payment_totals; @endphp
+                                    <td class="px-4 py-3 font-bold text-emerald-600 whitespace-nowrap">{{ $reqTotals['VND'] > 0 ? number_format($reqTotals['VND']) : '—' }}</td>
+                                    <td class="px-4 py-3 font-bold text-blue-600 whitespace-nowrap">
+                                        {{ $reqTotals['USD'] > 0 ? \App\Models\MarketingRequest::formatUsd($reqTotals['USD']) : '—' }}
+                                        @if($reqTotals['USD'] > 0 && !$req->needs_exchange_rate)
+                                            <span class="block text-[10px] font-normal text-gray-500">Tỷ giá {{ number_format($req->payment_exchange_rate) }}, quy đổi cả phiếu {{ number_format($req->amount) }} đ</span>
+                                        @endif
+                                    </td>
                                     <td class="px-4 py-3">{{ $req->funding_source ?? '—' }}</td>
                                     <td class="px-4 py-3 text-center">
                                         <span class="inline-block px-2.5 py-0.5 text-xs font-bold rounded-full {{ $req->status_color }}">
@@ -910,6 +919,15 @@
                                 </tr>
                                 @endforeach
                             </tbody>
+                            @php $payTotals = \App\Models\MarketingRequest::sumTotals($paymentRequests->where('status', '!=', 'rejected')); @endphp
+                            <tfoot class="bg-gray-50 text-xs">
+                                <tr>
+                                    <td colspan="2" class="px-4 py-3 font-bold text-gray-700 text-right">Tổng (không tính phiếu bị từ chối):</td>
+                                    <td class="px-4 py-3 font-black text-emerald-700 whitespace-nowrap">{{ number_format($payTotals['VND']) }} VND</td>
+                                    <td class="px-4 py-3 font-black text-blue-700 whitespace-nowrap">{{ \App\Models\MarketingRequest::formatUsd($payTotals['USD']) }} USD</td>
+                                    <td colspan="3"></td>
+                                </tr>
+                            </tfoot>
                         </table>
                     </div>
                 @endif
@@ -1165,11 +1183,9 @@
                             allocations: {{ json_encode($initialPaymentAllocations) }},
                             paymentAmount: '{{ old('amount', '') }}',
                             // Danh sách khoản chi: 1 ticket thanh toán cho nhiều nhà cung cấp
-                            paymentLines: {{ Js::from(old('payment_lines') ?: [['content' => '', 'payee' => '', 'amount' => '', 'category' => '', 'method' => 'transfer', 'bank_info' => '', 'transfer_note' => '']]) }},
-                            paymentCurrency: {{ Js::from(old('payment_currency', 'VND')) }},
-                            exchangeRate: {{ Js::from(old('payment_exchange_rate', '')) }},
+                            paymentLines: {{ Js::from(old('payment_lines') ?: [['content' => '', 'payee' => '', 'amount' => '', 'currency' => 'VND', 'category' => '', 'category_other' => '', 'method' => 'transfer', 'bank_info' => '', 'transfer_note' => '']]) }},
                             addLine() {
-                                this.paymentLines.push({ content: '', payee: '', amount: '', category: '', method: 'transfer', bank_info: '', transfer_note: '' });
+                                this.paymentLines.push({ content: '', payee: '', amount: '', currency: 'VND', category: '', category_other: '', method: 'transfer', bank_info: '', transfer_note: '' });
                             },
                             removeLine(idx) {
                                 if (this.paymentLines.length > 1) { this.paymentLines.splice(idx, 1); this.recalcFromLines(); }
@@ -1177,15 +1193,36 @@
                             parseNum(v) {
                                 return parseFloat((v + '').replace(/[^\d.]/g, '')) || 0;
                             },
-                            linesTotal() {
-                                return this.paymentLines.reduce((t, l) => t + this.parseNum(l.amount), 0);
+                            linesTotal(currency) {
+                                const total = this.paymentLines
+                                    .filter(l => (l.currency === 'USD' ? 'USD' : 'VND') === currency)
+                                    .reduce((t, l) => t + this.parseNum(l.amount), 0);
+                                return Math.round(total * 100) / 100;
                             },
-                            linesTotalVnd() {
-                                const rate = this.paymentCurrency === 'VND' ? 1 : this.parseNum(this.exchangeRate);
-                                return Math.round(this.linesTotal() * rate);
+                            hasUsd() {
+                                return this.paymentLines.some(l => l.currency === 'USD');
+                            },
+                            // VND: số nguyên; USD: cho phép 2 số lẻ
+                            formatLineAmount(val, currency) {
+                                if (currency !== 'USD') {
+                                    const digits = (val + '').replace(/[^\d]/g, '');
+                                    return digits ? this.formatMoney(digits) : '';
+                                }
+                                const parts = (val + '').replace(/[^\d.]/g, '').split('.');
+                                if (parts[0] === '' && parts.length === 1) return '';
+                                const whole = new Intl.NumberFormat('en-US').format(parseInt(parts[0] || '0', 10));
+                                return parts.length > 1 ? whole + '.' + parts.slice(1).join('').slice(0, 2) : whole;
+                            },
+                            formatUsd(val) {
+                                return new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(this.parseNum(val));
+                            },
+                            onLineCurrencyChange(line) {
+                                const plain = line.currency === 'USD' ? line.amount : Math.round(this.parseNum(line.amount));
+                                line.amount = this.parseNum(line.amount) > 0 ? this.formatLineAmount(plain, line.currency) : '';
+                                this.recalcFromLines();
                             },
                             recalcFromLines() {
-                                const total = this.linesTotalVnd();
+                                const total = this.linesTotal('VND');
                                 this.paymentAmount = total > 0 ? this.formatMoney(total) : '';
                             },
                             addAllocation() {
@@ -1194,6 +1231,7 @@
                                     source_type: 'fund',
                                     name: '',
                                     amount: 0,
+                                    amount_usd: '',
                                     remaining_amount: 0,
                                     debt_checked: false
                                 });
@@ -1233,7 +1271,7 @@
                             },
                             syncPaymentAmount() {
                                 // Có danh sách khoản chi thì tổng tiền lấy theo danh sách khoản chi
-                                if (this.linesTotal() > 0) return;
+                                if (this.linesTotal('VND') > 0 || this.linesTotal('USD') > 0) return;
                                 let total = 0;
                                 this.allocations.forEach(a => {
                                     total += parseFloat((a.amount + '').replace(/[^\d.]/g, '')) || 0;
@@ -1241,6 +1279,16 @@
                                 if (total > 0) {
                                     this.paymentAmount = this.formatMoney(total);
                                 }
+                            },
+                            getTotalAllocatedUsd() {
+                                return this.allocations.reduce((t, a) => t + this.parseNum(a.amount_usd || 0), 0);
+                            },
+                            // Một nguồn thì tự nhận toàn bộ; nhiều nguồn thì tổng từng loại tiền phải khớp
+                            allocationsMatch() {
+                                if (this.allocations.length === 1) return this.linesTotal('VND') > 0 || this.linesTotal('USD') > 0;
+                                return (this.getTotalAllocated() > 0 || this.getTotalAllocatedUsd() > 0)
+                                    && Math.abs(this.getTotalAllocated() - this.linesTotal('VND')) < 1
+                                    && Math.abs(this.getTotalAllocatedUsd() - this.linesTotal('USD')) < 0.01;
                             },
                             getTotalAllocated() {
                                 let total = 0;
@@ -1283,20 +1331,6 @@
                             <div class="pt-3 border-t border-gray-100">
                                 <div class="flex flex-wrap items-end justify-between gap-2 mb-2">
                                     <h5 class="text-xs font-bold text-gray-700 uppercase tracking-wider">2. Thông tin thanh toán <span class="normal-case font-normal text-gray-400">(mỗi nhà cung cấp / khoản chi một dòng)</span></h5>
-                                    <div class="flex items-end gap-2">
-                                        <div>
-                                            <label class="block text-[10px] font-bold text-gray-500 uppercase">Loại tiền tệ</label>
-                                            <select name="payment_currency" x-model="paymentCurrency" @change="recalcFromLines()" class="border border-gray-300 rounded-lg px-2 py-1 bg-white text-xs">
-                                                <option value="VND">VND</option>
-                                                <option value="USD">USD</option>
-                                            </select>
-                                        </div>
-                                        <div x-show="paymentCurrency !== 'VND'">
-                                            <label class="block text-[10px] font-bold text-gray-500 uppercase">Tỷ giá quy đổi (VND)</label>
-                                            <input type="text" name="payment_exchange_rate" x-model="exchangeRate" @input="exchangeRate = formatMoney($event.target.value); recalcFromLines()"
-                                                   class="w-32 border border-gray-300 rounded-lg px-2 py-1 text-xs text-right" placeholder="VD: 25,400">
-                                        </div>
-                                    </div>
                                 </div>
 
                                 <div class="space-y-3">
@@ -1316,10 +1350,17 @@
                                                     <input type="text" :name="'payment_lines[' + lIdx + '][content]'" x-model="line.content" class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white" placeholder="VD: Thanh toán chi phí tiệc, in backdrop...">
                                                 </div>
                                                 <div>
-                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Số tiền đề xuất (<span x-text="paymentCurrency"></span>) <span class="text-red-500">*</span></label>
-                                                    <input type="text" inputmode="numeric" :name="'payment_lines[' + lIdx + '][amount]'" :value="line.amount"
-                                                           @input="line.amount = formatMoney($event.target.value); $event.target.value = line.amount; recalcFromLines()"
-                                                           class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white text-right font-bold" placeholder="0">
+                                                    <label class="block text-[10px] font-bold text-gray-500 uppercase">Số tiền đề xuất <span class="text-red-500">*</span></label>
+                                                    <div class="flex gap-1">
+                                                        <input type="text" inputmode="decimal" :name="'payment_lines[' + lIdx + '][amount]'" :value="line.amount"
+                                                               @input="line.amount = formatLineAmount($event.target.value, line.currency); $event.target.value = line.amount; recalcFromLines()"
+                                                               class="flex-1 min-w-0 border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white text-right font-bold" placeholder="0">
+                                                        <select :name="'payment_lines[' + lIdx + '][currency]'" x-model="line.currency" @change="onLineCurrencyChange(line)"
+                                                                class="w-20 border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white font-semibold">
+                                                            <option value="VND">VND</option>
+                                                            <option value="USD">USD</option>
+                                                        </select>
+                                                    </div>
                                                 </div>
                                                 <div>
                                                     <label class="block text-[10px] font-bold text-gray-500 uppercase">Hạng mục chi phí <span class="text-red-500">*</span></label>
@@ -1329,6 +1370,10 @@
                                                             <option value="{{ $val }}">{{ $label }}</option>
                                                         @endforeach
                                                     </select>
+                                                    <template x-if="line.category === 'other'">
+                                                        <input type="text" maxlength="150" :name="'payment_lines[' + lIdx + '][category_other]'" x-model="line.category_other"
+                                                               class="mt-1 w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white" placeholder="Ghi rõ hạng mục khác là gì *">
+                                                    </template>
                                                 </div>
                                                 <div>
                                                     <label class="block text-[10px] font-bold text-gray-500 uppercase">Hình thức thanh toán</label>
@@ -1356,9 +1401,8 @@
                                         <i class="fas fa-plus mr-1"></i> Thêm nhà cung cấp / khoản chi
                                     </button>
                                     <div class="text-sm text-right">
-                                        <span class="text-gray-500">Tổng cần chi:</span>
-                                        <strong class="text-purple-700" x-text="formatMoney(linesTotal()) + ' ' + paymentCurrency"></strong>
-                                        <span x-show="paymentCurrency !== 'VND'" class="text-gray-500"> ≈ <strong class="text-purple-700" x-text="formatMoney(linesTotalVnd()) + ' VND'"></strong></span>
+                                        <div><span class="text-gray-500">Tổng VND:</span> <strong class="text-purple-700" x-text="formatMoney(linesTotal('VND')) + ' VND'"></strong></div>
+                                        <div x-show="hasUsd()"><span class="text-gray-500">Tổng USD:</span> <strong class="text-blue-700" x-text="formatUsd(linesTotal('USD')) + ' USD'"></strong></div>
                                     </div>
                                 </div>
                             </div>
@@ -1373,7 +1417,13 @@
                                     <input type="text" name="amount" x-model="paymentAmount" readonly
                                         class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-gray-900 bg-gray-50"
                                         placeholder="Tự tính từ các khoản chi">
-                                    <p class="text-[11px] text-gray-400 mt-0.5">Tự cộng từ các khoản chi ở trên.</p>
+                                    <p class="text-[11px] text-gray-400 mt-0.5">Tự cộng từ các khoản chi VND ở trên.</p>
+                                </div>
+                                <div x-show="hasUsd()">
+                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Tổng số tiền cần chi (USD)</label>
+                                    <input type="text" :value="formatUsd(linesTotal('USD'))" readonly
+                                        class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold text-blue-700 bg-gray-50">
+                                    <p class="text-[11px] text-gray-400 mt-0.5">Tự cộng từ các khoản chi USD. Kế toán nhập tỷ giá quy ra VND khi xác nhận đã chi.</p>
                                 </div>
                                 <div>
                                     <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Số tiền bằng chữ</label>
@@ -1409,6 +1459,7 @@
                                             <tr>
                                                 <th class="p-2.5 min-w-[220px]">Nguồn tiền / Quỹ Hãng</th>
                                                 <th class="p-2.5 w-44 text-right">Số tiền chi (VND)</th>
+                                                <th class="p-2.5 w-28 text-right" x-show="hasUsd()">Số tiền chi (USD)</th>
                                                 <th class="p-2.5 w-44">Ghi nhận công nợ hãng</th>
                                                 <th class="p-2.5 w-10 text-center">Xóa</th>
                                             </tr>
@@ -1463,6 +1514,11 @@
                                                             </div>
                                                         </template>
                                                     </td>
+                                                    <td class="p-2.5 align-top text-right" x-show="hasUsd()">
+                                                        <input type="text" inputmode="decimal" :value="alloc.amount_usd || ''"
+                                                            @input="alloc.amount_usd = formatLineAmount($event.target.value, 'USD'); $event.target.value = alloc.amount_usd"
+                                                            class="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-right font-bold text-gray-800 focus:ring-1 focus:ring-purple-400" placeholder="0">
+                                                    </td>
                                                     <td class="p-2.5 align-top">
                                                         <label x-show="!isUnionAlloc(alloc)" class="inline-flex items-center gap-1.5 cursor-pointer mt-1.5">
                                                             <input type="checkbox" x-model="alloc.debt_checked" class="rounded border-gray-300 text-purple-600 focus:ring-purple-400 h-4 w-4">
@@ -1487,8 +1543,11 @@
                                                 <td class="p-2.5 text-right font-black text-purple-700 text-sm">
                                                     <span x-text="formatMoney(getTotalAllocated()) + ' đ'"></span>
                                                 </td>
+                                                <td class="p-2.5 text-right font-black text-blue-700 text-sm" x-show="hasUsd()">
+                                                    <span x-text="formatUsd(getTotalAllocatedUsd()) + ' USD'"></span>
+                                                </td>
                                                 <td colspan="2" class="p-2.5 text-gray-400 text-[11px]">
-                                                    <span x-show="getTotalAllocated() > 0" class="text-emerald-600 font-semibold">✓ Đã khớp với phiếu chi</span>
+                                                    <span x-show="allocationsMatch()" class="text-emerald-600 font-semibold">✓ Đã khớp với phiếu chi</span>
                                                 </td>
                                             </tr>
                                         </tfoot>
@@ -1684,7 +1743,7 @@
                                         </td>
                                         @if($isMarketingOrBOD)
                                         <td class="px-4 py-3 font-bold text-gray-700">
-                                            {{ $req->amount ? number_format($req->amount) . ' VND' : '—' }}
+                                            {{ ($req->amount || $req->payment_totals['USD'] > 0) ? \App\Models\MarketingRequest::formatTotals($req->payment_totals) : '—' }}
                                         </td>
                                         @endif
                                         <td class="px-4 py-3 text-center">
@@ -1701,7 +1760,7 @@
                                             </span>
                                         </td>
                                         <td class="px-4 py-3 text-center">
-                                            <button data-request="{{ json_encode(array_merge($req->toArray(), ['support_content_label' => $req->support_content_label, 'support_team_label' => $req->support_team_label, 'status_label' => $req->status_label, 'pending_pic_label' => $req->pending_pic_label, 'technical_ticket_code' => $req->technicalTicket?->code, 'technical_ticket_url' => $req->technical_ticket_id ? route('technical-tickets.show', $req->technical_ticket_id) : null, 'technical_ticket_status' => $req->technicalTicket?->status_label_vi])) }}" data-request-id="{{ $req->id }}" @click="currentRequest = JSON.parse($el.dataset.request); showRequestDetailModal = true"
+                                            <button data-request="{{ json_encode(array_merge($req->toArray(), ['payment_totals' => $req->payment_totals, 'needs_exchange_rate' => $req->needs_exchange_rate, 'payment_total_label' => \App\Models\MarketingRequest::formatTotals($req->payment_totals), 'support_content_label' => $req->support_content_label, 'support_team_label' => $req->support_team_label, 'status_label' => $req->status_label, 'pending_pic_label' => $req->pending_pic_label, 'technical_ticket_code' => $req->technicalTicket?->code, 'technical_ticket_url' => $req->technical_ticket_id ? route('technical-tickets.show', $req->technical_ticket_id) : null, 'technical_ticket_status' => $req->technicalTicket?->status_label_vi])) }}" data-request-id="{{ $req->id }}" @click="currentRequest = JSON.parse($el.dataset.request); showRequestDetailModal = true"
                                                 class="px-3 py-1 bg-violet-600 text-white text-xs font-bold rounded-lg hover:bg-violet-700 transition-colors">
                                                 <i class="fas fa-folder-open mr-1"></i> Chi tiết & xử lý
                                             </button>
@@ -1799,7 +1858,11 @@
                                              <div class="col-span-2 pt-2 border-t border-gray-50 space-y-1">
                                                  <div class="flex justify-between">
                                                      <span class="text-[10px] uppercase font-bold text-gray-400">Số tiền yêu cầu</span>
-                                                     <span class="font-bold text-emerald-600" x-text="new Intl.NumberFormat('vi-VN').format(currentRequest.amount) + ' VND'"></span>
+                                                     <span class="font-bold text-emerald-600 text-right" x-text="currentRequest.payment_total_label || (new Intl.NumberFormat('vi-VN').format(currentRequest.amount) + ' VND')"></span>
+                                                 </div>
+                                                 <div class="text-[11px] text-right" x-show="Number((currentRequest.payment_totals || {}).USD || 0) > 0">
+                                                     <span class="text-amber-700" x-show="currentRequest.needs_exchange_rate">Phần USD sẽ quy ra VND khi Kế toán nhập tỷ giá lúc chi.</span>
+                                                     <span class="text-gray-500" x-show="!currentRequest.needs_exchange_rate" x-text="'Tỷ giá ' + new Intl.NumberFormat('en-US').format(currentRequest.payment_exchange_rate || 0) + ' → quy đổi: ' + new Intl.NumberFormat('en-US').format(currentRequest.amount) + ' VND'"></span>
                                                  </div>
                                                  <div x-show="currentRequest.amount_in_words">
                                                      <span class="text-[10px] uppercase font-bold text-gray-400 block">Bằng chữ</span>
@@ -1818,8 +1881,7 @@
                                                  <template x-if="currentRequest.payment_lines && currentRequest.payment_lines.length > 0">
                                                      <div class="mt-2 pt-2 border-t border-gray-100">
                                                          <span class="text-[10px] uppercase font-bold text-gray-500 block mb-1">
-                                                             <i class="fas fa-list-ul text-purple-600 mr-1"></i> Danh sách khoản chi
-                                                             <span x-show="currentRequest.payment_currency && currentRequest.payment_currency !== 'VND'" x-text="'(' + currentRequest.payment_currency + ', tỷ giá ' + new Intl.NumberFormat('vi-VN').format(currentRequest.payment_exchange_rate || 0) + ')'"></span>:
+                                                             <i class="fas fa-list-ul text-purple-600 mr-1"></i> Danh sách khoản chi:
                                                          </span>
                                                          <div class="space-y-1.5">
                                                              <template x-for="(pl, plIdx) in currentRequest.payment_lines" :key="plIdx">
@@ -1829,10 +1891,10 @@
                                                                              <span class="font-bold text-gray-800" x-text="(plIdx + 1) + '. ' + pl.payee"></span>
                                                                              <span class="text-gray-500" x-show="pl.content" x-text="' – ' + pl.content"></span>
                                                                          </div>
-                                                                         <span class="font-black text-purple-700 whitespace-nowrap" x-text="new Intl.NumberFormat('vi-VN').format(pl.amount || 0) + ' ' + (currentRequest.payment_currency || 'VND')"></span>
+                                                                         <span class="font-black text-purple-700 whitespace-nowrap" x-text="new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(pl.amount || 0) + ' ' + (pl.currency || currentRequest.payment_currency || 'VND')"></span>
                                                                      </div>
                                                                      <div class="text-[11px] text-gray-500 mt-0.5">
-                                                                         <span x-text="({{ Js::from(\App\Models\MarketingRequest::PAYMENT_CATEGORIES) }})[pl.category] || ''"></span>
+                                                                         <span x-text="(({{ Js::from(\App\Models\MarketingRequest::PAYMENT_CATEGORIES) }})[pl.category] || '') + (pl.category_other ? ': ' + pl.category_other : '')"></span>
                                                                          · <span x-text="({{ Js::from(\App\Models\MarketingRequest::PAYMENT_METHODS) }})[pl.method] || ''"></span>
                                                                      </div>
                                                                      <div class="text-[11px] text-gray-700 mt-0.5" x-show="pl.bank_info"><i class="fas fa-university text-gray-400 mr-1"></i><span x-text="pl.bank_info"></span></div>
@@ -1861,7 +1923,7 @@
                                                              <template x-for="(alloc, aIdx) in currentRequest.funding_allocations" :key="aIdx">
                                                                  <div class="flex items-center justify-between text-xs bg-gray-50 px-2.5 py-1.5 rounded-lg border border-gray-200">
                                                                      <span class="font-medium text-gray-800" x-text="alloc.name || 'Quỹ Hãng'"></span>
-                                                                     <span class="font-black text-purple-700" x-text="new Intl.NumberFormat('vi-VN').format(alloc.amount || 0) + ' đ'"></span>
+                                                                     <span class="font-black text-purple-700" x-text="new Intl.NumberFormat('en-US').format(alloc.amount || 0) + ' đ' + (currentRequest.needs_exchange_rate && Number(alloc.amount_usd || 0) > 0 ? ' + ' + new Intl.NumberFormat('en-US').format(alloc.amount_usd) + ' USD' : '')"></span>
                                                                  </div>
                                                              </template>
                                                          </div>
@@ -2018,6 +2080,21 @@
                                             </form>
                                         </div>
 
+                                        {{-- Ticket Payment / Công tác: cho biết đang chờ ai xử lý tiếp --}}
+                                        @php
+                                            $canBodApprove = auth()->user()->hasRole('director') || auth()->user()->hasRole('super_admin');
+                                            $canPayOut = auth()->user()->hasRole('accountant') || auth()->user()->hasRole('super_admin');
+                                        @endphp
+                                        <template x-if="currentRequest.ticket && ['payment', 'business_trip'].includes(currentRequest.ticket.type)">
+                                            <div class="text-xs rounded-lg border border-blue-100 bg-blue-50 text-blue-800 px-2.5 py-2">
+                                                <i class="fas fa-info-circle mr-1"></i>
+                                                <span x-show="currentRequest.status === 'pending_approval'">{{ $canBodApprove ? 'Bước hiện tại: chờ BOD duyệt. Bấm duyệt hoặc từ chối bên dưới.' : 'Bước hiện tại: chờ BOD duyệt. Với yêu cầu thanh toán, Kế toán xác nhận chi tiền sau khi BOD duyệt.' }}</span>
+                                                <span x-show="currentRequest.status === 'pending_payment'">{{ $canPayOut ? 'BOD đã duyệt. Kế toán chuyển tiền rồi bấm "Đã chi tiền" bên dưới.' : 'BOD đã duyệt. Bước hiện tại: chờ Kế toán chi tiền.' }}</span>
+                                                <span x-show="currentRequest.status === 'completed'">Đã xử lý xong.</span>
+                                                <span x-show="currentRequest.status === 'rejected'">Yêu cầu đã bị từ chối.</span>
+                                            </div>
+                                        </template>
+
                                         {{-- 3. BOD duyệt công tác / thanh toán --}}
                                         @if(auth()->user()->hasRole('director') || auth()->user()->hasRole('super_admin'))
                                             <template x-if="currentRequest.status === 'pending_approval'">
@@ -2050,6 +2127,9 @@
                                                     <form data-ajax-swap :action="'/marketing-requests/' + currentRequest.id + '/status'" method="POST" class="flex gap-2">
                                                         @csrf
                                                         <input type="hidden" name="status" value="completed">
+                                                        <template x-if="currentRequest.needs_exchange_rate">
+                                                            <input type="text" inputmode="decimal" name="payment_exchange_rate" required placeholder="Tỷ giá USD *" title="Tỷ giá quy ra VND, VD: 25,400" class="w-28 text-xs border border-amber-400 bg-amber-50 rounded-lg px-2 py-1 text-right font-bold">
+                                                        </template>
                                                         <input type="text" name="comment" placeholder="Mã phiếu chi / Chứng từ giao dịch..." class="flex-1 text-xs border border-gray-300 rounded-lg px-2 py-1">
                                                         <button type="submit" class="px-4 py-1 bg-green-600 text-white text-xs font-bold rounded-lg hover:bg-green-700">Đã chi tiền</button>
                                                     </form>
@@ -2464,11 +2544,8 @@ function mktValidateTicketForm(form) {
   if (type === 'payment') {
     if (!val('payment_request_type')) need(form.querySelector('[name="payment_request_type"]'), 'Chọn loại yêu cầu.');
     if (!val('payment_due_date')) need(form.querySelector('[name="payment_due_date"]'), 'Chọn hạn thanh toán.');
-    if (val('payment_currency') === 'USD' && num(val('payment_exchange_rate')) <= 0) {
-      need(form.querySelector('[name="payment_exchange_rate"]'), 'Thanh toán bằng USD: nhập tỷ giá quy đổi.');
-    }
     const payees = form.querySelectorAll('[name^="payment_lines["][name$="[payee]"]');
-    let filled = 0;
+    let filled = 0, totalUsd = 0;
     payees.forEach((payeeEl, i) => {
       const prefix = payeeEl.name.replace('[payee]', '');
       const f = (k) => form.querySelector(`[name="${prefix}[${k}]"]`);
@@ -2476,22 +2553,28 @@ function mktValidateTicketForm(form) {
       const empty = !payeeEl.value.trim() && !(contentEl?.value || '').trim() && num(amountEl?.value) <= 0;
       if (empty && payees.length > 1) return; // dòng trống bị bỏ qua khi lưu
       filled++;
+      if (f('currency')?.value === 'USD') totalUsd += num(amountEl?.value);
       const no = i + 1;
       if (!payeeEl.value.trim()) need(payeeEl, `Khoản chi ${no}: nhập người nhận / nhà cung cấp.`);
       if (num(amountEl?.value) <= 0) need(amountEl, `Khoản chi ${no}: nhập số tiền.`);
       if (!categoryEl?.value) need(categoryEl, `Khoản chi ${no}: chọn hạng mục chi phí.`);
+      if (categoryEl?.value === 'other' && !(f('category_other')?.value || '').trim()) need(f('category_other') || categoryEl, `Khoản chi ${no}: ghi rõ hạng mục "Khác" là gì.`);
       if (methodEl?.value === 'transfer' && !(bankEl?.value || '').trim()) need(bankEl, `Khoản chi ${no}: chuyển khoản cần nhập thông tin ngân hàng.`);
     });
     if (filled === 0) errors.push('Nhập ít nhất 1 khoản chi.');
 
     // Nhiều nguồn quỹ: tổng phân bổ phải bằng tổng tiền thanh toán
     try {
-      const allocs = JSON.parse(val('funding_allocations') || '[]').filter(a => a && (a.fund_id || a.name || num(a.amount) > 0));
+      const allocs = JSON.parse(val('funding_allocations') || '[]').filter(a => a && (a.fund_id || a.name || num(a.amount) > 0 || num(a.amount_usd) > 0));
       const total = num(val('amount'));
       if (allocs.length > 1) {
         const allocTotal = allocs.reduce((t, a) => t + num(a.amount), 0);
         if (Math.abs(allocTotal - total) >= 1) {
           errors.push(`Tổng phân bổ nguồn chi (${allocTotal.toLocaleString('en-US')} đ) phải bằng tổng tiền thanh toán (${total.toLocaleString('en-US')} đ).`);
+        }
+        const allocUsd = totalUsd > 0 ? allocs.reduce((t, a) => t + num(a.amount_usd), 0) : 0;
+        if (Math.abs(allocUsd - totalUsd) >= 0.01) {
+          errors.push(`Tổng phân bổ nguồn chi USD (${allocUsd.toLocaleString('en-US')}) phải bằng tổng khoản chi USD (${totalUsd.toLocaleString('en-US')}).`);
         }
       }
     } catch (e) {}

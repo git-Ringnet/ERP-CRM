@@ -745,6 +745,8 @@ function marketingEventsPage() {
                 <div>
                     <div class="text-xs font-bold text-gray-500 uppercase">Chờ BOD duyệt chi</div>
                     <div class="text-2xl font-black text-amber-600 mt-1">{{ $pendingPaymentApprovalCount }} phiếu</div>
+                    @php $pt = $paymentTotalsByStatus['pending_approval'] ?? ['VND' => 0, 'USD' => 0]; @endphp
+                    <div class="text-xs text-gray-500 mt-0.5">{{ number_format($pt['VND']) }} VND · <span class="text-blue-700">{{ \App\Models\MarketingRequest::formatUsd($pt['USD']) }} USD</span></div>
                 </div>
                 <div class="w-10 h-10 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center text-lg">
                     <i class="fas fa-user-check"></i>
@@ -754,6 +756,8 @@ function marketingEventsPage() {
                 <div>
                     <div class="text-xs font-bold text-gray-500 uppercase">Chờ Kế toán chi tiền</div>
                     <div class="text-2xl font-black text-blue-600 mt-1">{{ $pendingPaymentCount }} phiếu</div>
+                    @php $pt = $paymentTotalsByStatus['pending_payment'] ?? ['VND' => 0, 'USD' => 0]; @endphp
+                    <div class="text-xs text-gray-500 mt-0.5">{{ number_format($pt['VND']) }} VND · <span class="text-blue-700">{{ \App\Models\MarketingRequest::formatUsd($pt['USD']) }} USD</span></div>
                 </div>
                 <div class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center text-lg">
                     <i class="fas fa-hand-holding-usd"></i>
@@ -763,6 +767,8 @@ function marketingEventsPage() {
                 <div>
                     <div class="text-xs font-bold text-gray-500 uppercase">Đã thanh toán hoàn tất</div>
                     <div class="text-2xl font-black text-emerald-700 mt-1">{{ number_format($paidTotalAmount) }} đ</div>
+                    @php $pt = $paymentTotalsByStatus['completed'] ?? ['VND' => 0, 'USD' => 0]; @endphp
+                    <div class="text-xs text-gray-500 mt-0.5">Gồm {{ number_format($pt['VND']) }} VND · <span class="text-blue-700">{{ \App\Models\MarketingRequest::formatUsd($pt['USD']) }} USD</span></div>
                 </div>
                 <div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg">
                     <i class="fas fa-check-circle"></i>
@@ -811,7 +817,7 @@ function marketingEventsPage() {
                             <th class="px-4 py-3 text-left">Mã phiếu</th>
                             <th class="px-4 py-3 text-left">Sự kiện liên kết</th>
                             <th class="px-4 py-3 text-left min-w-[220px]">Nội dung thanh toán / Tạm ứng</th>
-                            <th class="px-4 py-3 text-right">Số tiền (VND)</th>
+                            <th class="px-4 py-3 text-right">Số tiền (VND / USD)</th>
                             <th class="px-4 py-3 text-left">Nguồn tiền / Quỹ</th>
                             <th class="px-4 py-3 text-center">Trạng thái</th>
                             <th class="px-4 py-3 text-center">Người lập / Ngày</th>
@@ -848,10 +854,10 @@ function marketingEventsPage() {
                                                 <div class="text-[11px] bg-gray-50 border border-gray-100 rounded px-2 py-1">
                                                     <div class="flex justify-between gap-2">
                                                         <span class="font-semibold text-gray-800">{{ $pl['payee'] ?? '' }}@if(!empty($pl['content'])) <span class="font-normal text-gray-500">– {{ $pl['content'] }}</span>@endif</span>
-                                                        <span class="font-bold text-purple-700 whitespace-nowrap">{{ number_format((float) ($pl['amount'] ?? 0)) }} {{ $req->payment_currency ?: 'VND' }}</span>
+                                                        <span class="font-bold text-purple-700 whitespace-nowrap">{{ $req->lineCurrency($pl) === 'USD' ? \App\Models\MarketingRequest::formatUsd((float) ($pl['amount'] ?? 0)) . ' USD' : number_format((float) ($pl['amount'] ?? 0)) . ' VND' }}</span>
                                                     </div>
                                                     <div class="text-gray-500">
-                                                        {{ \App\Models\MarketingRequest::PAYMENT_CATEGORIES[$pl['category'] ?? ''] ?? '' }}
+                                                        {{ \App\Models\MarketingRequest::PAYMENT_CATEGORIES[$pl['category'] ?? ''] ?? '' }}{{ !empty($pl['category_other']) ? ': ' . $pl['category_other'] : '' }}
                                                         · {{ \App\Models\MarketingRequest::PAYMENT_METHODS[$pl['method'] ?? ''] ?? '' }}
                                                         @if(!empty($pl['bank_info'])) · <span class="text-gray-700">{{ $pl['bank_info'] }}</span>@endif
                                                         @if(!empty($pl['transfer_note'])) · ND CK: {{ $pl['transfer_note'] }}@endif
@@ -875,7 +881,18 @@ function marketingEventsPage() {
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 text-right whitespace-nowrap">
-                                    <span class="text-sm font-black text-gray-900">{{ number_format($req->amount) }} đ</span>
+                                    @php $reqTotals = $req->payment_totals; @endphp
+                                    @if($reqTotals['VND'] > 0 || $reqTotals['USD'] <= 0)
+                                        <span class="block text-sm font-black text-gray-900">{{ number_format($reqTotals['VND']) }} VND</span>
+                                    @endif
+                                    @if($reqTotals['USD'] > 0)
+                                        <span class="block text-sm font-black text-blue-700">{{ \App\Models\MarketingRequest::formatUsd($reqTotals['USD']) }} USD</span>
+                                        @if($req->needs_exchange_rate)
+                                            <span class="block text-[10px] text-amber-700">Chờ tỷ giá của Kế toán</span>
+                                        @else
+                                            <span class="block text-[10px] text-gray-500">Tỷ giá {{ number_format($req->payment_exchange_rate) }} → {{ number_format($req->amount) }} đ</span>
+                                        @endif
+                                    @endif
                                 </td>
                                 <td class="px-4 py-3 text-xs whitespace-nowrap">
                                     @if(!empty($req->funding_allocations) && is_array($req->funding_allocations))
@@ -883,7 +900,7 @@ function marketingEventsPage() {
                                             @foreach($req->funding_allocations as $alloc)
                                                 <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 block">
                                                     <i class="fas fa-wallet text-[9px]"></i>
-                                                    <span>{{ $alloc['name'] ?? 'Quỹ' }}: {{ number_format($alloc['amount'] ?? 0) }} đ</span>
+                                                    <span>{{ $alloc['name'] ?? 'Quỹ' }}: {{ number_format($alloc['amount'] ?? 0) }} đ{{ $req->needs_exchange_rate && (float) ($alloc['amount_usd'] ?? 0) > 0 ? ' + ' . \App\Models\MarketingRequest::formatUsd((float) $alloc['amount_usd']) . ' USD' : '' }}</span>
                                                 </div>
                                             @endforeach
                                         </div>
@@ -932,6 +949,10 @@ function marketingEventsPage() {
                                             <form data-ajax-swap action="{{ route('marketing-requests.status.update', $req) }}" method="POST" class="inline">
                                                 @csrf
                                                 <input type="hidden" name="status" value="completed">
+                                                @if($req->needs_exchange_rate)
+                                                    <input type="text" inputmode="decimal" name="payment_exchange_rate" required placeholder="Tỷ giá USD *" title="Tỷ giá quy ra VND, VD: 25,400"
+                                                        class="w-24 border border-amber-400 bg-amber-50 rounded px-2 py-1 text-xs text-right font-bold">
+                                                @endif
                                                 <button type="submit" onclick="return confirm('Xác nhận Kế toán đã chuyển khoản / giải ngân tiền?')"
                                                     class="px-2.5 py-1 bg-blue-600 text-white rounded text-xs font-bold hover:bg-blue-700 shadow-xs" title="Xác nhận đã chi">
                                                     <i class="fas fa-receipt mr-1"></i>Đã chi tiền

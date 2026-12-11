@@ -85,6 +85,67 @@ class MarketingRequest extends Model
     ];
 
 
+    /** Tiền tệ của một khoản chi (ticket cũ lưu chung một loại tiền ở payment_currency). */
+    public function lineCurrency(array $line): string
+    {
+        return ($line['currency'] ?? ($this->payment_currency ?: 'VND')) === 'USD' ? 'USD' : 'VND';
+    }
+
+    /** Tổng các khoản chi, tách riêng từng loại tiền: ['VND' => ..., 'USD' => ...]. */
+    public function getPaymentTotalsAttribute(): array
+    {
+        $totals = ['VND' => 0.0, 'USD' => 0.0];
+        if (empty($this->payment_lines)) {
+            $totals['VND'] = (float) $this->amount;
+            return $totals;
+        }
+        foreach ($this->payment_lines as $line) {
+            $totals[$this->lineCurrency($line)] += (float) ($line['amount'] ?? 0);
+        }
+
+        return $totals;
+    }
+
+    /** Có khoản USD mà chưa có tỷ giá: Kế toán phải nhập tỷ giá khi xác nhận đã chi. */
+    public function getNeedsExchangeRateAttribute(): bool
+    {
+        return $this->payment_totals['USD'] > 0 && (float) $this->payment_exchange_rate <= 0;
+    }
+
+    /** VD: "1,000,000 VND + 100 USD" */
+    public static function formatTotals(array $totals): string
+    {
+        $vnd = (float) ($totals['VND'] ?? 0);
+        $usd = (float) ($totals['USD'] ?? 0);
+        $parts = [];
+        if ($vnd > 0 || $usd <= 0) {
+            $parts[] = number_format($vnd) . ' VND';
+        }
+        if ($usd > 0) {
+            $parts[] = self::formatUsd($usd) . ' USD';
+        }
+
+        return implode(' + ', $parts);
+    }
+
+    public static function formatUsd(float $usd): string
+    {
+        return number_format($usd, fmod(round($usd, 2), 1) == 0.0 ? 0 : 2);
+    }
+
+    /** Cộng tổng VND / USD của nhiều ticket thanh toán. */
+    public static function sumTotals(iterable $requests): array
+    {
+        $sum = ['VND' => 0.0, 'USD' => 0.0];
+        foreach ($requests as $req) {
+            $t = $req->payment_totals;
+            $sum['VND'] += $t['VND'];
+            $sum['USD'] += $t['USD'];
+        }
+
+        return $sum;
+    }
+
     public function getPaymentRequestTypeLabelAttribute(): ?string
     {
         return $this->payment_request_type ? (self::PAYMENT_REQUEST_TYPES[$this->payment_request_type] ?? $this->payment_request_type) : null;
@@ -342,6 +403,15 @@ class MarketingRequest extends Model
      * - User thuộc team được yêu cầu.
      * - PIC = "Cả team" (all) → mọi thành viên tự nhận; PIC = Lead/Assistant → chỉ trưởng nhóm.
      */
+    /**
+     * Ticket Payment / Công tác đi theo luồng duyệt riêng (BOD duyệt → Kế toán chi):
+     * phân công người phụ trách không được đổi trạng thái, nếu không sẽ mất bước duyệt / chi.
+     */
+    public function followsApprovalFlow(): bool
+    {
+        return in_array($this->ticket?->type, ['payment', 'business_trip'], true);
+    }
+
     public function canBePickedUpBy(User $user): bool
     {
         // Yêu cầu đã có ticket kỹ thuật → nhận việc trên ticket kỹ thuật

@@ -139,6 +139,12 @@ class MarketingEventController extends Controller
         $pendingPaymentApprovalCount = MarketingRequest::whereHas('ticket', fn($q) => $q->where('type', 'payment'))->where('status', 'pending_approval')->count();
         $pendingPaymentCount = MarketingRequest::whereHas('ticket', fn($q) => $q->where('type', 'payment'))->where('status', 'pending_payment')->count();
         $paidTotalAmount = MarketingRequest::whereHas('ticket', fn($q) => $q->where('type', 'payment'))->where('status', 'completed')->sum('amount');
+        // Tổng tách riêng VND / USD cho các thẻ thống kê (USD chưa chi thì chưa quy đổi)
+        $paymentTotalsByStatus = MarketingRequest::whereHas('ticket', fn($q) => $q->where('type', 'payment'))
+            ->whereIn('status', ['pending_approval', 'pending_payment', 'completed'])
+            ->get(['id', 'status', 'amount', 'payment_currency', 'payment_lines'])
+            ->groupBy('status')
+            ->map(fn ($reqs) => MarketingRequest::sumTotals($reqs));
         
         // Load workflow to check permissions on index
         $mktWorkflow = \App\Models\ApprovalWorkflow::getForDocumentType('marketing_budget');
