@@ -708,11 +708,13 @@
                         @php $var = $marketingEvent->variance_amount ?? (($marketingEvent->actual_cost ?? 0) - ($marketingEvent->budget ?? 0)); @endphp
                         <div class="relative overflow-hidden rounded-2xl p-5 text-center border {{ $var > 0 ? 'bg-gradient-to-br from-rose-50 to-red-100 border-rose-200' : ($var < 0 ? 'bg-gradient-to-br from-emerald-50 to-teal-100 border-emerald-200' : 'bg-gradient-to-br from-gray-50 to-slate-100 border-gray-200') }}">
                             <div class="text-xs font-bold uppercase tracking-wider mb-1 {{ $var > 0 ? 'text-rose-600' : ($var < 0 ? 'text-emerald-600' : 'text-gray-600') }}">
-                                {{ $var > 0 ? 'Chênh lệch Vượt chi (Thiếu hụt)' : ($var < 0 ? 'Chênh lệch Tiết kiệm (Dư ngân sách)' : 'Chênh lệch Quyết toán') }}
+                                {{ $var > 0 ? 'Vượt chi (Thiếu hụt)' : ($var < 0 ? 'Dư ngân sách' : 'Chênh lệch Quyết toán') }}
                             </div>
+                            {{-- Hiển thị theo Nguồn tài trợ − Chi phí thực tế: dư là số dương, vượt chi là số âm --}}
                             <div class="text-3xl font-black {{ $var > 0 ? 'text-rose-700' : ($var < 0 ? 'text-emerald-700' : 'text-gray-700') }}">
-                                {{ ($var > 0 ? '+' : '') . number_format($var) }}
+                                {{ ($var < 0 ? '+' : '') . number_format(0 - (float) $var + 0) }}
                             </div>
+                            <div class="text-[10px] mt-0.5 {{ $var > 0 ? 'text-rose-500' : ($var < 0 ? 'text-emerald-500' : 'text-gray-500') }}">Nguồn tài trợ − Chi phí thực tế</div>
                             <div class="text-xs mt-1 {{ $var > 0 ? 'text-rose-400' : ($var < 0 ? 'text-emerald-400' : 'text-gray-400') }}">VND</div>
                         </div>
                     @else
@@ -799,6 +801,7 @@
                                     <th class="p-2.5 text-right">Dự toán cam kết</th>
                                     <th class="p-2.5 text-right">Thực tế chi trả / tài trợ</th>
                                     <th class="p-2.5 text-right">Chênh lệch</th>
+                                    <th class="p-2.5 text-left">Tình trạng Claim</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-emerald-50">
@@ -818,6 +821,17 @@
                                         <td class="p-2.5 text-right font-black text-emerald-700">{{ number_format($act) }} đ</td>
                                         <td class="p-2.5 text-right font-bold {{ $diff > 0 ? 'text-emerald-600' : ($diff < 0 ? 'text-red-600' : 'text-gray-500') }}">
                                             {{ ($diff > 0 ? '+' : '') . number_format($diff) }} đ
+                                        </td>
+                                        <td class="p-2.5">
+                                            @if(\App\Models\MarketingEvent::sourceHasClaim($af))
+                                                @php $claim = \App\Models\MarketingEvent::claimInfo($af); @endphp
+                                                <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap {{ $claim['badge'] }}">{{ $claim['label'] }}</span>
+                                                @if($claim['received'] > 0)
+                                                    <span class="block text-[10px] text-gray-500 mt-0.5 whitespace-nowrap">Đã nhận {{ number_format($claim['received']) }} / {{ number_format($act) }} đ</span>
+                                                @endif
+                                            @else
+                                                <span class="text-gray-400">—</span>
+                                            @endif
                                         </td>
                                     </tr>
                                 @endforeach
@@ -2303,6 +2317,8 @@
                     <p class="text-[11px] text-gray-500 mb-2">
                         <i class="fas fa-info-circle text-blue-500 mr-1"></i>
                         Khi lưu, quỹ được chọn sẽ bị trừ số <strong>thực tế chi trả</strong>, sau khi đã trừ phần đã thanh toán qua Ticket Payment của sự kiện này (không trừ trùng). Sửa lại nghiệm thu thì quỹ tự điều chỉnh theo số mới.
+                        <br><i class="fas fa-file-signature text-violet-500 mr-1"></i>
+                        <strong>Tình trạng Claim</strong> chỉ để theo dõi Hãng hoàn tiền, không ảnh hưởng quỹ. Khi Hãng chuyển tiền, ghi nhận ở <em>Quỹ Hãng → Bổ sung quỹ → chọn sự kiện</em>: tình trạng tự chuyển sang "Đã nhận một phần" / "Đã nhận đủ".
                     </p>
                     <div class="border border-gray-200 rounded-xl overflow-hidden">
                         <table class="w-full text-xs">
@@ -2311,7 +2327,7 @@
                                     <th class="p-2.5 text-left">Nguồn tài trợ / Hãng</th>
                                     <th class="p-2.5 text-right w-36">Dự toán cam kết</th>
                                     <th class="p-2.5 text-right w-44">Thực tế chi trả (VND) <span class="text-red-500">*</span></th>
-                                    <th class="p-2.5 text-left w-64">Trừ vào quỹ</th>
+                                    <th class="p-2.5 text-left w-64">Trừ vào quỹ / Tình trạng Claim</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100">
@@ -2334,6 +2350,19 @@
                                                     <option :value="String(f.id)" x-text="f.label" :selected="String(f.id) === String(src.fund_id)"></option>
                                                 </template>
                                             </select>
+                                            <template x-if="window.mktSourceHasClaim(src)">
+                                                <div class="mt-1.5">
+                                                    <select :name="'actual_claim_status[' + idx + ']'" x-model="src.claim_status"
+                                                            class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:ring-1 focus:ring-emerald-400">
+                                                        <template x-for="(label, key) in (window.MKT_CLAIM_STATUSES || {})" :key="key">
+                                                            <option :value="key" x-text="label" :selected="key === src.claim_status"></option>
+                                                        </template>
+                                                    </select>
+                                                    <p class="text-[10px] text-gray-500 mt-0.5" x-show="Number(src.claim_received_amount || 0) > 0">
+                                                        Hãng đã chuyển: <strong class="text-emerald-700" x-text="formatMoneyNumber(src.claim_received_amount) + ' đ'"></strong>
+                                                    </p>
+                                                </div>
+                                            </template>
                                         </td>
                                     </tr>
                                 </template>

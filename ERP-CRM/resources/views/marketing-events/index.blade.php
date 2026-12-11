@@ -2071,6 +2071,8 @@ function marketingEventsPage() {
                     <p class="text-[11px] text-gray-500 mb-2">
                         <i class="fas fa-info-circle text-blue-500 mr-1"></i>
                         Khi lưu, quỹ được chọn sẽ bị trừ số <strong>thực tế chi trả</strong>, sau khi đã trừ phần đã thanh toán qua Ticket Payment của sự kiện này (không trừ trùng). Sửa lại nghiệm thu thì quỹ tự điều chỉnh theo số mới.
+                        <br><i class="fas fa-file-signature text-violet-500 mr-1"></i>
+                        <strong>Tình trạng Claim</strong> chỉ để theo dõi Hãng hoàn tiền, không ảnh hưởng quỹ. Khi Hãng chuyển tiền, ghi nhận ở <em>Quỹ Hãng → Bổ sung quỹ → chọn sự kiện</em>: tình trạng tự chuyển sang "Đã nhận một phần" / "Đã nhận đủ".
                     </p>
                     <div class="border border-gray-200 rounded-xl overflow-hidden">
                         <table class="w-full text-xs">
@@ -2079,7 +2081,7 @@ function marketingEventsPage() {
                                     <th class="p-2.5 text-left">Nguồn tài trợ / Hãng</th>
                                     <th class="p-2.5 text-right w-36">Dự toán cam kết</th>
                                     <th class="p-2.5 text-right w-44">Thực tế chi trả (VND) <span class="text-red-500">*</span></th>
-                                    <th class="p-2.5 text-left w-64">Trừ vào quỹ</th>
+                                    <th class="p-2.5 text-left w-64">Trừ vào quỹ / Tình trạng Claim</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100">
@@ -2102,6 +2104,19 @@ function marketingEventsPage() {
                                                     <option :value="String(f.id)" x-text="f.label" :selected="String(f.id) === String(src.fund_id)"></option>
                                                 </template>
                                             </select>
+                                            <template x-if="window.mktSourceHasClaim(src)">
+                                                <div class="mt-1.5">
+                                                    <select :name="'actual_claim_status[' + idx + ']'" x-model="src.claim_status"
+                                                            class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs bg-white focus:ring-1 focus:ring-emerald-400">
+                                                        <template x-for="(label, key) in (window.MKT_CLAIM_STATUSES || {})" :key="key">
+                                                            <option :value="key" x-text="label" :selected="key === src.claim_status"></option>
+                                                        </template>
+                                                    </select>
+                                                    <p class="text-[10px] text-gray-500 mt-0.5" x-show="Number(src.claim_received_amount || 0) > 0">
+                                                        Hãng đã chuyển: <strong class="text-emerald-700" x-text="formatMoneyNumber(src.claim_received_amount) + ' đ'"></strong>
+                                                    </p>
+                                                </div>
+                                            </template>
                                         </td>
                                     </tr>
                                 </template>

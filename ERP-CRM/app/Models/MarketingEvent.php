@@ -13,6 +13,30 @@ class MarketingEvent extends Model
     /** Nguồn xử lý chênh lệch: trừ vào margin của Sales (ghi kèm tên sale ở variance_sales_name). */
     public const VARIANCE_SALES_MARGIN = 'Trừ vào Margin Sales';
 
+    /**
+     * Tình trạng Claim tài trợ của từng nguồn tiền (lưu ở actual_funding_sources[*].claim_status).
+     * Quỹ bị trừ khi nghiệm thu; Claim chỉ theo dõi Hãng đã hoàn tiền tới đâu.
+     * Hai tình trạng "Đã nhận" tự cập nhật theo các khoản Bổ sung quỹ gắn với sự kiện.
+     */
+    public const CLAIM_NOT_SUBMITTED = 'not_submitted';
+    public const CLAIM_SUBMITTED = 'submitted';
+    public const CLAIM_RECEIVED_PARTIAL = 'received_partial';
+    public const CLAIM_RECEIVED_FULL = 'received_full';
+
+    public const CLAIM_STATUSES = [
+        self::CLAIM_NOT_SUBMITTED    => 'Chưa gửi hồ sơ Claim',
+        self::CLAIM_SUBMITTED        => 'Đã gửi hồ sơ Claim – Chờ xử lý',
+        self::CLAIM_RECEIVED_PARTIAL => 'Đã nhận một phần tài trợ',
+        self::CLAIM_RECEIVED_FULL    => 'Đã nhận đủ tài trợ',
+    ];
+
+    public const CLAIM_BADGES = [
+        self::CLAIM_NOT_SUBMITTED    => 'bg-gray-100 text-gray-700',
+        self::CLAIM_SUBMITTED        => 'bg-amber-50 text-amber-700',
+        self::CLAIM_RECEIVED_PARTIAL => 'bg-sky-50 text-sky-700',
+        self::CLAIM_RECEIVED_FULL    => 'bg-emerald-50 text-emerald-700',
+    ];
+
     protected $fillable = [
         'title', 'description', 'event_date', 'location',
         'budget', 'actual_cost', 'status', 'current_approval_level',
@@ -191,6 +215,87 @@ class MarketingEvent extends Model
             'company' => ['label' => 'Ngân sách Công ty', 'badge' => 'bg-blue-50 text-blue-700',       'icon' => 'fa-landmark text-blue-500'],
             default   => ['label' => 'Nguồn khác',        'badge' => 'bg-gray-100 text-gray-700',      'icon' => 'fa-coins text-gray-500'],
         };
+    }
+
+    /** Nguồn tiền có theo dõi Claim không (Ngân sách công ty thì không). */
+    public static function sourceHasClaim(array $source): bool
+    {
+        return ($source['source_type'] ?? $source['type'] ?? 'brand') !== 'company';
+    }
+
+    /** Tình trạng Claim hiển thị của một dòng nguồn tiền: ['status', 'label', 'badge', 'received']. */
+    public static function claimInfo(array $source): array
+    {
+        $status = $source['claim_status'] ?? self::CLAIM_NOT_SUBMITTED;
+        if (!isset(self::CLAIM_STATUSES[$status])) {
+            $status = self::CLAIM_NOT_SUBMITTED;
+        }
+
+        return [
+            'status'   => $status,
+            'label'    => self::CLAIM_STATUSES[$status],
+            'badge'    => self::CLAIM_BADGES[$status],
+            'received' => (float) ($source['claim_received_amount'] ?? 0),
+        ];
+    }
+
+    /**
+     * Cập nhật số Hãng đã chuyển (claim_received_amount) cho các dòng nguồn tiền có gắn quỹ,
+     * lấy từ các khoản Bổ sung quỹ gắn với sự kiện này. Có tiền về thì tình trạng tự chuyển sang
+     * "Đã nhận một phần" / "Đã nhận đủ"; chưa có tiền thì giữ tình trạng đang chọn
+     * (nếu đang là "Đã nhận..." mà khoản bổ sung bị gỡ thì lùi về "Đã gửi hồ sơ").
+     */
+    public function withClaimReceived(array $sources): array
+    {
+        $fundIds = collect($sources)->pluck('fund_id')->filter()->map(fn ($id) => (int) $id)->unique()->values();
+        $receivedByFund = $fundIds->isEmpty() || !$this->exists ? collect() : MarketingSupplierTransaction::query()
+            ->where('marketing_event_id', $this->id)
+            ->where('type', 'incoming')
+            ->whereIn('marketing_supplier_fund_id', $fundIds)
+            ->selectRaw('marketing_supplier_fund_id, SUM(amount) as total')
+            ->groupBy('marketing_supplier_fund_id')
+            ->pluck('total', 'marketing_supplier_fund_id');
+
+        // Nhiều dòng cùng một quỹ: chia số đã nhận lần lượt theo số thực tế, dư dồn vào dòng cuối
+        $lastIdxByFund = [];
+        foreach ($sources as $idx => $src) {
+            if (!empty($src['fund_id']) && self::sourceHasClaim($src)) {
+                $lastIdxByFund[(int) $src['fund_id']] = $idx;
+            }
+        }
+
+        $left = $receivedByFund->map(fn ($v) => (float) $v)->all();
+        foreach ($sources as $idx => $src) {
+            if (!self::sourceHasClaim($src)) {
+                unset($sources[$idx]['claim_status'], $sources[$idx]['claim_received_amount']);
+                continue;
+            }
+
+            $fundId = !empty($src['fund_id']) ? (int) $src['fund_id'] : null;
+            $received = 0.0;
+            if ($fundId && ($left[$fundId] ?? 0) > 0) {
+                $actual = (float) ($src['actual_amount'] ?? 0);
+                $received = $lastIdxByFund[$fundId] === $idx ? $left[$fundId] : min($left[$fundId], max(0, $actual));
+                $left[$fundId] -= $received;
+            }
+
+            $status = $src['claim_status'] ?? self::CLAIM_NOT_SUBMITTED;
+            if (!isset(self::CLAIM_STATUSES[$status])) {
+                $status = self::CLAIM_NOT_SUBMITTED;
+            }
+            if ($received > 0) {
+                $actual = (float) ($src['actual_amount'] ?? 0);
+                $status = $received + 0.5 >= $actual ? self::CLAIM_RECEIVED_FULL : self::CLAIM_RECEIVED_PARTIAL;
+            } elseif ($fundId && in_array($status, [self::CLAIM_RECEIVED_PARTIAL, self::CLAIM_RECEIVED_FULL], true)
+                && (float) ($src['claim_received_amount'] ?? 0) > 0) {
+                $status = self::CLAIM_SUBMITTED;
+            }
+
+            $sources[$idx]['claim_status'] = $status;
+            $sources[$idx]['claim_received_amount'] = $received;
+        }
+
+        return $sources;
     }
 
     public function isEditable(): bool

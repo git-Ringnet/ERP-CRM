@@ -548,12 +548,16 @@ class MarketingEventController extends Controller
             'completion_note'         => 'nullable|string',
             'actual_fund_ids'         => 'nullable|array',
             'actual_fund_ids.*'       => 'nullable|integer|exists:marketing_supplier_funds,id',
+            'actual_claim_status'     => 'nullable|array',
+            'actual_claim_status.*'   => 'nullable|in:' . implode(',', array_keys(MarketingEvent::CLAIM_STATUSES)),
         ], [
             'variance_sales_name.required_if' => 'Vui lòng nhập tên Sales bị trừ margin để Kế toán lưu ý.',
         ]);
 
         $actualSourcesInput = $request->input('actual_funding_sources', []);
         $actualFundIds = (array) $request->input('actual_fund_ids', []);
+        $actualClaimStatus = (array) $request->input('actual_claim_status', []);
+        $previousActual = $marketingEvent->actual_funding_sources ?? [];
         $existingSources = $marketingEvent->funding_sources ?? [];
         $updatedSources = [];
         $totalActualFunding = 0;
@@ -565,6 +569,9 @@ class MarketingEventController extends Controller
             // Quỹ bị trừ cho dòng này khi nghiệm thu (để trống = không trừ quỹ nào)
             $src['fund_id'] = !empty($actualFundIds[$idx]) ? (int) $actualFundIds[$idx] : null;
             $src['fund_selected'] = true;
+            // Tình trạng Claim: lấy theo lựa chọn trên form, không gửi thì giữ như lần nghiệm thu trước
+            $src['claim_status'] = $actualClaimStatus[$idx] ?? ($previousActual[$idx]['claim_status'] ?? null);
+            $src['claim_received_amount'] = $previousActual[$idx]['claim_received_amount'] ?? 0;
             $totalActualFunding += $actualAmt;
             $updatedSources[] = $src;
         }
@@ -579,11 +586,15 @@ class MarketingEventController extends Controller
                     'planned_amount' => $actualAmt,
                     'actual_amount'  => $actualAmt,
                     'fund_id'        => !empty($actualFundIds[$name]) ? (int) $actualFundIds[$name] : null,
+                    'claim_status'   => $actualClaimStatus[$name] ?? null,
                     'note'           => '',
                 ];
                 $totalActualFunding += $actualAmt;
             }
         }
+
+        // Số Hãng đã chuyển cho sự kiện (từ Bổ sung quỹ) → tự đặt "Đã nhận một phần / đủ"
+        $updatedSources = $marketingEvent->withClaimReceived($updatedSources);
 
         $actualCost = \App\Helpers\NumberHelper::parseMoney($request->input('actual_cost', 0));
         $varianceAmount = $actualCost - $totalActualFunding; // > 0: vượt chi (thiếu hụt), < 0: dư tiền tài trợ
@@ -1141,6 +1152,12 @@ class MarketingEventController extends Controller
                         }
                         $debt->update(['status' => 'collected']);
                         $budget -= (float) $debt->amount;
+                    }
+
+                    // Cập nhật tình trạng Claim của dòng nguồn tiền dùng quỹ này
+                    if (!empty($linkedEvent->actual_funding_sources)) {
+                        $linkedEvent->actual_funding_sources = $linkedEvent->withClaimReceived($linkedEvent->actual_funding_sources);
+                        $linkedEvent->save();
                     }
                 }
             }

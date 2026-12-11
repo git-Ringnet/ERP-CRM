@@ -1,6 +1,12 @@
 {{-- Danh sách quỹ cho cột "Trừ vào quỹ" trong hộp thoại Hoàn thành & Nghiệm thu --}}
 <script>
     window.MKT_COMPLETION_FUNDS = @json(\App\Models\MarketingSupplierFund::completionOptions());
+    window.MKT_CLAIM_STATUSES = @json(\App\Models\MarketingEvent::CLAIM_STATUSES);
+
+    // Ngân sách công ty không theo dõi Claim
+    window.mktSourceHasClaim = function (src) {
+        return (src.source_type || src.type || 'brand') !== 'company';
+    };
 
     // Gợi ý quỹ cho một dòng nguồn tiền: quỹ đã gắn → quỹ cùng hãng → quỹ trùng tên hãng.
     // Dòng đã nghiệm thu bằng cách mới (fund_selected) thì giữ nguyên lựa chọn cũ, kể cả "không trừ".
@@ -36,7 +42,10 @@
     };
 
     window.mktPrepareCompletionSources = function (sources) {
-        (sources || []).forEach(s => { s.fund_id = window.mktSuggestFundId(s); });
+        (sources || []).forEach(s => {
+            s.fund_id = window.mktSuggestFundId(s);
+            if (!s.claim_status || !(s.claim_status in (window.MKT_CLAIM_STATUSES || {}))) s.claim_status = 'not_submitted';
+        });
         return sources;
     };
 </script>
