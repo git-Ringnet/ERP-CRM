@@ -60,6 +60,19 @@ function marketingEventsPage() {
             actionUrl: ''
         },
         fundEventOptions: [],
+        allFundEvents: {{ Js::from($allEventsForSelect->map(fn ($ev) => ['id' => $ev->id, 'label' => ($ev->code ? $ev->code . ' - ' : '') . $ev->title])->values()) }},
+        // Các sự kiện chưa chi từ quỹ này (vẫn cho gắn khi bổ sung quỹ)
+        otherFundEvents() {
+            return this.allFundEvents.filter(e => !this.fundEventOptions.some(o => String(o.id) === String(e.id)));
+        },
+        isUnionFundEdit() {
+            return this.editFundData.fund_type === 'union';
+        },
+        fundEventOptionLabel(opt) {
+            if (this.isUnionFundEdit()) return opt.label + ' · quỹ đã chi ' + this.formatMoneyNumber(opt.spent) + ' đ';
+            if (opt.owed > 0) return opt.label + ' · hãng còn nợ ' + this.formatMoneyNumber(opt.owed) + ' đ';
+            return opt.label + (opt.spent > 0 ? ' · đã trả đủ' : ' · đã nhận ' + this.formatMoneyNumber(opt.paid) + ' đ');
+        },
         // Sự kiện đã chi từ quỹ này: số đã chi, số hãng đã trả (bổ sung quỹ gắn sự kiện) và phần hãng còn nợ
         buildFundEventOptions(fund) {
             const map = {};
@@ -78,10 +91,12 @@ function marketingEventsPage() {
                 .sort((a, b) => b.owed - a.owed || b.id - a.id);
         },
         onFundEventSelect(eventId) {
-            const opt = this.fundEventOptions.find(o => String(o.id) === String(eventId));
+            const opt = this.fundEventOptions.find(o => String(o.id) === String(eventId))
+                || this.allFundEvents.find(o => String(o.id) === String(eventId));
             if (!opt) return;
-            if (opt.owed > 0) this.editFundData.top_up_amount = Math.round(opt.owed);
-            this.editFundData.adjustment_reason = 'Hãng thanh toán sự kiện ' + opt.label;
+            // Chỉ điền sẵn số hãng còn nợ cho quỹ hãng; Quỹ Công đoàn không có công nợ
+            if (!this.isUnionFundEdit() && opt.owed > 0) this.editFundData.top_up_amount = Math.round(opt.owed);
+            this.editFundData.adjustment_reason = (this.isUnionFundEdit() ? 'Bổ sung Quỹ Công đoàn cho sự kiện ' : 'Hãng thanh toán sự kiện ') + opt.label;
         },
         openEditFundModal(fund) {
             const rem = parseFloat(fund.remaining_amount) || 0;
@@ -1847,15 +1862,21 @@ function marketingEventsPage() {
                     </div>
 
                     <div x-show="editFundData.update_mode === 'top_up'" class="space-y-1">
-                        <label class="block text-xs font-bold text-emerald-800 uppercase">Hãng thanh toán cho sự kiện <span class="text-gray-400 font-normal normal-case">(không bắt buộc)</span></label>
+                        <label class="block text-xs font-bold text-emerald-800 uppercase"><span x-text="isUnionFundEdit() ? 'Bổ sung cho sự kiện' : 'Hãng thanh toán cho sự kiện'"></span> <span class="text-gray-400 font-normal normal-case">(không bắt buộc)</span></label>
                         <select name="marketing_event_id" x-model="editFundData.marketing_event_id" @change="onFundEventSelect($event.target.value)"
                                 class="w-full border border-emerald-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-400">
                             <option value="">— Không gắn sự kiện (bổ sung quỹ chung) —</option>
-                            <template x-for="opt in fundEventOptions" :key="opt.id">
-                                <option :value="opt.id" x-text="opt.label + (opt.owed > 0 ? ' · hãng còn nợ ' + formatMoneyNumber(opt.owed) + ' đ' : ' · đã trả đủ')"></option>
-                            </template>
+                            <optgroup label="Sự kiện liên quan quỹ này" x-show="fundEventOptions.length > 0">
+                                <template x-for="opt in fundEventOptions" :key="'f' + opt.id">
+                                    <option :value="opt.id" x-text="fundEventOptionLabel(opt)"></option>
+                                </template>
+                            </optgroup>
+                            <optgroup label="Sự kiện khác" x-show="otherFundEvents().length > 0">
+                                <template x-for="opt in otherFundEvents()" :key="'o' + opt.id">
+                                    <option :value="opt.id" x-text="opt.label"></option>
+                                </template>
+                            </optgroup>
                         </select>
-                        <p class="text-[11px] text-gray-500" x-show="fundEventOptions.length === 0">Chưa có sự kiện nào chi từ quỹ này.</p>
                     </div>
 
                     <div x-show="editFundData.update_mode === 'top_up'" class="space-y-1">
