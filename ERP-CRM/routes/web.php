@@ -367,6 +367,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/projects/{project}/complete-registration', [ProjectController::class, 'completeRegistration'])->name('projects.complete-registration');
     Route::post('/projects/{project}/update-status-monthly', [ProjectController::class, 'updateProjectStatus'])->name('projects.update-status-monthly');
     Route::post('/projects/{project}/close', [ProjectController::class, 'closeProject'])->name('projects.close');
+    Route::post('/projects/{project}/vendor-outcome', [ProjectController::class, 'markVendorOutcome'])->name('projects.vendor-outcome');
     Route::post('/projects/{project}/restore', [ProjectController::class, 'restoreProject'])->name('projects.restore');
     Route::get('/projects/{project}/export-vendor-excel', [ProjectController::class, 'exportVendorExcel'])->name('projects.export-vendor-excel');
     Route::patch('/projects/{project}/status', [ProjectController::class, 'updateStatus'])->name('projects.update-status');

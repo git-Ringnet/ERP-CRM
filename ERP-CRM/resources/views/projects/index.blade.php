@@ -90,6 +90,7 @@
                         <option value="closed_won" {{ request('registration_status') == 'closed_won' ? 'selected' : '' }}>Closed Won</option>
                         <option value="closed_lost" {{ request('registration_status') == 'closed_lost' ? 'selected' : '' }}>Closed Lost</option>
                         <option value="expired" {{ request('registration_status') == 'expired' ? 'selected' : '' }}>Expired (Hết hạn)</option>
+                        <option value="vendor_rejected" {{ request('registration_status') == 'vendor_rejected' ? 'selected' : '' }}>Hãng từ chối (Reject)</option>
                     </select>
                 </div>
                 <div class="w-44">
@@ -315,8 +316,8 @@
                                         @php
                                             $currForecast = $project->forecast_stage ?: 'pipeline';
                                         @endphp
-                                        <div class="mt-1.5 space-y-1 text-left">
-                                            <select class="forecast-inline-select w-full text-[11px] border border-emerald-300 rounded px-1.5 py-1 bg-white"
+                                        <div class="mt-1.5 space-y-1 text-left" style="white-space: normal; min-width: 150px;">
+                                            <select class="forecast-inline-select block w-full text-[11px] border border-emerald-300 rounded px-1.5 py-1 bg-white"
                                                 data-project-id="{{ $project->id }}"
                                                 data-orig="{{ $currForecast }}">
                                                 <option value="pipeline" {{ $currForecast === 'pipeline' ? 'selected' : '' }}>Pipeline</option>
@@ -327,7 +328,7 @@
                                                     <option value="close_deal" selected disabled>Close Deal</option>
                                                 @endif
                                             </select>
-                                            <input type="date" class="close-date-inline-input w-full text-[11px] border border-gray-300 rounded px-1.5 py-0.5 bg-white"
+                                            <input type="date" class="close-date-inline-input block w-full text-[11px] border border-gray-300 rounded px-1.5 py-0.5 bg-white"
                                                 data-project-id="{{ $project->id }}"
                                                 data-orig="{{ $project->end_date ? $project->end_date->format('Y-m-d') : '' }}"
                                                 value="{{ $project->end_date ? $project->end_date->format('Y-m-d') : '' }}"

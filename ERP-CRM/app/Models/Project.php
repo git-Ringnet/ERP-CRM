@@ -736,6 +736,17 @@ class Project extends Model
         return !in_array($this->status, ['completed', 'cancelled'], true);
     }
 
+    /**
+     * Có thể chuyển tay sang Hết hạn / Hãng từ chối: dự án đã được tiếp nhận và chưa kết thúc.
+     */
+    public function canMarkVendorOutcome(): bool
+    {
+        return !in_array($this->registration_status, [
+            'submitted', 'pending', 'incomplete', 'duplicate',
+            'vendor_rejected', 'closed_won', 'closed_lost', 'cancelled', 'expired',
+        ], true) && !in_array($this->status, ['completed', 'cancelled'], true);
+    }
+
     public function scopeActiveForecast(Builder $query): Builder
     {
         return $query
@@ -904,7 +915,7 @@ class Project extends Model
             'vendor_reminded' => ['label' => 'Đã nhắc Hãng (Gia hạn SLA)', 'color' => 'bg-amber-100 text-amber-800'],
             'vendor_quoted' => ['label' => 'Hãng đã báo giá/duyệt', 'color' => 'bg-emerald-100 text-emerald-800'],
             'vendor_rejected' => ['label' => 'Hãng từ chối ĐKDA', 'color' => 'bg-red-100 text-red-800'],
-            'update_status' => ['label' => 'Đã đăng ký - Đang theo đuổi', 'color' => 'bg-teal-100 text-teal-800'],
+            'update_status', 'registered' => ['label' => 'Đã đăng ký - Đang theo đuổi', 'color' => 'bg-teal-100 text-teal-800'],
             'closed_won' => ['label' => 'Closed Won (Thành công)', 'color' => 'bg-green-600 text-white font-bold'],
             'closed_lost' => ['label' => 'Closed Lost (Thất bại)', 'color' => 'bg-gray-600 text-white'],
             'cancelled' => ['label' => 'Đã hủy', 'color' => 'bg-red-600 text-white'],

@@ -122,6 +122,15 @@ class ProjectPolicy extends BasePolicy
             (str_contains(strtolower((string) $project->vendor?->name), 'fortinet') || $project->assigned_team === 'po_team');
     }
 
+    /**
+     * Chuyển dự án sang Hết hạn (Expired) / Hãng từ chối (Reject) và khôi phục: PM, PO (dự án FTN), quản lý Sales, admin.
+     */
+    public function markVendorOutcome(User $user, Project $project): bool
+    {
+        return $this->processIntake($user, $project)
+            || ($user->hasRole('sales_manager') && $this->view($user, $project));
+    }
+
     public function delete(User $user, Project $project): bool
     {
         // Only super_admin, admin, PM, PO can delete

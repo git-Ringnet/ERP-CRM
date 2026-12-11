@@ -460,7 +460,7 @@ class ProjectActivityLogPresenter
         }
 
         // 11. Closed Lost / Cancelled / Expired
-        if (in_array($regStatusChange, ['closed_lost', 'cancelled', 'expired'], true) || in_array($changes['status']['new'] ?? null, ['cancelled'], true)) {
+        if (in_array($regStatusChange, ['closed_lost', 'cancelled', 'expired', 'vendor_rejected'], true) || in_array($changes['status']['new'] ?? null, ['cancelled'], true)) {
             return [
                 'respondent' => '—',
                 'respondent_type' => 'none',

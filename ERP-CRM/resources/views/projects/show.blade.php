@@ -169,6 +169,14 @@
                     @endif
                 @endif
 
+                <!-- Expired / Vendor Rejected Button -->
+                @if($project->canMarkVendorOutcome() && auth()->user()->can('markVendorOutcome', $project))
+                    <button type="button" onclick="openModal('vendorOutcomeModal')"
+                        class="inline-flex items-center px-3 py-1.5 bg-gray-600 text-white rounded-md hover:bg-gray-700 transition-colors font-medium text-xs shadow-sm whitespace-nowrap">
+                        <i class="fas fa-ban mr-1"></i> Hết hạn / Hãng từ chối
+                    </button>
+                @endif
+
                 <!-- Close Project Modal Button -->
                 @if(!in_array($project->registration_status, ['closed_won', 'closed_lost', 'cancelled', 'expired']))
                     <button type="button" onclick="openModal('closeProjectModal')"
@@ -177,8 +185,8 @@
                     </button>
                 @endif
 
-                <!-- Restore Button for Expired -->
-                @if($project->registration_status === 'expired' && (in_array(auth()->user()->department, ['PM', 'PO']) || auth()->user()->hasAnyRole(['super_admin', 'admin', 'sales_manager', 'purchase_manager', 'purchase_staff', 'pm_staff'])))
+                <!-- Restore Button for Expired / Vendor Rejected -->
+                @if(in_array($project->registration_status, ['expired', 'vendor_rejected'], true) && auth()->user()->can('markVendorOutcome', $project))
                     <form action="{{ route('projects.restore', $project->id) }}" method="POST" class="inline">
                         @csrf
                         <button type="submit" onclick="return confirm('Khôi phục dự án này trở lại trạng thái hoạt động?')"
@@ -192,7 +200,7 @@
     </div>
 
     @php
-        $isClosedOrRejected = in_array($project->registration_status, ['rejected', 'duplicate', 'cancelled', 'expired', 'closed_lost', 'closed_won']) 
+        $isClosedOrRejected = in_array($project->registration_status, ['rejected', 'vendor_rejected', 'duplicate', 'cancelled', 'expired', 'closed_lost', 'closed_won']) 
             || in_array($project->status, ['cancelled', 'completed']);
     @endphp
 
@@ -413,7 +421,8 @@
         </div>
     @endif
 
-    @if($project->registration_status === 'expired')
+    @if(in_array($project->registration_status, ['expired', 'vendor_rejected'], true))
+        @php $isExpiredDeal = $project->registration_status === 'expired'; @endphp
         <div class="bg-gradient-to-r from-slate-100 to-rose-50 border-2 border-rose-300 rounded-xl p-5 shadow-sm">
             <div class="flex items-start gap-4">
                 <div class="w-12 h-12 bg-slate-800 text-white rounded-xl flex items-center justify-center text-xl shadow-md flex-shrink-0">
@@ -421,20 +430,30 @@
                 </div>
                 <div class="flex-1">
                     <div class="flex flex-wrap items-center gap-2">
-                        <h3 class="text-base font-bold text-slate-900">DỰ ÁN ĐÃ HẾT HẠN BẢO HỘ (EXPIRED)</h3>
-                        <span class="px-2.5 py-0.5 bg-rose-600 text-white text-xs font-semibold rounded-full shadow-sm">Quá 3 tháng không cập nhật tiến độ</span>
+                        <h3 class="text-base font-bold text-slate-900">{{ $isExpiredDeal ? 'DỰ ÁN ĐÃ HẾT HẠN BẢO HỘ (EXPIRED)' : 'HÃNG TỪ CHỐI ĐĂNG KÝ DỰ ÁN (REJECT)' }}</h3>
+                        @if($isExpiredDeal)
                         <span class="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 text-xs font-semibold rounded-full border border-emerald-300">Đã mở quyền đăng ký cho Sales khác</span>
+                        @endif
                     </div>
                     <p class="text-xs text-slate-700 mt-2 leading-relaxed">
-                        Dự án này đã vượt quá thời hạn 90 ngày (3 tháng) không có hoạt động cập nhật tiến độ từ Sales phụ trách. Theo quy tắc bảo hộ đăng ký dự án, hệ thống đã tự động chuyển sang trạng thái <strong>Hết hạn (Expired)</strong> và <strong>mở quyền đăng ký dự án / End User này cho các Sales khác</strong>.
+                        @if($isExpiredDeal)
+                            Dự án này đã hết thời hạn bảo hộ với Hãng. Các Sales khác có thể đăng ký dự án / End User này.
+                        @else
+                            Hãng đã từ chối đăng ký dự án này.
+                        @endif
                     </p>
+                    @if($project->close_note || $project->close_reason)
+                        <div class="mt-2 bg-white p-3 rounded-lg border border-rose-200 text-xs text-slate-700">
+                            <strong>Lý do:</strong> {!! nl2br(e($project->close_note ?: $project->close_reason)) !!}
+                        </div>
+                    @endif
                     @if($project->note)
                         <div class="mt-2.5 bg-white p-3 rounded-lg border border-slate-200 text-xs text-slate-600 font-mono">
                             {!! nl2br(e($project->note)) !!}
                         </div>
                     @endif
                     <div class="mt-3 flex items-center gap-2 flex-wrap">
-                        @if(in_array(auth()->user()->department, ['PM', 'PO']) || auth()->user()->hasAnyRole(['super_admin', 'admin', 'sales_manager', 'purchase_manager', 'purchase_staff', 'pm_staff']))
+                        @can('markVendorOutcome', $project)
                             <form action="{{ route('projects.restore', $project->id) }}" method="POST" class="inline">
                                 @csrf
                                 <button type="submit" onclick="return confirm('Khôi phục dự án này trở lại trạng thái hoạt động?')"
@@ -442,7 +461,7 @@
                                     <i class="fas fa-undo"></i> Khôi phục dự án (Restore)
                                 </button>
                             </form>
-                        @endif
+                        @endcan
                         <form action="{{ route('projects.duplicate', $project->id) }}" method="POST" class="inline">
                             @csrf
                             <button type="submit" onclick="return confirm('Xác nhận đăng ký lại dự án này sang một ticket mới?')"
@@ -2067,6 +2086,45 @@
 </div>
 
 <!-- 4. Close Project Modal -->
+@if($project->canMarkVendorOutcome() && auth()->user()->can('markVendorOutcome', $project))
+<div id="vendorOutcomeModal" class="fixed inset-0 z-50 overflow-y-auto hidden" role="dialog" aria-modal="true">
+    <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+        <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onclick="closeModal('vendorOutcomeModal')"></div>
+        <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+        <div class="inline-block align-bottom bg-white rounded-xl px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
+            <div class="flex justify-between items-center pb-3 border-b">
+                <h3 class="text-lg font-bold text-gray-900">Hết hạn / Hãng từ chối</h3>
+                <button type="button" class="text-gray-400 hover:text-gray-500" onclick="closeModal('vendorOutcomeModal')">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <form action="{{ route('projects.vendor-outcome', $project->id) }}" method="POST">
+                @csrf
+                <div class="mt-4 space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">Kết quả <span class="text-red-500">*</span></label>
+                        <select name="vendor_outcome" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
+                            <option value="">-- Chọn kết quả --</option>
+                            <option value="expired" @selected(old('vendor_outcome') === 'expired')>Hết hạn (Expired)</option>
+                            <option value="vendor_rejected" @selected(old('vendor_outcome') === 'vendor_rejected')>Hãng từ chối (Reject)</option>
+                        </select>
+                        <p class="text-xs text-gray-500 mt-1">Khi Hết hạn, Sales khác có thể đăng ký lại End User này.</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">Lý do <span class="text-red-500">*</span></label>
+                        <textarea name="vendor_outcome_reason" rows="3" required maxlength="1000" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm" placeholder="Nhập lý do hết hạn hoặc lý do hãng từ chối...">{{ old('vendor_outcome_reason') }}</textarea>
+                    </div>
+                </div>
+                <div class="mt-5 sm:mt-6 flex justify-end gap-3">
+                    <button type="button" class="inline-flex justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50" onclick="closeModal('vendorOutcomeModal')">Hủy</button>
+                    <button type="submit" class="inline-flex justify-center rounded-lg border border-transparent bg-rose-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-rose-700">Xác nhận</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
+
 <div id="closeProjectModal" class="fixed inset-0 z-50 overflow-y-auto hidden" aria-labelledby="modal-title" role="dialog" aria-modal="true">
     <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
         <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onclick="closeModal('closeProjectModal')"></div>

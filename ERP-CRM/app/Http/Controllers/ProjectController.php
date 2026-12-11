@@ -1713,16 +1713,66 @@ class ProjectController extends Controller
     }
 
     /**
-     * Restore Expired or Cancelled Project (PM or Manager action)
+     * Chuyển dự án sang Hết hạn (Expired) / Hãng từ chối (Reject) thủ công, dùng cho cả FTN và Non-FTN
+     */
+    public function markVendorOutcome(Request $request, Project $project)
+    {
+        $this->authorize('markVendorOutcome', $project);
+
+        $validated = $request->validate([
+            'vendor_outcome' => ['required', 'in:expired,vendor_rejected'],
+            'vendor_outcome_reason' => ['required', 'string', 'max:1000'],
+        ], [
+            'vendor_outcome.required' => 'Vui lòng chọn Hết hạn hoặc Hãng từ chối.',
+            'vendor_outcome.in' => 'Kết quả không hợp lệ, vui lòng chọn Hết hạn hoặc Hãng từ chối.',
+            'vendor_outcome_reason.required' => 'Vui lòng nhập lý do.',
+            'vendor_outcome_reason.max' => 'Lý do không được quá 1000 ký tự.',
+        ]);
+
+        if (!$project->canMarkVendorOutcome()) {
+            return redirect()->route('projects.show', $project->id)
+                ->with('error', 'Dự án chưa được tiếp nhận hoặc đã kết thúc nên không thể chuyển sang Hết hạn / Hãng từ chối.');
+        }
+
+        $old = $project->getAttributes();
+        $project->update([
+            'registration_status' => $validated['vendor_outcome'],
+            'close_reason' => null,
+            'close_note' => $validated['vendor_outcome_reason'],
+        ]);
+        app(\App\Services\ActivityLogService::class)->logUpdated($project, $old, $project->fresh()->getAttributes());
+
+        $isExpired = $validated['vendor_outcome'] === 'expired';
+        $label = $isExpired ? 'Hết hạn (Expired)' : 'Hãng từ chối ĐKDA';
+        $project->notifyParticipants(
+            $isExpired ? 'Dự án đã hết hạn' : 'Hãng từ chối dự án',
+            Auth::user()->name . " đã chuyển dự án [{$project->code}] {$project->name} sang {$label}. Lý do: {$validated['vendor_outcome_reason']}",
+            'project_vendor_outcome',
+            $isExpired ? 'history' : 'ban',
+            $isExpired ? 'orange' : 'red',
+            Auth::id()
+        );
+
+        return redirect()->route('projects.show', $project->id)
+            ->with('success', "Đã chuyển dự án sang {$label}.");
+    }
+
+    /**
+     * Restore Expired, Vendor Rejected or Cancelled Project (PM or Manager action)
      */
     public function restoreProject(Project $project)
     {
-        $this->authorize('update', $project);
+        $this->authorize(
+            in_array($project->registration_status, ['expired', 'vendor_rejected'], true) ? 'markVendorOutcome' : 'update',
+            $project
+        );
 
         $old = $project->getAttributes();
         $project->update([
             'registration_status' => 'update_status',
             'status' => 'in_progress',
+            'close_reason' => null,
+            'close_note' => null,
             'missed_update_count' => 0,
             'last_sales_updated_at' => now(),
         ]);

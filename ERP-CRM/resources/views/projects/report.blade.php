@@ -81,6 +81,7 @@
                             <option value="closed_won" {{ request('registration_status') == 'closed_won' ? 'selected' : '' }}>Closed Won (Thành công)</option>
                             <option value="closed_lost" {{ request('registration_status') == 'closed_lost' ? 'selected' : '' }}>Closed Lost (Thất bại)</option>
                             <option value="expired" {{ request('registration_status') == 'expired' ? 'selected' : '' }}>Expired (Quá hạn/Hủy)</option>
+                            <option value="vendor_rejected" {{ request('registration_status') == 'vendor_rejected' ? 'selected' : '' }}>Hãng từ chối (Reject)</option>
                         </select>
                     </div>
 

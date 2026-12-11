@@ -531,7 +531,7 @@ class TableColumnFilterService
     public static function projectRegistrationStatusLabels(): array
     {
         $labels = [];
-        foreach (['submitted', 'processing', 'vendor_processing', 'vendor_reminded', 'vendor_quoted', 'vendor_rejected', 'update_status',
+        foreach (['submitted', 'processing', 'vendor_processing', 'vendor_reminded', 'vendor_quoted', 'vendor_rejected', 'update_status', 'registered',
             'closed_won', 'closed_lost', 'cancelled', 'expired', 'duplicate', 'incomplete', 'on_hold'] as $key) {
             $labels[$key] = (new \App\Models\Project(['registration_status' => $key]))->registration_status_badge['label'];
         }
