@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Models\Notification;
 use App\Models\Project;
 use Carbon\Carbon;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class FtnDealRegImportService
 {
@@ -75,7 +77,7 @@ class FtnDealRegImportService
             if (!empty($p->name_en)) {
                 $byName[mb_strtolower(trim($p->name_en))][$p->id] = $p;
             }
-            $mst = preg_replace('/\D+/', '', (string) $p->eu_tax_code);
+            $mst = $this->normalizeTaxCode((string) $p->eu_tax_code);
             if ($mst !== '') {
                 $byMst[$mst][] = $p;
             }
@@ -87,7 +89,7 @@ class FtnDealRegImportService
         $unmatchedCount = 0;
 
         foreach ($sheetsToScan as $tabLabel => $sheet) {
-            $rows = $sheet->toArray(null, true, true, false);
+            $rows = $this->readSheetRows($sheet);
             if (count($rows) < 2) {
                 continue;
             }
@@ -132,7 +134,7 @@ class FtnDealRegImportService
                 $dealId = isset($colMap['deal_id']) ? trim((string) ($row[$colMap['deal_id']] ?? '')) : '';
                 $projectCode = isset($colMap['project_code']) ? trim((string) ($row[$colMap['project_code']] ?? '')) : '';
                 $projectName = isset($colMap['project_name']) ? trim((string) ($row[$colMap['project_name']] ?? '')) : '';
-                $taxCode = isset($colMap['tax_code']) ? preg_replace('/\D+/', '', (string) ($row[$colMap['tax_code']] ?? '')) : '';
+                $taxCode = isset($colMap['tax_code']) ? $this->normalizeTaxCode((string) ($row[$colMap['tax_code']] ?? '')) : '';
                 $approvalStatus = isset($colMap['status']) ? trim((string) ($row[$colMap['status']] ?? '')) : '';
                 $stage = isset($colMap['stage']) ? trim((string) ($row[$colMap['stage']] ?? '')) : '';
                 $rawExpired = isset($colMap['expired_date']) ? ($row[$colMap['expired_date']] ?? null) : null;
@@ -365,9 +367,13 @@ class FtnDealRegImportService
             }
         }
         if ($name !== '') {
-            $k = mb_strtolower($name);
-            if (isset($byName[$k]) && count($byName[$k]) === 1) {
-                return reset($byName[$k]);
+            // Tên dự án hay trùng chung chung: loại các dự án có MST khác với MST trong file
+            $candidates = array_filter(
+                $byName[mb_strtolower($name)] ?? [],
+                fn (Project $p) => $this->taxCodesCompatible($taxCode, $this->normalizeTaxCode((string) $p->eu_tax_code))
+            );
+            if (count($candidates) === 1) {
+                return reset($candidates);
             }
         }
         if ($taxCode !== '' && isset($byMst[$taxCode]) && count($byMst[$taxCode]) === 1) {
@@ -375,6 +381,48 @@ class FtnDealRegImportService
         }
 
         return null;
+    }
+
+    /**
+     * Đọc dữ liệu sheet, ô công thức lấy giá trị đã lưu sẵn trong file. Không tính lại vì file tải từ
+     * Google Sheets chứa hàm riêng (QUERY, IMPORTRANGE...) mà PhpSpreadsheet trả về #NAME?.
+     */
+    private function readSheetRows(Worksheet $sheet): array
+    {
+        $rows = $sheet->toArray(null, false, true, false);
+        foreach ($rows as $r => $row) {
+            foreach ($row as $c => $value) {
+                if (is_string($value) && str_starts_with($value, '=')) {
+                    $cell = $sheet->getCell(Coordinate::stringFromColumnIndex($c + 1) . ($r + 1));
+                    if ($cell->isFormula()) {
+                        $value = $cell->getOldCalculatedValue();
+                    }
+                }
+                // Ô lỗi (#NAME?, #REF!, #N/A...) coi như trống
+                if (is_string($value) && preg_match('~^#(NAME\?|REF!|N/A|VALUE!|DIV/0!|NUM!|NULL!|ERROR!)$~', trim($value))) {
+                    $value = null;
+                }
+                $rows[$r][$c] = $value;
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Chuẩn hóa MST để so khớp: chỉ giữ chữ số và bỏ số 0 ở đầu (Excel hay làm mất số 0 đầu của MST).
+     */
+    private function normalizeTaxCode(string $value): string
+    {
+        return ltrim(preg_replace('/\D+/', '', $value), '0');
+    }
+
+    /**
+     * Hai MST (đã chuẩn hóa) không mâu thuẫn: một bên trống, giống nhau, hoặc là MST chi nhánh của nhau.
+     */
+    private function taxCodesCompatible(string $a, string $b): bool
+    {
+        return $a === '' || $b === '' || str_starts_with($a, $b) || str_starts_with($b, $a);
     }
 
     private function parseExcelDate(mixed $value): ?Carbon
