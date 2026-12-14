@@ -34,8 +34,13 @@
             </div>
         </div>
         
+        @php $invoiceBlockReason = $sale->can_create_invoice_request ? $sale->invoiceRequestBlockReason() : null; @endphp
         <div class="flex items-center gap-2">
-            @if($sale->can_create_invoice_request)
+            @if($invoiceBlockReason)
+                <div class="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-lg flex items-center font-bold max-w-md">
+                    <i class="fas fa-exclamation-triangle mr-1.5 text-amber-600"></i> {{ $invoiceBlockReason }}
+                </div>
+            @elseif($sale->can_create_invoice_request)
                 <button onclick="openInvoiceRequestModal()" class="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-lg hover:bg-indigo-700 transition-all shadow-sm flex items-center gap-2">
                     <i class="fas fa-plus-circle"></i> GỬI YÊU CẦU XUẤT HĐ MỚI
                 </button>
@@ -361,8 +366,10 @@
                     <i class="fas fa-file-invoice-dollar text-2xl text-gray-400"></i>
                 </div>
                 <h4 class="text-gray-900 font-bold">Chưa có yêu cầu hóa đơn</h4>
-                <p class="text-sm text-gray-500 mt-1">Khi hàng về hoặc có hàng sẵn kho/dịch vụ, bạn có thể gửi yêu cầu xuất hóa đơn cho bộ phận kế toán.</p>
-                @if($sale->can_create_invoice_request)
+                <p class="text-sm text-gray-500 mt-1">Khi P&L đã duyệt và đã đặt hàng (hoặc hàng sẵn kho/dịch vụ), bạn có thể gửi yêu cầu xuất hóa đơn cho bộ phận kế toán.</p>
+                @if($invoiceBlockReason)
+                    <p class="mt-3 text-sm font-semibold text-amber-700"><i class="fas fa-exclamation-triangle mr-1"></i> {{ $invoiceBlockReason }}</p>
+                @elseif($sale->can_create_invoice_request)
                     <button onclick="openInvoiceRequestModal()" class="mt-4 px-6 py-2 bg-indigo-600 text-white text-sm font-bold rounded-lg hover:bg-indigo-700 transition-all shadow">
                         <i class="fas fa-plus-circle mr-1.5"></i> Gửi yêu cầu ngay
                     </button>

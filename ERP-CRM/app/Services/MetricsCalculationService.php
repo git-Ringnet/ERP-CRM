@@ -612,7 +612,11 @@ class MetricsCalculationService
     {
         $sales = Sale::whereBetween('date', [$start, $end])
             ->where('status', '!=', 'cancelled')
-            ->with(['purchaseOrders', 'customer', 'user', 'items.product'])
+            ->with([
+                'purchaseOrders', 'customer', 'user', 'items.product',
+                // Trạng thái đặt hàng / về hàng tính từ dữ liệu tải sẵn, không truy vấn từng dòng
+                'orderRequests.items.purchaseOrderItems.purchaseOrder:id,code,status,is_hold',
+            ])
             ->orderBy('date', 'desc')
             ->get();
 

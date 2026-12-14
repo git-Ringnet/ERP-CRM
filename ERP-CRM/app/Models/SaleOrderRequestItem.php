@@ -367,10 +367,31 @@ class SaleOrderRequestItem extends Model
     }
 
     /**
+     * Dòng PO (thuộc PO chưa hủy) đã được tải sẵn kèm PO, để danh sách đơn không truy vấn lại từng dòng.
+     * null khi chưa tải sẵn đủ (khi đó các hàm tổng truy vấn trực tiếp như cũ).
+     */
+    private function loadedActivePurchaseOrderItems(): ?\Illuminate\Support\Collection
+    {
+        if (!$this->relationLoaded('purchaseOrderItems')) {
+            return null;
+        }
+        $items = $this->purchaseOrderItems;
+        if ($items->contains(fn ($poi) => !$poi->relationLoaded('purchaseOrder'))) {
+            return null;
+        }
+
+        return $items->filter(fn ($poi) => $poi->purchaseOrder && $poi->purchaseOrder->status !== 'cancelled');
+    }
+
+    /**
      * Tính tổng số lượng đã đặt hàng từ các PO liên kết (loại trừ các PO đã hủy)
      */
     public function getOrderedQuantityTotalAttribute(): float
     {
+        if ($loaded = $this->loadedActivePurchaseOrderItems()) {
+            return (float) $loaded->sum('ordered_quantity');
+        }
+
         return (float) $this->purchaseOrderItems()
             ->whereHas('purchaseOrder', function ($q) {
                 $q->where('status', '!=', 'cancelled');
@@ -383,6 +404,10 @@ class SaleOrderRequestItem extends Model
      */
     public function getReceivedQuantityTotalAttribute(): float
     {
+        if ($loaded = $this->loadedActivePurchaseOrderItems()) {
+            return (float) $loaded->sum('received_quantity');
+        }
+
         return (float) $this->purchaseOrderItems()
             ->whereHas('purchaseOrder', function ($q) {
                 $q->where('status', '!=', 'cancelled');

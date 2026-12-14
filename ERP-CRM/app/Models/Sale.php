@@ -1625,6 +1625,9 @@ class Sale extends Model
             }
         }
 
+        // PO đã hủy không tính là đã đặt hàng
+        $associatedPos = $associatedPos->where('status', '!=', 'cancelled');
+
         // If no POs and no submitted Order Requests -> Waiting for Sales to submit order request
         if ($associatedPos->isEmpty() && !$hasSubmittedOrderRequests) {
             if ($allFromStock) {
@@ -1642,6 +1645,16 @@ class Sale extends Model
         // Check if any PO is on hold
         if ($associatedPos->contains('is_hold', true)) {
             return 'hold';
+        }
+
+        // Còn PO "Chờ đặt" / "Chờ duyệt" (chưa đặt với NCC) -> chưa phải "Đã đặt hàng"
+        // (cùng tiêu chí với notOrderedReason, điều kiện gửi yêu cầu xuất hóa đơn)
+        if (!$allFromStock && $associatedPos->contains(fn ($po) => !in_array($po->status, self::ORDERED_PO_STATUSES, true))) {
+            return 'waiting_po_order';
+        }
+        // Yêu cầu đặt hàng còn dòng chưa lên PO đủ số lượng
+        if (!$allFromStock && $this->orderRequestItemsNotOnPo()->isNotEmpty()) {
+            return 'waiting_po_order';
         }
 
         // Determine overall procurement status
@@ -2519,6 +2532,71 @@ class Sale extends Model
     /**
      * Check if a new invoice request can still be created (has remaining un-invoiced quantity)
      */
+    /** Trạng thái PO tính là đã đặt hàng với NCC (từ "Đã đặt" trở đi). */
+    public const ORDERED_PO_STATUSES = ['approved', 'sent', 'confirmed', 'shipping', 'partial_received', 'received', 'completed'];
+
+    /**
+     * Lý do chưa được gửi yêu cầu xuất hóa đơn; null = được gửi.
+     * Quy tắc: P&L đã duyệt và hàng cần đặt đã được đặt (được XHĐ trước khi hàng về).
+     */
+    public function invoiceRequestBlockReason(): ?string
+    {
+        if (!$this->isPnlApproved()) {
+            return 'P&L chưa được duyệt. Chỉ được yêu cầu xuất hóa đơn khi P&L đã duyệt.';
+        }
+
+        $notOrdered = $this->notOrderedReason();
+        if ($notOrdered) {
+            return "Đơn hàng chưa đặt hàng xong: {$notOrdered}. Chỉ được yêu cầu xuất hóa đơn sau khi đã đặt hàng.";
+        }
+
+        return null;
+    }
+
+    /**
+     * Mô tả phần hàng chưa đặt với NCC; null = đã đặt đủ hoặc không cần đặt
+     * (toàn bộ là hàng sẵn kho / dịch vụ).
+     */
+    public function notOrderedReason(): ?string
+    {
+        $needsOrder = $this->items->contains(fn ($item) => !$item->is_service && !$item->is_from_stock);
+        if (!$needsOrder) {
+            return null;
+        }
+
+        $pos = $this->all_purchase_orders->where('status', '!=', 'cancelled');
+        if ($pos->isEmpty()) {
+            return 'chưa có PO đặt hàng';
+        }
+
+        $waiting = $pos->reject(fn ($po) => in_array($po->status, self::ORDERED_PO_STATUSES, true));
+        if ($waiting->isNotEmpty()) {
+            return 'PO ' . $waiting->map(fn ($po) => "{$po->code} ({$po->status_label})")->implode(', ');
+        }
+
+        $left = $this->orderRequestItemsNotOnPo()
+            ->map(fn ($item) => ($item->part_number ?: ($item->product?->code ?? 'SP')) . ' còn ' . (float) $item->remaining_order_quantity)
+            ->all();
+        if (!empty($left)) {
+            return 'chưa đặt ' . implode(', ', array_slice($left, 0, 5)) . (count($left) > 5 ? ', ...' : '');
+        }
+
+        return null;
+    }
+
+    /**
+     * Dòng yêu cầu đặt hàng đã gửi (không nháp / thiếu thông tin), chưa hủy, chưa lên PO đủ số lượng.
+     * Dùng dữ liệu tải sẵn orderRequests.items.purchaseOrderItems.purchaseOrder nếu có (danh sách đơn).
+     */
+    public function orderRequestItemsNotOnPo(): \Illuminate\Support\Collection
+    {
+        return $this->orderRequests
+            ->reject(fn ($orderRequest) => in_array($orderRequest->status, [SaleOrderRequest::STATUS_DRAFT, SaleOrderRequest::STATUS_NEED_INFO], true))
+            ->flatMap(fn ($orderRequest) => $orderRequest->items)
+            ->filter(fn ($item) => !$item->is_cancelled && $item->remaining_order_quantity > 0)
+            ->values();
+    }
+
     public function getCanCreateInvoiceRequestAttribute(): bool
     {
         if ($this->items->isEmpty()) {

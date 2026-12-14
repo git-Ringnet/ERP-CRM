@@ -15,6 +15,10 @@ class InvoiceRequestController extends Controller
      */
     public function store(Request $request, Sale $sale)
     {
+        if ($blockReason = $sale->invoiceRequestBlockReason()) {
+            return back()->with('error', $blockReason);
+        }
+
         if ($sale->isMissingBankGuaranteeLetter()) {
             return back()->with('error', Sale::MISSING_BANK_GUARANTEE_LETTER_MESSAGE);
         }
@@ -740,6 +744,13 @@ class InvoiceRequestController extends Controller
                 return back()->with('error', 'Đợt yêu cầu này không có sản phẩm vật lý nào có thể xuất kho (toàn bộ là hàng dịch vụ hoặc sản phẩm chưa liên kết mã hàng trong kho).');
             }
 
+            // Chỉ yêu cầu xuất hàng khi hàng đã về / trong kho đủ hàng (tồn thực tế mọi kho), không tạo phiếu khi chưa đủ
+            $notArrived = $this->itemsNotInStock($itemsToExport);
+            if (!empty($notArrived)) {
+                DB::rollBack();
+                return back()->with('error', 'Hàng chưa về, chưa đủ hàng trong kho để xuất: ' . implode('; ', $notArrived) . '. Chưa tạo phiếu xuất kho.');
+            }
+
             // Không xuất vượt SL bán: trừ phần đã có phiếu xuất (kể cả phiếu tạo từ tab Kho & Giao nhận)
             $requestedByProduct = [];
             foreach ($invoiceRequest->export_id ? [] : $itemsToExport as $expItem) {
@@ -828,6 +839,35 @@ class InvoiceRequestController extends Controller
             DB::rollBack();
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Sản phẩm chưa đủ hàng trong kho (tồn còn trong kho ở mọi kho) so với số lượng cần xuất.
+     *
+     * @param  array<int, array{product_id: int|string, quantity: int, product_name?: string}>  $itemsToExport
+     * @return array<int, string> mô tả từng sản phẩm thiếu
+     */
+    private function itemsNotInStock(array $itemsToExport): array
+    {
+        $needed = [];
+        $names = [];
+        foreach ($itemsToExport as $item) {
+            $pid = (int) $item['product_id'];
+            $needed[$pid] = ($needed[$pid] ?? 0) + (int) $item['quantity'];
+            $names[$pid] = $names[$pid] ?? ($item['product_name'] ?? '');
+        }
+
+        $inventoryService = app(\App\Services\InventoryService::class);
+        $missing = [];
+        foreach ($needed as $pid => $qty) {
+            $available = $inventoryService->calculateStockFromItems($pid);
+            if ($available < $qty) {
+                $name = $names[$pid] ?: (\App\Models\Product::whereKey($pid)->value('code') ?? "ID {$pid}");
+                $missing[] = "{$name} cần {$qty}, trong kho có {$available}";
+            }
+        }
+
+        return $missing;
     }
 
     /**
