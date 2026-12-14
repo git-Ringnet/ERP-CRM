@@ -79,6 +79,22 @@ class ProductSeeder extends Seeder
                 'description' => 'FortiAP 231F Indoor Wireless Access Point',
                 'note' => null,
             ],
+            [
+                'code' => 'SP009',
+                'name' => 'Ổ cứng NAS 4 khay 16TB',
+                'category' => 'A',
+                'unit' => 'Bộ',
+                'description' => 'Thiết bị lưu trữ NAS 4 khay, kèm 4 ổ cứng 4TB, RAID 5',
+                'note' => 'Bảo hành 36 tháng',
+            ],
+            [
+                'code' => 'SP010',
+                'name' => 'Dịch vụ lắp đặt & cấu hình hệ thống mạng',
+                'category' => 'E',
+                'unit' => 'Gói',
+                'description' => 'Khảo sát, lắp đặt, cấu hình và bàn giao hệ thống mạng doanh nghiệp',
+                'note' => 'Dịch vụ',
+            ],
         ];
 
         $now = Carbon::now();

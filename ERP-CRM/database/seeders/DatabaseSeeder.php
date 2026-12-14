@@ -51,6 +51,16 @@ class DatabaseSeeder extends Seeder
 
             // Approval workflow
             ApprovalWorkflowSeeder::class,
+
+            // Dữ liệu demo cho các trang còn lại (toàn bộ là dữ liệu hư cấu)
+            ExchangeRateSeeder::class,
+            AttendanceSeeder::class,
+            WorkScheduleSeeder::class,
+            OpportunitySeeder::class,
+            MarketingEventSeeder::class,
+            SupplierPriceListSeeder::class,
+            SalesRevenueSeeder::class,
+            NotificationSeeder::class,
         ]);
     }
 }

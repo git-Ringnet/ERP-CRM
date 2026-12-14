@@ -77,5 +77,29 @@ class WorkScheduleSeeder extends Seeder
             'priority' => 'medium',
             'created_by' => $admin->id,
         ])->participants()->attach($users->pluck('id'));
+
+        // 6-10. Thêm lịch mẫu cho đủ 10 dòng
+        $more = [
+            ['Gặp khách hàng Bình Minh - Demo giải pháp Firewall', 'Mang theo thiết bị demo và tài liệu giải pháp.', now()->addDays(2)->setHour(9), now()->addDays(2)->setHour(11), 'group', 'new', 'high'],
+            ['Kiểm kê kho cuối tháng', 'Đối chiếu tồn kho thực tế với hệ thống tại Kho Chính HCM.', now()->addDays(5)->setHour(8), now()->addDays(5)->setHour(12), 'group', 'new', 'medium'],
+            ['Chuẩn bị hồ sơ thầu Trường Cao đẳng Nam Sơn', 'Hoàn thiện báo giá và hồ sơ năng lực.', now()->subDays(3)->setHour(13), now()->subDays(1)->setHour(17), 'personal', 'completed', 'high'],
+            ['Gọi chăm sóc khách hàng VIP', 'Hỏi thăm tình hình sử dụng thiết bị và nhu cầu mở rộng.', now()->addDays(1)->setHour(15), now()->addDays(1)->setHour(16), 'personal', 'in_progress', 'low'],
+            ['Họp tổng kết kinh doanh tháng', 'Báo cáo doanh số, công nợ và kế hoạch tháng tới.', now()->addDays(7)->setHour(14), now()->addDays(7)->setHour(16), 'group', 'new', 'medium'],
+        ];
+        foreach ($more as [$title, $desc, $start, $end, $type, $status, $priority]) {
+            $schedule = \App\Models\WorkSchedule::create([
+                'title' => $title,
+                'description' => $desc,
+                'start_datetime' => $start,
+                'end_datetime' => $end,
+                'type' => $type,
+                'status' => $status,
+                'priority' => $priority,
+                'created_by' => $admin->id,
+            ]);
+            if ($type === 'group') {
+                $schedule->participants()->attach($users->pluck('id'));
+            }
+        }
     }
 }
