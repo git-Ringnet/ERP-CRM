@@ -2453,6 +2453,7 @@ class PurchaseOrderController extends Controller
             $updatedCount = 0;
             $matchedLines = 0;
             $overflow = [];
+            $replacedCount = 0;
 
             $allocation = $this->allocateSerialsToPoItems($purchaseOrder->items, $serialsByPart);
 
@@ -2463,11 +2464,13 @@ class PurchaseOrderController extends Controller
                 }
                 $matchedLines++;
 
-                if (!empty($plan['rejected'])) {
-                    $overflow[] = ($item->product->code ?? $item->product_name) . ': ' . implode(', ', $plan['rejected']);
+                $overflow = array_merge($overflow, $this->serialImportIssues($item->product->code ?? $item->product_name, $item, $plan));
+                if ($plan['skip']) {
+                    continue; // nhiều S/N hơn số lượng đặt: giữ nguyên dòng PO
                 }
 
-                $this->assignSerialsToPlaceholderItems($purchaseOrder, $item, $plan['new']);
+                $replacedCount += $this->replaceSerialsInStock($item, $plan['replaced']);
+                $this->assignSerialsToPlaceholderItems($purchaseOrder, $item, $plan['toPlaceholders']);
 
                 $item->update([
                     'serial_number' => !empty($plan['merged']) ? json_encode($plan['merged']) : null,
@@ -2484,11 +2487,13 @@ class PurchaseOrderController extends Controller
 
             DB::commit();
 
+            $replacedMsg = $replacedCount > 0 ? " (trong đó thay {$replacedCount} S/N đã nhập kho)" : '';
             if (!empty($overflow)) {
-                return back()->with('warning', "Đã import {$updatedCount} số Serial. Số Serial nhiều hơn số lượng đặt, không nhận: " . e(implode('; ', $overflow)) . '.');
+                $head = $updatedCount > 0 ? "Đã import {$updatedCount} số Serial{$replacedMsg}." : 'Không import được Serial nào.';
+                return back()->with($updatedCount > 0 ? 'warning' : 'error', "{$head} Không nhận: " . e(implode('; ', $overflow)) . '.');
             }
 
-            return back()->with('success', "Đã import thành công {$updatedCount} số Serial cho đơn hàng.");
+            return back()->with('success', "Đã import thành công {$updatedCount} số Serial cho đơn hàng{$replacedMsg}.");
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Import thất bại: ' . $e->getMessage());
@@ -2568,7 +2573,8 @@ class PurchaseOrderController extends Controller
             $foundExcelPos = [];   // mã PO trong file tìm được PO trên hệ thống
             $matchedPairs = [];    // [mã PO trong file][part] đã khớp với dòng PO
             $notInWarehouse = [];  // PO có serial nhưng dòng PO chưa liên kết sản phẩm danh mục
-            $overflow = [];        // serial vượt số lượng dòng PO (dòng đã đủ serial trong kho)
+            $overflow = [];        // serial vượt số lượng / không thay được S/N đã nhập kho
+            $replacedCount = 0;    // số thiết bị trong kho đã đổi S/N theo file
 
             $poCodes = array_keys($serialsByPoAndPart);
             $purchaseOrders = PurchaseOrder::whereNotIn('status', ['cancelled'])
@@ -2624,12 +2630,16 @@ class PurchaseOrderController extends Controller
                         $notInWarehouse[$po->code] = true;
                     }
 
-                    // S/N vượt tổng số lượng các dòng cùng mã: báo lại, không ghi thừa vào PO
-                    if (!empty($plan['rejected'])) {
-                        $overflow[] = "{$po->code} / " . ($item->product->code ?? $item->product_name) . ': vượt số lượng đặt, không nhận ' . implode(', ', $plan['rejected']);
+                    // S/N vượt số lượng / không thay được: báo lại, không ghi thừa vào PO
+                    $overflow = array_merge($overflow, $this->serialImportIssues(
+                        "{$po->code} / " . ($item->product->code ?? $item->product_name), $item, $plan
+                    ));
+                    if ($plan['skip']) {
+                        continue; // nhiều S/N hơn số lượng đặt: giữ nguyên dòng PO
                     }
 
-                    $this->assignSerialsToPlaceholderItems($po, $item, $plan['new']);
+                    $replacedCount += $this->replaceSerialsInStock($item, $plan['replaced']);
+                    $this->assignSerialsToPlaceholderItems($po, $item, $plan['toPlaceholders']);
 
                     $item->update([
                         'serial_number' => !empty($plan['merged']) ? json_encode($plan['merged']) : null,
@@ -2667,7 +2677,7 @@ class PurchaseOrderController extends Controller
             }
             if (!empty($overflow)) {
                 $skipped = array_merge($skipped, $overflow);
-                $skippedMsg .= ' Serial đã nhập kho không thay thế được bằng import: ' . e(implode('; ', array_slice($overflow, 0, 10)))
+                $skippedMsg .= ' Serial không nhận / không thay được: ' . e(implode('; ', array_slice($overflow, 0, 10)))
                     . (count($overflow) > 10 ? '; ...' : '') . '.';
             }
             if (!empty($notInWarehouse)) {
@@ -2677,10 +2687,12 @@ class PurchaseOrderController extends Controller
 
             $poCount = count($posUpdated);
             if ($updatedCount === 0) {
-                return back()->with('error', 'Không tìm thấy đơn hàng PO hoặc mặt hàng phù hợp với file Excel.' . $skippedMsg);
+                $head = empty($overflow) ? 'Không tìm thấy đơn hàng PO hoặc mặt hàng phù hợp với file Excel.' : 'Không import được Serial nào.';
+                return back()->with('error', $head . $skippedMsg);
             }
 
-            return back()->with(empty($skipped) ? 'success' : 'warning', "Đã import thành công {$updatedCount} số Serial cho {$poCount} đơn hàng PO." . $skippedMsg);
+            $replacedMsg = $replacedCount > 0 ? " (trong đó thay {$replacedCount} S/N đã nhập kho)" : '';
+            return back()->with(empty($skipped) ? 'success' : 'warning', "Đã import thành công {$updatedCount} số Serial cho {$poCount} đơn hàng PO{$replacedMsg}." . $skippedMsg);
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Import thất bại: ' . $e->getMessage());
@@ -2807,30 +2819,48 @@ class PurchaseOrderController extends Controller
      */
     protected function serialsInStockForPoItem(PurchaseOrderItem $item): array
     {
+        return $this->stockDevicesForPoItem($item)->pluck('sku')->all();
+    }
+
+    /** Thiết bị trong kho mang S/N của dòng PO (mỗi S/N một thiết bị), xem serialsInStockForPoItem. */
+    protected function stockDevicesForPoItem(PurchaseOrderItem $item): \Illuminate\Support\Collection
+    {
         $existing = json_decode((string) $item->serial_number, true);
         $existing = is_array($existing) ? \App\Models\ProductItem::normalizeSerials($existing) : [];
         if (empty($existing)) {
-            return [];
+            return collect();
         }
 
         $tag = "[POItem:{$item->id}]";
 
         return \App\Models\ProductItem::whereIn('sku', $existing)
             ->when($item->product_id, fn ($q) => $q->where('product_id', $item->product_id))
-            ->get(['sku', 'comments'])
+            ->orderBy('id')
+            ->get()
             ->filter(fn ($pi) => str_contains((string) $pi->comments, $tag) || !str_contains((string) $pi->comments, '[POItem:'))
-            ->pluck('sku')
-            ->unique()
-            ->values()
-            ->all();
+            ->unique('sku')
+            ->values();
+    }
+
+    /** Thiết bị còn trong kho, chưa ai giữ: được đổi S/N (cùng quy tắc với sửa phiếu nhập đã duyệt). */
+    protected function isFreeStockDevice(\App\Models\ProductItem $device): bool
+    {
+        return $device->status === \App\Models\ProductItem::STATUS_IN_STOCK && trim((string) $device->borrower) === '';
     }
 
     /**
      * Chia S/N trong file cho các dòng PO. Nhiều dòng cùng mã hàng (VD: RAIL-B02 tách 4 + 1) mỗi dòng
      * nhận phần riêng, tối đa đúng số còn thiếu của dòng, không cấp một S/N cho 2 dòng.
-     * S/N đã vào kho của dòng được giữ nguyên. Dòng license nhận đủ danh sách như trước.
+     * Dòng license nhận đủ danh sách như trước.
      *
-     * @return array<int, array{merged: array, new: array, rejected: array, matchedParts: array}> theo id dòng PO
+     * S/N đã vào kho của dòng: file chỉ ghi một phần thì giữ nguyên (chỉ bổ sung phần còn thiếu). File ghi đủ
+     * toàn bộ S/N của mặt hàng (số S/N = tổng số lượng các dòng cùng mã) thì file là danh sách đúng: S/N trong
+     * kho không có trong file được đổi sang S/N mới của file, trừ thiết bị đã xuất / đang được giữ.
+     * File ghi nhiều S/N hơn số lượng đặt: báo lỗi, không import mặt hàng đó (skip, overQty = [số S/N, số lượng]).
+     *
+     * @return array<int, array{merged: array, new: array, toPlaceholders: array, replaced: array, rejected: array,
+     *     locked: array, taken: array, fullList: bool, hadStock: bool, skip: bool, overQty: ?array,
+     *     matchedParts: array}> theo id dòng PO
      */
     protected function allocateSerialsToPoItems($items, array $serialsByPart): array
     {
@@ -2839,31 +2869,75 @@ class PurchaseOrderController extends Controller
 
         $plans = [];
         $claimed = []; // S/N đã thuộc về một dòng (không phải license)
+        $groupQty = []; // các dòng dùng chung danh sách S/N trong file => tổng số lượng
 
-        // Lượt 1: S/N đã vào kho của từng dòng — giữ lại, mỗi S/N chỉ cho 1 dòng, không vượt số lượng
         foreach ($items as $item) {
             $matching = $this->getMatchingSerialsForPoItem($item, $serialsByPart, $matchedParts, false, $partsWithExactLine);
             $isLicense = !empty($matching) && $this->isLicensePoItem($item);
+            $sorted = $matching;
+            sort($sorted);
+            $group = empty($matching) ? null : md5(implode("\n", $sorted));
+            if ($group && !$isLicense) {
+                $groupQty[$group] = ($groupQty[$group] ?? 0) + (int) $item->quantity;
+            }
+            $plans[$item->id] = compact('matching', 'matchedParts', 'isLicense', 'group');
+        }
+
+        // Lượt 1: S/N đã vào kho của từng dòng — giữ lại (hoặc đánh dấu để thay khi file ghi đủ),
+        // mỗi S/N chỉ cho 1 dòng, không vượt số lượng
+        foreach ($items as $item) {
+            $plan = $plans[$item->id];
+            $matching = $plan['matching'];
+            $isLicense = $plan['isLicense'];
+            $skip = !$isLicense && $plan['group'] && count($matching) > $groupQty[$plan['group']];
+            $fullList = !$isLicense && $plan['group'] && count($matching) === $groupQty[$plan['group']];
             $kept = [];
-            if (!empty($matching)) {
-                foreach ($this->serialsInStockForPoItem($item) as $sn) {
-                    if ($isLicense || (!isset($claimed[$sn]) && count($kept) < (int) $item->quantity)) {
-                        $kept[] = $sn;
-                        if (!$isLicense) {
-                            $claimed[$sn] = true;
-                        }
+            $replaceable = [];
+            $locked = [];
+            $devices = !empty($matching) && !$skip ? $this->stockDevicesForPoItem($item) : collect();
+            foreach ($devices as $device) {
+                $sn = $device->sku;
+                if (!$isLicense && isset($claimed[$sn])) {
+                    continue;
+                }
+                if ($fullList && !in_array($sn, $matching, true)) {
+                    if ($this->isFreeStockDevice($device)) {
+                        $replaceable[] = $sn;
+                        continue;
+                    }
+                    $locked[] = $sn; // đã xuất / đang giữ: giữ nguyên S/N cũ
+                }
+                if ($isLicense || count($kept) < (int) $item->quantity) {
+                    $kept[] = $sn;
+                    if (!$isLicense) {
+                        $claimed[$sn] = true;
                     }
                 }
             }
-            $plans[$item->id] = compact('matching', 'matchedParts', 'isLicense', 'kept');
+            $plans[$item->id] += compact('skip', 'fullList', 'kept', 'replaceable', 'locked') + ['hadStock' => $devices->isNotEmpty()];
         }
 
         // Lượt 2: cấp S/N mới trong file theo thứ tự dòng, trong phạm vi số còn thiếu
         $result = [];
+        $reportedGroups = [];
         foreach ($items as $item) {
             $plan = $plans[$item->id];
+            $base = [
+                'replaced' => [], 'rejected' => [], 'locked' => $plan['locked'], 'taken' => [],
+                'fullList' => $plan['fullList'], 'hadStock' => $plan['hadStock'], 'matchedParts' => $plan['matchedParts'],
+                'skip' => $plan['skip'], 'overQty' => null,
+            ];
+            if ($plan['skip']) {
+                // Báo 1 lần cho nhóm dòng cùng mã; dòng PO giữ nguyên
+                if (!isset($reportedGroups[$plan['group']])) {
+                    $reportedGroups[$plan['group']] = true;
+                    $base['overQty'] = [count($plan['matching']), $groupQty[$plan['group']]];
+                }
+                $result[$item->id] = ['merged' => [], 'new' => [], 'toPlaceholders' => []] + $base;
+                continue;
+            }
             if (empty($plan['matching'])) {
-                $result[$item->id] = ['merged' => [], 'new' => [], 'rejected' => [], 'matchedParts' => $plan['matchedParts']];
+                $result[$item->id] = ['merged' => [], 'new' => [], 'toPlaceholders' => []] + $base;
                 continue;
             }
 
@@ -2872,9 +2946,8 @@ class PurchaseOrderController extends Controller
                 $result[$item->id] = [
                     'merged' => array_values(array_unique(array_merge($plan['kept'], $plan['matching']))),
                     'new' => $new,
-                    'rejected' => [],
-                    'matchedParts' => $plan['matchedParts'],
-                ];
+                    'toPlaceholders' => $new,
+                ] + $base;
                 continue;
             }
 
@@ -2891,17 +2964,38 @@ class PurchaseOrderController extends Controller
                 $claimed[$sn] = true;
             }
 
+            // Đổi S/N thiết bị trong kho: S/N cũ không có trong file -> S/N mới của file
+            $replaced = [];
+            $leftOld = $plan['replaceable'];
+            if (!empty($leftOld) && !empty($new)) {
+                // S/N mới đã nằm ở thiết bị khác cùng sản phẩm thì không đổi được (tránh trùng S/N trong kho)
+                $dupes = $item->product_id
+                    ? \App\Models\ProductItem::where('product_id', $item->product_id)->whereIn('sku', $new)->pluck('sku')->all()
+                    : [];
+                if (!empty($dupes)) {
+                    $new = array_values(array_diff($new, $dupes));
+                    $base['taken'] = array_values(array_unique($dupes));
+                }
+                foreach ($new as $sn) {
+                    if (empty($leftOld)) {
+                        break;
+                    }
+                    $replaced[array_shift($leftOld)] = $sn;
+                }
+            }
+
             $result[$item->id] = [
-                'merged' => array_values(array_merge($plan['kept'], $new)),
+                // S/N cũ không đổi được (thiếu S/N mới) thì giữ lại
+                'merged' => array_values(array_merge($plan['kept'], $leftOld, $new)),
                 'new' => $new,
-                'rejected' => [],
-                'matchedParts' => $plan['matchedParts'],
-            ];
+                'toPlaceholders' => array_values(array_diff($new, $replaced)),
+                'replaced' => $replaced,
+            ] + $base;
         }
 
         // S/N trong file không dòng nào nhận được (vượt tổng số lượng các dòng cùng mã)
         foreach ($items as $item) {
-            if (empty($plans[$item->id]['matching']) || $plans[$item->id]['isLicense']) {
+            if (empty($plans[$item->id]['matching']) || $plans[$item->id]['isLicense'] || $plans[$item->id]['skip']) {
                 continue;
             }
             $left = array_values(array_filter($plans[$item->id]['matching'], fn ($sn) => !isset($claimed[$sn])));
@@ -2914,6 +3008,59 @@ class PurchaseOrderController extends Controller
         }
 
         return $result;
+    }
+
+    /**
+     * Đổi S/N của thiết bị đã nhập kho thuộc dòng PO (S/N cũ => S/N mới), chỉ thiết bị còn trong kho, chưa ai giữ.
+     *
+     * @return int số thiết bị đã đổi S/N
+     */
+    protected function replaceSerialsInStock(PurchaseOrderItem $item, array $replaced): int
+    {
+        if (empty($replaced)) {
+            return 0;
+        }
+
+        $devices = $this->stockDevicesForPoItem($item)->keyBy('sku');
+        $count = 0;
+        foreach ($replaced as $old => $new) {
+            $device = $devices->get((string) $old);
+            if ($device && $this->isFreeStockDevice($device)) {
+                $device->update(['sku' => $new]);
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Mô tả các S/N trong file không nhận / không đổi được của một dòng PO (để báo cho người import).
+     *
+     * @return array<int, string>
+     */
+    protected function serialImportIssues(string $label, PurchaseOrderItem $item, array $plan): array
+    {
+        $issues = [];
+        if (!empty($plan['overQty'])) {
+            [$fileCount, $qty] = $plan['overQty'];
+            $issues[] = "{$label}: file ghi {$fileCount} S/N, nhiều hơn số lượng đặt {$qty}, không import mặt hàng này (sửa file cho đúng {$qty} S/N)";
+        }
+        if (!empty($plan['rejected'])) {
+            $msg = "{$label}: vượt số lượng đặt, không nhận " . implode(', ', $plan['rejected']);
+            if (!$plan['fullList'] && $plan['hadStock']) {
+                $msg .= ' (muốn thay S/N đã nhập kho, file phải ghi đủ toàn bộ ' . (int) $item->quantity . ' S/N của mặt hàng)';
+            }
+            $issues[] = $msg;
+        }
+        if (!empty($plan['locked'])) {
+            $issues[] = "{$label}: S/N đã xuất kho / đang được giữ, không thay được: " . implode(', ', $plan['locked']);
+        }
+        if (!empty($plan['taken'])) {
+            $issues[] = "{$label}: S/N đã có ở thiết bị khác trong kho, không nhận: " . implode(', ', $plan['taken']);
+        }
+
+        return $issues;
     }
 
     /**
