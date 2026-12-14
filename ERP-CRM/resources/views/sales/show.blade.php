@@ -2479,7 +2479,10 @@
     </div>
 
     <!-- Tabs Header -->
-    <div x-data="{ activeTab: window.location.hash ? window.location.hash.substring(1) : 'items' }" x-init="$watch('activeTab', value => window.location.hash = value)">
+    @php
+        $defaultSaleTab = auth()->user()?->hasAnyRole(['legal', 'bod', 'director']) ? 'pnl' : 'items';
+    @endphp
+    <div x-data="{ activeTab: window.location.hash ? window.location.hash.substring(1) : '{{ $defaultSaleTab }}' }" x-init="$watch('activeTab', value => window.location.hash = value)">
         <div class="border-b border-gray-200 bg-white rounded-t-lg shadow-sm">
             <nav class="flex -mb-px px-4 space-x-8" aria-label="Tabs">
                 <button @click="activeTab = 'items'"
