@@ -232,7 +232,13 @@ class ProjectController extends Controller
         $projects = $query->paginate(15)->withQueryString();
         $customers = Customer::orderBy('name')->get();
         $suppliers = Supplier::orderBy('name')->get();
-        $salespersons = User::where('status', 'active')->orderBy('name')->get(['id', 'name']);
+        $projectOwnerIds = Project::forUser(Auth::user())
+            ->get(['manager_id', 'secondary_manager_id'])
+            ->flatMap(fn ($p) => [$p->manager_id, $p->secondary_manager_id])
+            ->filter()
+            ->unique()
+            ->values();
+        $salespersons = User::whereIn('id', $projectOwnerIds)->orderBy('name')->get(['id', 'name']);
 
         $statusCounts = Project::forUser(Auth::user())
             ->whereIn('registration_status', ['duplicate', 'expired', 'vendor_rejected'])

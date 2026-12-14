@@ -862,10 +862,12 @@
                 document.getElementById('ftnImportSummary').innerHTML =
                     `<div class="flex flex-wrap items-start justify-between gap-3"><div class="space-y-1">
                         <div class="font-bold">File có ${s.total_rows} dòng: ${s.valid_rows} dòng sẽ cập nhật, ${s.total_rows - s.valid_rows} dòng bỏ qua</div>`
-                    + line('Dự án sẽ cập nhật', s.valid_projects, s.duplicated_projects ? ` (${s.duplicated_projects} dự án có nhiều dòng, lấy dòng cuối)` : '')
+                    + line('Dự án sẽ cập nhật', s.valid_projects, s.duplicated_projects ? ` (${s.duplicated_projects} dự án có nhiều dòng, lấy dòng có Timestamp mới nhất)` : '')
                     + line('Không tìm thấy dự án', s.unmatched)
                     + line('Khớp với nhiều dự án', s.ambiguous)
+                    + line('AM trong file không khớp Sales / AM của dự án', s.am_mismatch)
                     + line('Giữ nguyên vì đã kết thúc / chưa tiếp nhận', s.protected)
+                    + line('Dòng cũ hơn của dự án có nhiều dòng', s.older)
                     + line('Thiếu Expired date hoặc không thuộc FTN', s.other_invalid)
                     + line('Dự án FTN đang chạy trên hệ thống nhưng không khớp dòng nào trong file', s.missing)
                     + (s.skipped_tabs && s.skipped_tabs.length ? `<div class="text-red-700 font-semibold">• Không đọc được tab: ${esc(s.skipped_tabs.join(', '))} (không tìm thấy dòng tiêu đề)</div>` : '')

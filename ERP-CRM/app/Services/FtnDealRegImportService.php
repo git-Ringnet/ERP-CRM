@@ -65,7 +65,7 @@ class FtnDealRegImportService
         // Preload projects once for fast in-memory matching across thousands of rows
         // FTN import must only ever match Fortinet projects. Eager-loading the
         // vendor also avoids a query for every row checked below.
-        $projects = Project::with('vendor')->get();
+        $projects = Project::with(['vendor', 'manager:id,email', 'secondaryManager:id,email'])->get();
         $byCode = [];
         $byDealId = [];
         $byName = [];
@@ -154,6 +154,28 @@ class FtnDealRegImportService
                 $nextStep = isset($colMap['next_step']) ? trim((string) ($row[$colMap['next_step']] ?? '')) : '';
                 $note = isset($colMap['note']) ? trim((string) ($row[$colMap['note']] ?? '')) : '';
 
+                // AM là điều kiện bắt buộc: dự án khớp phải có Sales / Distributor AM trùng email AM trong file
+                $amEmails = [];
+                foreach ($colMap['am'] ?? [] as $amIdx) {
+                    array_push($amEmails, ...$this->extractEmails((string) ($row[$amIdx] ?? '')));
+                }
+                $amEmails = array_values(array_unique($amEmails));
+                $amLabel = implode(', ', $amEmails);
+                if (!$amEmails) {
+                    $invalid[] = [
+                        'type' => 'no_am',
+                        'tab' => $tabLabel,
+                        'row' => $excelRowNum,
+                        'identifier' => $projectCode ?: ($projectName ?: ($taxCode ?: '(Trống)')),
+                        'end_user' => isset($colMap['end_user']) ? trim((string) ($row[$colMap['end_user']] ?? '')) : '',
+                        'reason' => 'Thiếu email AM (cột Distributor AM / AM_TH) nên không đối chiếu được',
+                    ];
+                    continue;
+                }
+                $amMatches = fn (Project $p) => (bool) array_intersect($amEmails, $this->projectAmEmails($p));
+
+                $timestamp = isset($colMap['timestamp']) ? $this->parseTimestamp($row[$colMap['timestamp']] ?? null) : null;
+
                 $endUser = isset($colMap['end_user']) ? trim((string) ($row[$colMap['end_user']] ?? '')) : '';
 
                 $identifierLabel = $projectCode ?: ($dealId ?: ($projectName ?: ($taxCode ?: '(Trống)')));
@@ -166,20 +188,28 @@ class FtnDealRegImportService
                     $byCode,
                     $byDealId,
                     $byName,
-                    $byMst
+                    $byMst,
+                    $amMatches
                 );
 
                 if (!$project) {
-                    $candidates = $this->ambiguousCandidates($projectCode, $dealId, $projectName, $taxCode, $byDealId, $byName, $byMst);
+                    $candidates = $this->ambiguousCandidates($projectCode, $dealId, $projectName, $taxCode, $byCode, $byDealId, $byName, $byMst);
+                    $sameAm = array_filter($candidates, $amMatches);
+                    $codes = fn (array $list) => implode(', ', array_slice(array_map(fn (Project $p) => $p->code, $list), 0, 10)) . (count($list) > 10 ? '...' : '');
+                    [$type, $reason] = match (true) {
+                        count($sameAm) > 1 => ['ambiguous', 'Khớp với nhiều dự án: ' . $codes($sameAm)],
+                        $candidates !== [] => ['am_mismatch', 'Khớp End User với dự án ' . $codes($candidates)
+                            . ' nhưng AM khác (file: ' . $amLabel . '; ERP: '
+                            . (implode(', ', array_unique(array_merge(...array_map(fn (Project $p) => $this->projectAmEmails($p), array_slice($candidates, 0, 3))))) ?: 'trống') . ')'],
+                        default => ['unmatched', 'Không tìm thấy dự án trong hệ thống'],
+                    };
                     $invalid[] = [
-                        'type' => $candidates ? 'ambiguous' : 'unmatched',
+                        'type' => $type,
                         'tab' => $tabLabel,
                         'row' => $excelRowNum,
                         'identifier' => $identifierLabel,
                         'end_user' => $endUser,
-                        'reason' => $candidates
-                            ? 'Khớp với nhiều dự án: ' . implode(', ', array_slice($candidates, 0, 10)) . (count($candidates) > 10 ? '...' : '')
-                            : 'Không tìm thấy dự án trong hệ thống',
+                        'reason' => $reason,
                     ];
                     continue;
                 }
@@ -244,9 +274,15 @@ class FtnDealRegImportService
                     'old_next_step' => $project->next_step ?: '-',
                     'new_next_step' => $nextStep,
                     'note' => $note,
+                    'timestamp' => $timestamp?->format('Y-m-d H:i:s'),
                 ];
             }
         }
+
+        // Một dự án có nhiều dòng (vd. cả tab Opportunity và Expired): lấy dòng có Timestamp mới nhất
+        $rowsPerProject = array_count_values(array_column($valid, 'project_id'));
+        [$valid, $olderRows] = $this->keepLatestRowPerProject($valid);
+        array_push($invalid, ...$olderRows);
 
         if (!$matchedAnyHeader) {
             return [
@@ -271,7 +307,6 @@ class FtnDealRegImportService
             ->values()
             ->all();
 
-        $rowsPerProject = array_count_values(array_column($valid, 'project_id'));
         $byType = array_count_values(array_column($invalid, 'type'));
 
         return [
@@ -282,11 +317,13 @@ class FtnDealRegImportService
             'summary' => [
                 'total_rows' => count($valid) + count($invalid),
                 'valid_rows' => count($valid),
-                'valid_projects' => count($rowsPerProject),
+                'valid_projects' => count($valid),
                 'duplicated_projects' => count(array_filter($rowsPerProject, fn ($n) => $n > 1)),
                 'unmatched' => $byType['unmatched'] ?? 0,
                 'ambiguous' => $byType['ambiguous'] ?? 0,
+                'am_mismatch' => ($byType['am_mismatch'] ?? 0) + ($byType['no_am'] ?? 0),
                 'protected' => $byType['protected'] ?? 0,
+                'older' => $byType['older'] ?? 0,
                 'other_invalid' => ($byType['bad_date'] ?? 0) + ($byType['not_ftn'] ?? 0),
                 'skipped_tabs' => $skippedTabs,
             ],
@@ -375,7 +412,14 @@ class FtnDealRegImportService
                 continue;
             }
 
-            if (!isset($map['deal_id']) && (str_contains($hNorm, 'deal id') || str_contains($hNorm, 'dealreg') || str_contains($hNorm, 'deal reg'))) {
+            // Các cột AM: Distributor AM, AM_VN, AM_TH, AM_VSS, Distributor AM_TechHorizon... (không lấy Fortinet AM)
+            if (str_starts_with($hNorm, 'distributor am') || preg_match('/^am( |$)/', $hNorm)) {
+                $map['am'][] = $idx;
+                continue;
+            }
+            if (!isset($map['timestamp']) && $hNorm === 'timestamp') {
+                $map['timestamp'] = $idx;
+            } elseif (!isset($map['deal_id']) && (str_contains($hNorm, 'deal id') || str_contains($hNorm, 'dealreg') || str_contains($hNorm, 'deal reg'))) {
                 $map['deal_id'] = $idx;
             } elseif (!isset($map['project_code']) && ($hNorm === 'project code' || str_contains($hNorm, 'mã dự án') || str_contains($hNorm, 'ma du an') || $hNorm === 'code')) {
                 $map['project_code'] = $idx;
@@ -412,42 +456,57 @@ class FtnDealRegImportService
         array $byCode,
         array $byDealId,
         array $byName,
-        array $byMst
+        array $byMst,
+        callable $amMatches
     ): ?Project {
-        if ($code !== '') {
-            $k = mb_strtolower($code);
-            if (isset($byCode[$k])) {
-                return $byCode[$k];
+        // Mọi bước chỉ nhận dự án có AM khớp với file; khóa trùng nhiều dự án thì không đoán, thử tiếp thông tin khác
+        $single = function (array $list) use ($amMatches): ?Project {
+            $list = array_filter($list, $amMatches);
+            return count($list) === 1 ? reset($list) : null;
+        };
+
+        foreach (array_filter([$code, $dealId], fn ($v) => $v !== '') as $key) {
+            $k = mb_strtolower($key);
+            if ($found = $single(isset($byCode[$k]) ? [$byCode[$k]] : [])) {
+                return $found;
             }
-            // Khóa trùng nhiều dự án: không đoán, thử tiếp các thông tin khác
-            if (isset($byDealId[$k]) && count($byDealId[$k]) === 1) {
-                return reset($byDealId[$k]);
-            }
-        }
-        if ($dealId !== '') {
-            $k = mb_strtolower($dealId);
-            if (isset($byDealId[$k]) && count($byDealId[$k]) === 1) {
-                return reset($byDealId[$k]);
-            }
-            if (isset($byCode[$k])) {
-                return $byCode[$k];
+            if ($found = $single($byDealId[$k] ?? [])) {
+                return $found;
             }
         }
         if ($name !== '') {
             // Tên dự án hay trùng chung chung: loại các dự án có MST khác với MST trong file
-            $candidates = array_filter(
+            $found = $single(array_filter(
                 $byName[mb_strtolower($name)] ?? [],
                 fn (Project $p) => $this->taxCodesCompatible($taxCode, $this->normalizeTaxCode((string) $p->eu_tax_code))
-            );
-            if (count($candidates) === 1) {
-                return reset($candidates);
+            ));
+            if ($found) {
+                return $found;
             }
         }
-        if ($taxCode !== '' && isset($byMst[$taxCode]) && count($byMst[$taxCode]) === 1) {
-            return $byMst[$taxCode][0];
+        if ($taxCode !== '' && ($found = $single($byMst[$taxCode] ?? []))) {
+            return $found;
         }
 
         return null;
+    }
+
+    /** Email trong một ô AM, vd. "Huong Trinh|huong.trinh@techhorizonvn.com". */
+    private function extractEmails(string $value): array
+    {
+        preg_match_all('/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/', $value, $m);
+
+        return array_map('mb_strtolower', $m[0]);
+    }
+
+    /** Email AM của dự án trong ERP: Sales phụ trách chính, Sales phụ và Distributor AM lúc đăng ký. */
+    private function projectAmEmails(Project $project): array
+    {
+        return array_values(array_unique([
+            ...$this->extractEmails((string) $project->manager?->email),
+            ...$this->extractEmails((string) $project->secondaryManager?->email),
+            ...$this->extractEmails((string) $project->distributor_am),
+        ]));
     }
 
     /**
@@ -493,37 +552,117 @@ class FtnDealRegImportService
     }
 
     /**
-     * Mã các dự án cùng khớp một dòng trong file (khi không xác định được duy nhất một dự án).
+     * Các dự án khớp một dòng trong file theo mã / End User, chưa xét AM (khi không xác định được duy nhất một dự án).
+     *
+     * @return Project[]
      */
     private function ambiguousCandidates(
         string $code,
         string $dealId,
         string $name,
         string $taxCode,
+        array $byCode,
         array $byDealId,
         array $byName,
         array $byMst
     ): array {
         $found = [];
         foreach (array_filter([$code, $dealId], fn ($v) => $v !== '') as $key) {
+            if ($p = $byCode[mb_strtolower($key)] ?? null) {
+                $found[$p->id] = $p;
+            }
             foreach ($byDealId[mb_strtolower($key)] ?? [] as $p) {
-                $found[$p->id] = $p->code;
+                $found[$p->id] = $p;
             }
         }
         if ($taxCode !== '') {
             foreach ($byMst[$taxCode] ?? [] as $p) {
-                $found[$p->id] = $p->code;
+                $found[$p->id] = $p;
             }
         }
         if ($name !== '') {
             foreach ($byName[mb_strtolower($name)] ?? [] as $p) {
                 if ($this->taxCodesCompatible($taxCode, $this->normalizeTaxCode((string) $p->eu_tax_code))) {
-                    $found[$p->id] = $p->code;
+                    $found[$p->id] = $p;
                 }
             }
         }
 
         return array_values($found);
+    }
+
+    /**
+     * Giữ một dòng cho mỗi dự án: Timestamp mới nhất thắng; dòng thiếu Timestamp coi là cũ nhất;
+     * bằng nhau thì lấy dòng đọc sau cùng. Các dòng còn lại trả về để báo trong danh sách bỏ qua.
+     *
+     * @return array{0: array, 1: array}
+     */
+    private function keepLatestRowPerProject(array $rows): array
+    {
+        $winner = [];
+        foreach ($rows as $i => $row) {
+            $current = $winner[$row['project_id']] ?? null;
+            if ($current === null || strcmp((string) $row['timestamp'], (string) $rows[$current]['timestamp']) >= 0) {
+                $winner[$row['project_id']] = $i;
+            }
+        }
+
+        $kept = [];
+        $older = [];
+        foreach ($rows as $i => $row) {
+            if ($winner[$row['project_id']] === $i) {
+                $kept[] = $row;
+                continue;
+            }
+            $latest = $rows[$winner[$row['project_id']]];
+            $older[] = [
+                'type' => 'older',
+                'tab' => $row['tab'],
+                'row' => $row['row'],
+                'identifier' => "{$row['project_code']} - {$row['project_name']}",
+                'end_user' => $row['end_user'],
+                'reason' => sprintf(
+                    'Dự án có dòng mới hơn: [%s] dòng %d (%s%s); dòng này (%s, Timestamp %s) không dùng',
+                    $latest['tab'],
+                    $latest['row'],
+                    $latest['new_status'],
+                    $latest['timestamp'] ? ', Timestamp ' . $this->formatTimestamp($latest['timestamp']) : '',
+                    $row['new_status'],
+                    $row['timestamp'] ? $this->formatTimestamp($row['timestamp']) : 'trống'
+                ),
+            ];
+        }
+
+        return [$kept, $older];
+    }
+
+    private function formatTimestamp(string $value): string
+    {
+        return Carbon::parse($value)->format('d/m/Y H:i');
+    }
+
+    /**
+     * Timestamp của Google Form: số serial Excel, hoặc chuỗi dạng m/d/Y H:i:s khi xuất CSV.
+     */
+    private function parseTimestamp(mixed $value): ?Carbon
+    {
+        if ($value === null || trim((string) $value) === '') {
+            return null;
+        }
+        if (is_numeric($value)) {
+            return $this->parseExcelDate($value);
+        }
+
+        $str = trim((string) $value);
+        foreach (['m/d/Y H:i:s', 'n/j/Y G:i:s', 'm/d/Y H:i', 'n/j/Y G:i', 'Y-m-d H:i:s', 'Y-m-d H:i'] as $fmt) {
+            $dt = \DateTime::createFromFormat('!' . $fmt, $str);
+            $errors = \DateTime::getLastErrors();
+            if ($dt && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
+                return Carbon::instance($dt);
+            }
+        }
+
+        return $this->parseExcelDate($str);
     }
 
     private function parseExcelDate(mixed $value): ?Carbon
