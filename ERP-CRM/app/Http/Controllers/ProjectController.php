@@ -1784,26 +1784,56 @@ class ProjectController extends Controller
     /**
      * Restore Expired, Vendor Rejected or Cancelled Project (PM or Manager action)
      */
-    public function restoreProject(Project $project)
+    public function restoreProject(Request $request, Project $project)
     {
-        $this->authorize(
-            in_array($project->registration_status, ['expired', 'vendor_rejected'], true) ? 'markVendorOutcome' : 'update',
-            $project
-        );
+        $isVendorOutcome = in_array($project->registration_status, ['expired', 'vendor_rejected'], true);
+        $this->authorize($isVendorOutcome ? 'markVendorOutcome' : 'update', $project);
 
-        $old = $project->getAttributes();
-        $project->update([
+        // Khôi phục dự án Hết hạn phải kèm Expired date mới (ngày hãng gia hạn), nếu không dự án vẫn quá hạn
+        $validated = $request->validate([
+            'new_expiry_date' => [$project->registration_status === 'expired' ? 'required' : 'nullable', 'date', 'after:today'],
+        ], [
+            'new_expiry_date.required' => 'Vui lòng nhập Expired date mới (ngày hãng gia hạn) để khôi phục dự án hết hạn.',
+            'new_expiry_date.after' => 'Expired date mới phải sau ngày hôm nay.',
+            'new_expiry_date.date' => 'Expired date mới không hợp lệ.',
+        ]);
+        $newExpiry = !empty($validated['new_expiry_date']) ? \Carbon\Carbon::parse($validated['new_expiry_date']) : null;
+
+        $updateData = [
             'registration_status' => 'update_status',
             'status' => 'in_progress',
             'close_reason' => null,
             'close_note' => null,
             'missed_update_count' => 0,
             'last_sales_updated_at' => now(),
-        ]);
+        ];
+        if ($newExpiry) {
+            // FTN lấy Expired date theo hãng; Non-FTN theo ngày dự kiến kết thúc
+            $updateData[$project->isFtnProject() ? 'vendor_quote_valid_until' : 'end_date'] = $newExpiry->toDateString();
+        }
+        if ($isVendorOutcome && $project->isFtnProject()) {
+            // Bỏ tình trạng "[Expired] ..." / "[Reject] ..." lấy từ file FTN
+            $updateData['ftn_status'] = $newExpiry ? 'Đã gia hạn đến ' . $newExpiry->format('d/m/Y') : null;
+        }
+
+        $old = $project->getAttributes();
+        $project->update($updateData);
         app(\App\Services\ActivityLogService::class)->logUpdated($project, $old, $project->fresh()->getAttributes());
 
+        if ($isVendorOutcome) {
+            $project->notifyParticipants(
+                'Dự án được khôi phục',
+                Auth::user()->name . " đã khôi phục dự án [{$project->code}] {$project->name}"
+                    . ($newExpiry ? ', Expired date mới: ' . $newExpiry->format('d/m/Y') : '') . '.',
+                'project_restored',
+                'undo',
+                'purple',
+                Auth::id()
+            );
+        }
+
         return redirect()->route('projects.show', $project->id)
-            ->with('success', 'Đã khôi phục dự án hoạt động trở lại thành công.');
+            ->with('success', 'Đã khôi phục dự án hoạt động trở lại' . ($newExpiry ? ', Expired date mới: ' . $newExpiry->format('d/m/Y') : '') . '.');
     }
 
 

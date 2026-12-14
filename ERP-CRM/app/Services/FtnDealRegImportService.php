@@ -252,6 +252,22 @@ class FtnDealRegImportService
                     continue;
                 }
 
+                // Dự án đã được gia hạn trên ERP (vd. khôi phục từ Hết hạn kèm Expired date mới): dòng có Expired date
+                // đã qua và cũ hơn ngày đang lưu là dữ liệu cũ, không được lùi ngày hay chuyển dự án về Hết hạn lại
+                $currentExpiry = $project->vendor_quote_valid_until;
+                if ($expiredDate && $currentExpiry && $expiredDate->lt(today()) && $expiredDate->lt($currentExpiry->copy()->startOfDay())) {
+                    $invalid[] = [
+                        'type' => 'protected',
+                        'tab' => $tabLabel,
+                        'row' => $excelRowNum,
+                        'identifier' => "{$project->code} - {$project->name}",
+                        'end_user' => $endUser,
+                        'reason' => 'Dự án đã được gia hạn đến ' . $currentExpiry->format('d/m/Y') . ', Expired date trong file ('
+                            . $expiredDate->format('d/m/Y') . ') cũ hơn; giữ nguyên, không cập nhật từ file',
+                    ];
+                    continue;
+                }
+
                 $mappedRegStatus = $this->resolveRegistrationStatus($tabLabel, $approvalStatus, $stage);
                 $displayNewStatus = $isExpiredTab
                     ? 'Expired'

@@ -187,13 +187,10 @@
 
                 <!-- Restore Button for Expired / Vendor Rejected -->
                 @if(in_array($project->registration_status, ['expired', 'vendor_rejected'], true) && auth()->user()->can('markVendorOutcome', $project))
-                    <form action="{{ route('projects.restore', $project->id) }}" method="POST" class="inline">
-                        @csrf
-                        <button type="submit" onclick="return confirm('Khôi phục dự án này trở lại trạng thái hoạt động?')"
-                            class="inline-flex items-center px-3 py-1.5 bg-purple-600 text-white rounded-md hover:bg-purple-700 transition-colors font-medium text-xs shadow-sm whitespace-nowrap">
-                            <i class="fas fa-undo mr-1"></i> Khôi phục dự án
-                        </button>
-                    </form>
+                    <button type="button" onclick="openModal('restoreProjectModal')"
+                        class="inline-flex items-center px-3 py-1.5 bg-purple-600 text-white rounded-md hover:bg-purple-700 transition-colors font-medium text-xs shadow-sm whitespace-nowrap">
+                        <i class="fas fa-undo mr-1"></i> Khôi phục dự án
+                    </button>
                 @endif
             </div>
         </div>
@@ -454,13 +451,10 @@
                     @endif
                     <div class="mt-3 flex items-center gap-2 flex-wrap">
                         @can('markVendorOutcome', $project)
-                            <form action="{{ route('projects.restore', $project->id) }}" method="POST" class="inline">
-                                @csrf
-                                <button type="submit" onclick="return confirm('Khôi phục dự án này trở lại trạng thái hoạt động?')"
-                                    class="inline-flex items-center px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-all font-semibold text-xs shadow-sm gap-1">
-                                    <i class="fas fa-undo"></i> Khôi phục dự án (Restore)
-                                </button>
-                            </form>
+                            <button type="button" onclick="openModal('restoreProjectModal')"
+                                class="inline-flex items-center px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-all font-semibold text-xs shadow-sm gap-1">
+                                <i class="fas fa-undo"></i> Khôi phục dự án (Restore)
+                            </button>
                         @endcan
                         <form action="{{ route('projects.duplicate', $project->id) }}" method="POST" class="inline">
                             @csrf
@@ -2089,6 +2083,48 @@
 </div>
 
 <!-- 4. Close Project Modal -->
+@if(in_array($project->registration_status, ['expired', 'vendor_rejected'], true) && auth()->user()->can('markVendorOutcome', $project))
+@php $restoreNeedsDate = $project->registration_status === 'expired'; @endphp
+<div id="restoreProjectModal" class="fixed inset-0 z-50 overflow-y-auto {{ $errors->has('new_expiry_date') ? '' : 'hidden' }}" role="dialog" aria-modal="true" aria-labelledby="restoreProjectModalTitle">
+    <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+        <div class="fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity" onclick="closeModal('restoreProjectModal')"></div>
+        <span class="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+        <div class="inline-block align-bottom bg-white rounded-xl px-4 pt-5 pb-4 text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full sm:p-6">
+            <div class="flex justify-between items-center pb-3 border-b">
+                <h3 id="restoreProjectModalTitle" class="text-lg font-bold text-gray-900">Khôi phục dự án</h3>
+                <button type="button" class="text-gray-400 hover:text-gray-500" onclick="closeModal('restoreProjectModal')" aria-label="Đóng">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <form action="{{ route('projects.restore', $project->id) }}" method="POST">
+                @csrf
+                <div class="mt-4 space-y-2">
+                    <p class="text-sm text-gray-600">Dự án sẽ trở lại trạng thái <strong>Đã đăng ký - Đang theo đuổi</strong>.</p>
+                    <label for="new_expiry_date" class="block text-sm font-medium text-gray-700">
+                        Expired date mới (ngày hãng gia hạn) @if($restoreNeedsDate)<span class="text-red-500">*</span>@endif
+                    </label>
+                    <input type="date" id="new_expiry_date" name="new_expiry_date" value="{{ old('new_expiry_date') }}"
+                        min="{{ today()->addDay()->toDateString() }}" @required($restoreNeedsDate)
+                        class="block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm">
+                    <p class="text-xs text-gray-500">
+                        Hiện tại: {{ $project->expiry_date?->format('d/m/Y') ?? '-' }}.
+                        @unless($restoreNeedsDate) Để trống nếu không đổi. @endunless
+                        File FTN upload sau có Expired date cũ hơn ngày này sẽ không chuyển dự án về Hết hạn nữa.
+                    </p>
+                    @error('new_expiry_date')
+                        <p class="text-sm text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div class="mt-5 sm:mt-6 flex justify-end gap-3">
+                    <button type="button" class="inline-flex justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50" onclick="closeModal('restoreProjectModal')">Hủy</button>
+                    <button type="submit" class="inline-flex justify-center rounded-lg border border-transparent bg-purple-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-purple-700">Khôi phục</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
+
 @if($project->canMarkVendorOutcome() && auth()->user()->can('markVendorOutcome', $project))
 <div id="vendorOutcomeModal" class="fixed inset-0 z-50 overflow-y-auto hidden" role="dialog" aria-modal="true">
     <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
