@@ -15,6 +15,7 @@ use App\Models\MarketingRequest;
 use App\Models\MarketingItem;
 use App\Models\MarketingItemTransaction;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
@@ -74,7 +75,16 @@ class OpportunityController extends Controller
 
         $viewType = $request->get('view', 'calendar'); // Default view is calendar
 
-        $users = User::orderBy('name')->get();
+        $currentUser = Auth::user();
+        if ($currentUser->can('view_all_opportunities') || $currentUser->hasAnyRole(['super_admin', 'admin', 'director'])) {
+            $users = User::whereHas('opportunities')->orderBy('name')->get();
+        } elseif ($currentUser->hasRole('sales_manager') || $currentUser->leadingGroups()->where('status', 'active')->exists() || $currentUser->can('view_group_opportunities')) {
+            $managedIds = $currentUser->getLeadGroupMemberIds();
+            // Trưởng nhóm thấy cả nhóm (kể cả chính mình và người chưa có cơ hội)
+            $users = User::whereIn('id', array_unique([...$managedIds, $currentUser->id]))->orderBy('name')->get();
+        } else {
+            $users = collect([$currentUser]);
+        }
         $customers = Customer::orderBy('name')->get();
         $activityTypes = Opportunity::ACTIVITY_TYPES;
         $statuses = Opportunity::STATUSES;
