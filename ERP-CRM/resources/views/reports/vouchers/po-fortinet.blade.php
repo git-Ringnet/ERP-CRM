@@ -220,13 +220,25 @@
             if (!$snVal) {
                 $snVal = 'New Buy';
             }
+
+            $quoteIdVal = trim((string) ($po->quote_id ?? ''));
+            $tradeupIdVal = trim((string) ($po->tradeup_id ?? ''));
+            if ($quoteIdVal !== '' && $tradeupIdVal !== '') {
+                $quoteDisplay = $quoteIdVal . ' / ' . $tradeupIdVal;
+            } elseif ($quoteIdVal !== '') {
+                $quoteDisplay = $quoteIdVal;
+            } elseif ($tradeupIdVal !== '') {
+                $quoteDisplay = $tradeupIdVal;
+            } else {
+                $quoteDisplay = 'New Buy';
+            }
         @endphp
         <tr>
             <td style="text-align: center; border: 1px solid #000000; font-family: Arial;">{{ sprintf('%02d', $index + 1) }}</td>
             <td style="text-align: left; border: 1px solid #000000; font-family: Arial;">{{ $item->product_name ?: ($item->product->code ?? '') }}</td>
             <td style="text-align: center; border: 1px solid #000000; font-family: Arial;">{{ (int)$item->quantity }}</td>
             <td style="text-align: center; border: 1px solid #000000; font-family: Arial; {{ $snVal === 'New Buy' ? 'color: #FF0000;' : '' }}">{{ $snVal }}</td>
-            <td style="text-align: center; border: 1px solid #000000; font-family: Arial;">New Buy</td>
+            <td style="text-align: center; border: 1px solid #000000; font-family: Arial;">{{ $quoteDisplay }}</td>
             <td style="text-align: right; border: 1px solid #000000; font-family: Arial;">{{ number_format($listPrice, 2, '.', '') }}</td>
             <td style="text-align: right; border: 1px solid #000000; font-family: Arial;">{{ number_format($item->discount_percent ?? 0, 2, '.', '') }}%</td>
             <td style="text-align: right; border: 1px solid #000000; font-family: Arial;">=ROUND(F{{ $itemRow }}*(1-G{{ $itemRow }}), 2)</td>
