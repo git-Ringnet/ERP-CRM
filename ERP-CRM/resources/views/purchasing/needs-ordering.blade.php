@@ -1458,7 +1458,7 @@
                                 <div class="flex items-center gap-2" @click.stop>
                                     @canany(['create_purchase_orders', 'create_needs_ordering'])
                                     <button type="button" 
-                                        onclick="openConfirmDraftModal('{{ $po->id }}', '{{ $po->code }}', '{{ $po->cpq_number }}', '{{ addslashes($po->note) }}', '{{ $po->payment_terms ?? (stripos($po->supplier->name ?? '', 'fortinet') !== false || stripos($po->supplier->name ?? '', 'ftn') !== false ? 'net45' : 'net30') }}', @js($po->quote_id ?? ''), @js($po->tradeup_id ?? ''))"
+                                        onclick="openConfirmDraftModal(@js((string) $po->id), @js($po->code), @js($po->cpq_number ?? ''), @js($po->note ?? ''), @js($po->payment_terms ?? (stripos($po->supplier->name ?? '', 'fortinet') !== false || stripos($po->supplier->name ?? '', 'ftn') !== false ? 'net45' : 'net30')), @js($po->quote_id ?? ''), @js($po->tradeup_id ?? ''))"
                                         class="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 transition-colors text-sm font-bold shadow-sm flex items-center gap-1.5">
                                         <i class="fas fa-check-circle text-xs"></i> Xác nhận tạo PO
                                     </button>
