@@ -34,8 +34,6 @@ class PurchaseSupplierExport implements FromCollection, WithHeadings, WithMappin
             'Tổng giá trị (USD)',
             'Chiết khấu (USD)',
             'CP vận chuyển (VND)',
-            'Thực trả (USD)',
-            'Tỷ lệ CK'
         ];
     }
 
@@ -47,8 +45,6 @@ class PurchaseSupplierExport implements FromCollection, WithHeadings, WithMappin
             $row['total_amount_usd'],
             $row['total_discount'] / 25000,
             $row['total_shipping'],
-            $row['total_paid_usd'],
-            $row['discount_rate'] . '%'
         ];
     }
 

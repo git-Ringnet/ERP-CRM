@@ -13,6 +13,12 @@ use Illuminate\Support\Facades\DB;
 
 class PurchaseReportController extends Controller
 {
+    /**
+     * Không tính vào số liệu mua hàng: đơn đã hủy, đơn nháp (Chờ đặt) và đơn chờ duyệt (chưa phải PO chính thức).
+     * Tab Theo dõi hàng về vẫn hiện các đơn này để theo dõi tiến độ.
+     */
+    private const EXCLUDED_STATUSES = ['cancelled', 'draft', 'pending_approval'];
+
     public function index(Request $request): View
     {
         $this->authorize('viewAny', \App\Models\PurchaseReport::class);
@@ -80,7 +86,7 @@ class PurchaseReportController extends Controller
 
     private function getSummaryStats($dateFrom, $dateTo, $supplierId = null, $productIds = []): array
     {
-        $query = PurchaseOrder::where('status', '!=', 'cancelled')
+        $query = PurchaseOrder::whereNotIn('status', self::EXCLUDED_STATUSES)
             ->whereBetween('order_date', [$dateFrom, $dateTo]);
 
         if ($supplierId) {
@@ -128,7 +134,7 @@ class PurchaseReportController extends Controller
                 DB::raw('SUM(paid_amount) as total_paid'),
                 DB::raw('SUM(CASE WHEN total_foreign > 0 THEN paid_amount / NULLIF(exchange_rate, 0) ELSE paid_amount / NULLIF(exchange_rate, 0) END) as total_paid_usd')
             )
-            ->where('status', '!=', 'cancelled')
+            ->whereNotIn('status', self::EXCLUDED_STATUSES)
             ->whereBetween('order_date', [$dateFrom, $dateTo])
             ->groupBy('supplier_id')
             ->with('supplier');
@@ -146,7 +152,7 @@ class PurchaseReportController extends Controller
         $results = $query->get();
 
         // Eager-load individual orders with relevant relationships to avoid N+1 queries
-        $allOrdersQuery = PurchaseOrder::where('status', '!=', 'cancelled')
+        $allOrdersQuery = PurchaseOrder::whereNotIn('status', self::EXCLUDED_STATUSES)
             ->whereBetween('order_date', [$dateFrom, $dateTo])
             ->with(['currency', 'items.saleOrderRequestItem.saleOrderRequest.sale.user', 'items.saleOrderRequestItem.saleOrderRequest.sale.project', 'sale.user', 'sale.project'])
             ->orderBy('order_date', 'desc');
@@ -226,7 +232,7 @@ class PurchaseReportController extends Controller
                 DB::raw('SUM((COALESCE(purchase_order_items.warehouse_unit_price, purchase_order_items.unit_price) - purchase_order_items.unit_price) * purchase_order_items.quantity * purchase_orders.exchange_rate) as total_service_cost'),
                 DB::raw('COUNT(DISTINCT purchase_order_items.purchase_order_id) as import_count')
             )
-            ->where('purchase_orders.status', '!=', 'cancelled')
+            ->whereNotIn('purchase_orders.status', self::EXCLUDED_STATUSES)
             ->whereBetween('purchase_orders.order_date', [$dateFrom, $dateTo])
             ->groupBy('purchase_order_items.product_id');
 
@@ -250,7 +256,7 @@ class PurchaseReportController extends Controller
             // Đếm số NCC unique cho sản phẩm này trong date range
             $supplierCountQuery = \App\Models\PurchaseOrderItem::where('product_id', $item->product_id)
                 ->join('purchase_orders', 'purchase_order_items.purchase_order_id', '=', 'purchase_orders.id')
-                ->where('purchase_orders.status', '!=', 'cancelled')
+                ->whereNotIn('purchase_orders.status', self::EXCLUDED_STATUSES)
                 ->whereBetween('purchase_orders.order_date', [$dateFrom, $dateTo]);
 
             if ($supplierId) {
@@ -287,7 +293,7 @@ class PurchaseReportController extends Controller
 
     private function getMonthlyReport($dateFrom, $dateTo, $supplierId = null, $productIds = []): array
     {
-        $query = PurchaseOrder::where('status', '!=', 'cancelled');
+        $query = PurchaseOrder::whereNotIn('status', self::EXCLUDED_STATUSES);
 
         if ($supplierId) {
             $query->where('supplier_id', $supplierId);

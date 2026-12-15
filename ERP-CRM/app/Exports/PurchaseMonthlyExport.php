@@ -34,7 +34,6 @@ class PurchaseMonthlyExport implements FromCollection, WithHeadings, WithMapping
             'Tổng giá trị (USD)',
             'Chiết khấu (VND)',
             'CP vận chuyển (VND)',
-            'Thực trả (USD)',
             'So với tháng trước'
         ];
     }
@@ -47,7 +46,6 @@ class PurchaseMonthlyExport implements FromCollection, WithHeadings, WithMapping
             $row['total_amount_usd'],
             $row['total_discount'],
             $row['total_shipping'],
-            $row['total_paid_usd'],
             $row['change'] !== null ? ($row['change'] >= 0 ? '+' : '') . $row['change'] . '%' : '-'
         ];
     }

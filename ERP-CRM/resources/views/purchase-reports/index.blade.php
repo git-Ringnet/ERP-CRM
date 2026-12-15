@@ -3,6 +3,23 @@
 @section('title', 'Báo cáo mua hàng nâng cao')
 @section('page-title', 'Báo cáo mua hàng nâng cao')
 
+@push('styles')
+    <style>
+        /* Nút lọc cột (excel-table-filter.js) mặc định đẩy chữ tiêu đề sang trái:
+           cột số căn phải để tiêu đề thẳng hàng với số tiền, cột giữa căn giữa */
+        #purchase-report-tabs th.text-right .excel-th-content {
+            flex-direction: row-reverse;
+            justify-content: flex-start;
+        }
+        #purchase-report-tabs th.text-center .excel-th-content {
+            justify-content: center;
+        }
+        #purchase-report-tabs th {
+            white-space: nowrap;
+        }
+    </style>
+@endpush
+
 @section('content')
     <div class="space-y-4">
         <!-- Header Actions -->
@@ -214,7 +231,7 @@
         </div>
 
         <!-- Report Tabs -->
-        <div class="bg-white rounded-lg shadow-sm">
+        <div class="bg-white rounded-lg shadow-sm" id="purchase-report-tabs">
             <div class="border-b border-gray-200">
                 <nav class="flex -mb-px" id="reportTabs">
                     <button type="button"
@@ -505,8 +522,6 @@
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng giá trị (USD)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">Chiết khấu (USD)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">CP vận chuyển (VND)</th>
-                                <th class="px-3 py-2 text-right font-medium text-gray-700">Thực trả (USD)</th>
-                                <th class="px-3 py-2 text-center font-medium text-gray-700">Tỷ lệ CK</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-200">
@@ -534,16 +549,10 @@
                                     <td class="px-3 py-3 text-right text-gray-700 font-semibold">
                                         {{ number_format($row['total_shipping'], 0, ',', '.') }}đ
                                     </td>
-                                    <td class="px-3 py-3 text-right">
-                                        <div class="font-bold text-gray-900">${{ number_format($row['total_paid_usd'] ?? 0, 2) }}</div>
-                                    </td>
-                                    <td class="px-3 py-3 text-center">
-                                        <span class="inline-block px-2.5 py-0.5 text-xs font-bold bg-green-100 text-green-800 rounded-full">{{ $row['discount_rate'] }}%</span>
-                                    </td>
                                 </tr>
                                 <!-- Sub row for PO orders details -->
                                 <tr id="orders-{{ $row['supplier_id'] }}" class="hidden bg-gray-50/40">
-                                    <td colspan="7" class="px-4 py-3">
+                                    <td colspan="5" class="px-4 py-3">
                                         <div class="border border-gray-200 rounded-lg overflow-hidden bg-white shadow-sm p-4">
                                             <div class="flex justify-between items-center mb-3">
                                                 <h4 class="text-xs font-bold text-indigo-800 uppercase tracking-wider flex items-center">
@@ -568,7 +577,6 @@
                                                             <th class="px-3 py-2.5 text-right text-[10px]">Tổng tiền (VND)</th>
                                                             <th class="px-3 py-2.5 text-right text-[10px]">Chiết khấu</th>
                                                             <th class="px-3 py-2.5 text-right text-[10px]">CP Vận chuyển</th>
-                                                            <th class="px-3 py-2.5 text-right text-[10px]">Thực trả (VND)</th>
                                                             <th class="px-3 py-2.5 text-center text-[10px]">Trạng thái PO</th>
                                                             <th class="px-3 py-2.5 text-center text-[10px]">Thanh toán</th>
                                                         </tr>
@@ -591,7 +599,6 @@
                                                                 <td class="px-3 py-3 text-right text-gray-500 font-medium">{{ $po['total_vnd'] }}đ</td>
                                                                 <td class="px-3 py-3 text-right text-emerald-600 font-bold">{{ $po['discount_vnd'] }}đ</td>
                                                                 <td class="px-3 py-3 text-right text-gray-500 font-medium">{{ $po['shipping_cost_vnd'] }}đ</td>
-                                                                <td class="px-3 py-3 text-right font-bold text-gray-900">{{ $po['paid_vnd'] }}đ</td>
                                                                 <td class="px-3 py-3 text-center">
                                                                     <span class="inline-block px-2 py-0.5 text-[10px] font-bold rounded-full {{ $po['status_color'] }} border border-transparent">
                                                                         {{ $po['status_label'] }}
@@ -605,7 +612,7 @@
                                                             </tr>
                                                         @empty
                                                             <tr>
-                                                                <td colspan="13" class="px-4 py-6 text-center text-gray-400">
+                                                                <td colspan="12" class="px-4 py-6 text-center text-gray-400">
                                                                     <i class="fas fa-folder-open text-2xl mb-2 opacity-35"></i>
                                                                     <p>Không có đơn mua hàng nào trong khoảng thời gian này.</p>
                                                                 </td>
@@ -619,7 +626,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="7" class="px-3 py-8 text-center text-gray-500">Không có dữ liệu</td>
+                                    <td colspan="5" class="px-3 py-8 text-center text-gray-500">Không có dữ liệu</td>
                                 </tr>
                             @endforelse
                         </tbody>
@@ -688,7 +695,6 @@
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng giá trị (USD)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">Chiết khấu (VND)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">CP vận chuyển (VND)</th>
-                                <th class="px-3 py-2 text-right font-medium text-gray-700">Thực trả (USD)</th>
                                 <th class="px-3 py-2 text-center font-medium text-gray-700">So với tháng trước</th>
                             </tr>
                         </thead>
@@ -705,9 +711,6 @@
                                     </td>
                                     <td class="px-3 py-2 text-right">{{ number_format($row['total_shipping'], 0, ',', '.') }}đ
                                     </td>
-                                    <td class="px-3 py-2 text-right">
-                                        <div class="font-bold text-gray-900">${{ number_format($row['total_paid_usd'] ?? 0, 2) }}</div>
-                                    </td>
                                     <td class="px-3 py-2 text-center">
                                         @if($row['change'] !== null)
                                             <span class="{{ $row['change'] >= 0 ? 'text-red-600' : 'text-green-600' }}">
@@ -720,7 +723,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="7" class="px-3 py-8 text-center text-gray-500">Không có dữ liệu</td>
+                                    <td colspan="6" class="px-3 py-8 text-center text-gray-500">Không có dữ liệu</td>
                                 </tr>
                             @endforelse
                         </tbody>
