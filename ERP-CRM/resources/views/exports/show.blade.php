@@ -11,6 +11,9 @@
             <a href="{{ route('exports.export-excel', $export) }}" class="inline-flex items-center px-4 py-2 bg-green-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-green-700 active:bg-green-900 focus:outline-none focus:border-green-900 focus:ring ring-green-300 disabled:opacity-25 transition ease-in-out duration-150">
                 <i class="fas fa-file-excel mr-2"></i> Xuất Excel
             </a>
+            <a href="{{ route('exports.delivery-note', $export) }}" target="_blank" class="inline-flex items-center px-4 py-2 bg-teal-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-teal-700 transition ease-in-out duration-150">
+                <i class="fas fa-print mr-2"></i> In biên bản giao hàng
+            </a>
             @if($export->status === 'draft' || $export->status === 'rejected')
                 @if($export->status === 'draft')
                     <form action="{{ route('exports.request-export', $export) }}" method="POST" class="inline">
@@ -177,13 +180,17 @@
         </div>
         @endif
 
+        <div class="mb-6">
+            @include('exports.partials.delivery-info', ['export' => $export, 'deliverySale' => $linkedSale])
+        </div>
+
         @if($linkedSale)
             @php
                 $payStatus = $linkedSale->getPaymentConditionStatus();
             @endphp
             <div class="mb-6 bg-gray-50 p-4 rounded-xl border border-gray-200">
                 <h3 class="text-sm font-bold text-gray-700 mb-3 flex items-center gap-1.5">
-                    <i class="fas fa-file-invoice-dollar text-teal-600"></i> Điều khoản & Trạng thái thanh toán của Đơn hàng (SO: {{ $linkedSale->code }})
+                    <i class="fas fa-file-invoice-dollar text-teal-600"></i> Điều khoản & Trạng thái thanh toán của Đơn hàng (SO: <a href="{{ auth()->user()->can('view', $linkedSale) ? route('sales.show', $linkedSale) : route('exports.sale-summary', $linkedSale) }}" class="text-indigo-600 hover:underline">{{ $linkedSale->code }}</a>)
                 </h3>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
                     <div class="space-y-1.5 text-gray-600">

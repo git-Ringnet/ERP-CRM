@@ -124,6 +124,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/exports/available-items', [ExportController::class, 'getAvailableItems'])->name('exports.available-items');
     Route::get('/exports/export-misa', [ExportController::class, 'exportMisa'])->name('exports.export-misa');
     Route::get('/exports/export', [ExportController::class, 'exportToExcel'])->name('exports.export');
+    Route::get('/exports/sale/{sale}', [ExportController::class, 'saleSummary'])->name('exports.sale-summary');
     Route::resource('exports', ExportController::class);
     Route::post('/exports/{export}/approve', [ExportController::class, 'approve'])->name('exports.approve');
     Route::post('/exports/{export}/reject', [ExportController::class, 'reject'])->name('exports.reject');
@@ -132,6 +133,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/exports/{export}/admin-reject', [ExportController::class, 'rejectExportByAdmin'])->name('exports.admin-reject');
     Route::get('/exports/{export}/export-misa-single', [ExportController::class, 'exportMisaSingle'])->name('exports.export-misa-single');
     Route::get('/exports/{export}/print', [ExportController::class, 'print'])->name('exports.print');
+    Route::get('/exports/{export}/delivery-note', [ExportController::class, 'deliveryNote'])->name('exports.delivery-note');
     Route::get('/exports/{export}/export-excel', [ExportController::class, 'exportVoucherToExcel'])->name('exports.export-excel');
     Route::post('/exports/{export}/update-delivery-date', [ExportController::class, 'updateDeliveryDate'])->name('exports.updateDeliveryDate');
     Route::post('/exports/{export}/update-warehouse', [ExportController::class, 'updateWarehouse'])->name('exports.update-warehouse');

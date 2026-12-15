@@ -48,8 +48,15 @@
         <p>Nợ: 632<br>Có: 156</p>
     </div>
 
+    @php $printDelivery = $export->deliveryInfo(); @endphp
     <table class="info-table">
-        <tr><td>- Họ và tên người nhận hàng: {{ $export->customer->name ?? ($export->project->customer_name ?? '..........................................................') }}</td></tr>
+        <tr><td>- Họ và tên người nhận hàng: {{ $printDelivery['contact'] ?? ($export->customer->name ?? ($export->project->customer_name ?? '..........................................................')) }}@if($printDelivery['phone']) - SĐT: {{ $printDelivery['phone'] }}@endif</td></tr>
+        @if($printDelivery['contact'] && ($printDelivery['customer'] ?? null))
+        <tr><td>- Đơn vị nhận hàng: {{ $printDelivery['customer'] }}</td></tr>
+        @endif
+        @if($printDelivery['address'])
+        <tr><td>- Địa chỉ giao hàng: {{ $printDelivery['address'] }}</td></tr>
+        @endif
         <tr><td>- Lý do xuất kho: {{ $export->note ?? 'Xuất kho cho khách hàng / dự án' }}</td></tr>
         <tr><td>- Xuất tại kho: {{ $export->warehouse->name ?? '.......................' }} Địa điểm: {{ $export->warehouse->address ?? '........................................' }}</td></tr>
     </table>

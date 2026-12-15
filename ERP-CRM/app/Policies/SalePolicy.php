@@ -61,6 +61,17 @@ class SalePolicy extends BasePolicy
     }
 
     /**
+     * Xem SO rút gọn (không giá / P&L / công nợ) cho Kho: ai xem được một phiếu xuất của SO thì xem được.
+     */
+    public function viewWarehouseSummary(User $user, Sale $sale): bool
+    {
+        return \App\Models\Export::where('reference_type', 'sale')
+            ->where('reference_id', $sale->id)
+            ->get()
+            ->contains(fn ($export) => $user->can('view', $export));
+    }
+
+    /**
      * Determine whether the user can create sales.
      *
      * @param User $user

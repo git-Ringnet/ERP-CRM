@@ -226,4 +226,45 @@ class Export extends Model
             default => 'gray',
         };
     }
+
+    /**
+     * Yêu cầu xuất hóa đơn đã tạo ra phiếu xuất này (Admin nhập thông tin người nhận / giao hàng ở đây).
+     */
+    public function invoiceRequest(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(InvoiceRequest::class, 'export_id')->latestOfMany();
+    }
+
+    /**
+     * Thông tin giao hàng cho Kho: ưu tiên yêu cầu xuất hóa đơn gắn với phiếu, sau đó yêu cầu gần nhất của SO
+     * có thông tin giao hàng, cuối cùng là địa chỉ giao / người liên hệ trên SO.
+     *
+     * @return array{contact: ?string, phone: ?string, address: ?string, customer: ?string, partner: ?string,
+     *               end_user: ?string, delivery_date: ?string, invoice_request_id: ?int}
+     */
+    public function deliveryInfo(?Sale $sale = null): array
+    {
+        $sale ??= $this->reference_type === 'sale' ? $this->sale : null;
+        $request = $this->invoiceRequest;
+        if (!$request && $sale) {
+            $request = $sale->invoiceRequests
+                ->filter(fn ($r) => $r->delivery_contact || $r->delivery_phone || $r->delivery_address)
+                ->sortByDesc('id')
+                ->first();
+        }
+        $contact = $this->contact ?? $sale?->contact;
+        $pick = fn (...$values) => collect($values)->map(fn ($v) => is_string($v) ? trim($v) : $v)->first(fn ($v) => filled($v));
+        $endUser = $pick($sale?->eu_name);
+
+        return [
+            'contact' => $pick($request?->delivery_contact, $contact?->name),
+            'phone' => $pick($request?->delivery_phone, $contact?->phone),
+            'address' => $pick($request?->delivery_address, $sale?->delivery_address),
+            'customer' => $pick($sale?->customer_name, $this->customer?->name),
+            'partner' => $pick($sale?->si_name_en),
+            'end_user' => $endUser ? $endUser . ($sale?->eu_tax_code ? ' - ' . $sale->eu_tax_code : '') : null,
+            'delivery_date' => $sale?->delivery_date ? \Illuminate\Support\Carbon::parse($sale->delivery_date)->format('d/m/Y') : null,
+            'invoice_request_id' => $request?->id,
+        ];
+    }
 }

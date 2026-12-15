@@ -173,6 +173,10 @@
                                     ->where('code', $export->code)->first();
                             }
                             $linkedPos = $saleObj ? ($saleObj->all_purchase_orders ?? collect()) : collect();
+                            // Kho không có quyền xem SO đầy đủ: mở SO rút gọn (không giá / P&L)
+                            $saleUrl = $saleObj
+                                ? (auth()->user()->can('view', $saleObj) ? route('sales.show', $saleObj) : route('exports.sale-summary', $saleObj))
+                                : null;
                         @endphp
                         <tr class="hover:bg-gray-50 cursor-pointer"
                             @click="if (!$event.target.closest('a, button, form')) expanded = (expanded === {{ $export->id }} ? null : {{ $export->id }})">
@@ -195,7 +199,7 @@
                                     @endphp
                                     <div class="flex flex-col gap-1">
                                         <!-- SO Code -->
-                                        <a href="{{ route('sales.show', $saleObj) }}" class="font-bold text-indigo-600 hover:underline text-xs flex items-center gap-1">
+                                        <a href="{{ $saleUrl }}" class="font-bold text-indigo-600 hover:underline text-xs flex items-center gap-1">
                                             <i class="fas fa-shopping-cart text-[10px]"></i> {{ $saleObj->code }}
                                         </a>
 
@@ -370,6 +374,9 @@
                                         </div>
                                     </div>
 
+                                    <!-- Thông tin người nhận / giao hàng (Admin gửi qua yêu cầu xuất hóa đơn) -->
+                                    @include('exports.partials.delivery-info', ['export' => $export, 'deliverySale' => $saleObj])
+
                                     <!-- 2. Thông tin cơ bản Đơn hàng bán (SO) & PO liên kết -->
                                     @if($saleObj || $linkedPos->isNotEmpty())
                                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -378,7 +385,7 @@
                                                     <div class="flex items-center justify-between mb-2">
                                                         <h5 class="font-bold text-xs text-indigo-900 flex items-center gap-1.5">
                                                             <i class="fas fa-shopping-cart text-indigo-600"></i>
-                                                            Đơn hàng: <a href="{{ route('sales.show', $saleObj) }}" class="underline hover:text-indigo-700">{{ $saleObj->code }}</a>
+                                                            Đơn hàng: <a href="{{ $saleUrl }}" class="underline hover:text-indigo-700">{{ $saleObj->code }}</a>
                                                         </h5>
                                                         <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full {{ $saleObj->dashboard_status_color }}">
                                                             {{ $saleObj->dashboard_status_label }}

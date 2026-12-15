@@ -73,8 +73,11 @@ class ExportController extends Controller
             'sale.user',
             'sale.items.product',
             'sale.invoiceRequests',
+            'sale.contact',
             'sale.orderRequests.items.purchaseOrderItems.purchaseOrder.supplier',
             'sale.orderRequests.items.purchaseOrderItems.purchaseOrder.items.product',
+            'invoiceRequest',
+            'contact',
         ])->forUser(auth()->user());
 
         // Filter by warehouse
@@ -205,6 +208,26 @@ class ExportController extends Controller
     /**
      * Display the specified export.
      */
+    /**
+     * SO rút gọn cho Kho: thông tin đơn, người nhận / giao hàng, sản phẩm và số lượng, không có giá, P&L, công nợ.
+     */
+    public function saleSummary(\App\Models\Sale $sale)
+    {
+        $this->authorize('viewWarehouseSummary', $sale);
+
+        $sale->load(['user', 'project', 'items.product', 'invoiceRequests', 'contact']);
+        $exports = Export::with(['warehouse', 'items.product', 'invoiceRequest', 'contact'])
+            ->where('reference_type', 'sale')
+            ->where('reference_id', $sale->id)
+            ->latest('id')
+            ->get()
+            ->filter(fn ($export) => auth()->user()->can('view', $export))
+            ->each(fn ($export) => $export->setRelation('sale', $sale))
+            ->values();
+
+        return view('exports.sale-summary', compact('sale', 'exports'));
+    }
+
     public function show(Export $export)
     {
         $this->authorize('view', $export);
@@ -719,6 +742,59 @@ class ExportController extends Controller
         $this->authorize('view', $export);
         $export->load(['warehouse', 'employee', 'items.product', 'project', 'customer']);
         return view('reports.vouchers.phieu-xuat-kho', compact('export'));
+    }
+
+    /**
+     * Biên bản giao hàng hóa và chứng từ (mẫu Tech Horizon)
+     */
+    public function deliveryNote(Export $export)
+    {
+        $this->authorize('view', $export);
+        $export->load(['items.product', 'customer', 'invoiceRequest', 'contact']);
+
+        $sale = $export->reference_type === 'sale'
+            ? \App\Models\Sale::with(['customer', 'contact', 'invoiceRequests'])->find($export->reference_id)
+            : null;
+        $delivery = $export->deliveryInfo($sale);
+        $invoiceRequest = $export->invoiceRequest
+            ?? ($delivery['invoice_request_id'] ? \App\Models\InvoiceRequest::find($delivery['invoice_request_id']) : null)
+            ?? $sale?->invoiceRequests->sortByDesc('id')->first();
+        $customer = $sale?->customer ?? $export->customer;
+
+        $isPlaceholder = fn ($sku) => str_starts_with((string) $sku, 'NOSKU') || str_starts_with((string) $sku, 'NOSERIAL');
+        $exportedSerials = ProductItem::where('export_id', $export->id)->get()->groupBy('product_id');
+
+        $rows = $export->items->groupBy('product_id')->map(function ($items) use ($export, $exportedSerials, $isPlaceholder) {
+            $first = $items->first();
+            if ($export->status === 'completed') {
+                $serials = ($exportedSerials[$first->product_id] ?? collect())->pluck('sku');
+            } else {
+                $ids = $items->flatMap(fn ($i) => (array) (json_decode((string) $i->serial_number, true) ?: []))->filter()->all();
+                $serials = $ids ? ProductItem::whereIn('id', $ids)->pluck('sku') : collect();
+            }
+
+            return [
+                'code' => $first->product->code ?? '',
+                'name' => $first->product->name ?? '',
+                'quantity' => (int) $items->sum('quantity'),
+                'serials' => $serials->reject($isPlaceholder)->unique()->values(),
+            ];
+        })->values();
+
+        $partyA = [
+            'name' => collect([$invoiceRequest?->tax_name, $delivery['customer'], $customer?->name])->first(fn ($v) => filled($v)),
+            'address' => collect([$invoiceRequest?->tax_address, $customer?->address])->first(fn ($v) => filled($v)),
+            'phone' => $customer?->phone,
+            'contact' => $delivery['contact'],
+            'contact_phone' => $delivery['phone'],
+        ];
+
+        return view('reports.vouchers.bien-ban-giao-hang', [
+            'export' => $export,
+            'rows' => $rows,
+            'partyA' => $partyA,
+            'invoiceNumber' => $invoiceRequest?->invoice_number,
+        ]);
     }
 
     public function exportVoucherToExcel(Export $export)
