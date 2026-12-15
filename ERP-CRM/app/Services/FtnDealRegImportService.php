@@ -373,8 +373,28 @@ class FtnDealRegImportService
             if (!empty($row['mapped_registration_status']) && !$keepOnHold) {
                 $updateData['registration_status'] = $row['mapped_registration_status'];
             }
-            if (($row['new_next_step'] ?? '') !== '') {
-                $updateData['next_step'] = $row['new_next_step'];
+            $clearUpdateReminder = false;
+            $newNextLines = $this->newNextStepLines($project->next_step, $row['new_next_step'] ?? '');
+            if ($newNextLines) {
+                // SAL-PRJ-036: giữ nguyên nội dung đã có, chỉ nối thêm các dòng chưa có. Cột Next Step History
+                // trong file là lịch sử cộng dồn nên phải so từng dòng, không so cả khối
+                $existingNext = trim((string) $project->next_step);
+                $block = implode("\n", $newNextLines);
+                $updateData['next_step'] = $existingNext === ''
+                    ? $block
+                    : $existingNext . "\n[FTN " . now()->format('d/m/Y') . '] ' . $block;
+
+                // SAL-PRJ-034: mốc "đã cập nhật" là thời gian ghi ở dòng Next step mới nhất, không phải ngày upload.
+                // Dùng cột riêng: không đụng last_sales_updated_at (mốc nhắc Forecast cuối tháng)
+                $latestAt = $this->latestNextStepTime($newNextLines);
+                if (!$project->last_next_step_updated_at || $latestAt->gt($project->last_next_step_updated_at)) {
+                    $updateData['last_next_step_updated_at'] = $latestAt;
+                    if ($latestAt->gt(now()->subDays(30))) {
+                        $updateData['last_sales_reminded_at'] = null;
+                        $updateData['missed_update_count'] = 0;
+                        $clearUpdateReminder = true;
+                    }
+                }
             }
             if (!empty($row['ftn_project_code']) && empty($project->vendor_deal_id)) {
                 $updateData['vendor_deal_id'] = $row['ftn_project_code'];
@@ -385,6 +405,13 @@ class FtnDealRegImportService
             }
 
             $project->update($updateData);
+            if ($clearUpdateReminder) {
+                // Thông báo nhắc Sales cập nhật (NotificationService::notifyProjectSalesUpdateRequested)
+                Notification::where('type', 'project_update_requested')
+                    ->where('is_read', false)
+                    ->where('link', 'like', '%/projects/' . $project->id)
+                    ->update(['is_read' => true]);
+            }
             $updatedCount++;
 
             // Notify Sales PIC & Secondary PIC according to tab (Opportunity / Expired / Reject)
@@ -397,8 +424,8 @@ class FtnDealRegImportService
             };
             $expDisplay = $row['new_expired_date_display'] ?? '-';
             $msg = "Dự án {$project->code} ({$project->name}) được cập nhật từ tab {$tab} (FTN): Trạng thái: {$row['new_status']}, Expired date: {$expDisplay}";
-            if (!empty($row['new_next_step'])) {
-                $msg .= ", Next step: {$row['new_next_step']}";
+            if ($newNextLines) {
+                $msg .= ', Next step mới: ' . mb_strimwidth(implode(' | ', $newNextLines), 0, 300, '...');
             }
 
             foreach ($recipients as $userId) {
@@ -416,6 +443,57 @@ class FtnDealRegImportService
         }
 
         return $updatedCount;
+    }
+
+    /**
+     * Các dòng Next step trong file chưa có trong nội dung đang lưu (so từng dòng, bỏ qua khoảng trắng,
+     * hoa thường và nhãn "[FTN dd/mm/yyyy]" hệ thống tự thêm khi nối).
+     *
+     * @return string[]
+     */
+    private function newNextStepLines(?string $existing, ?string $incoming): array
+    {
+        $key = fn (string $line) => mb_strtolower(trim(preg_replace(['~^\s*\[FTN \d{1,2}/\d{1,2}/\d{4}\]\s*~u', '/\s+/u'], ['', ' '], $line)));
+        $known = [];
+        foreach (preg_split('/\R/u', (string) $existing) as $line) {
+            if (trim($line) !== '') {
+                $known[$key($line)] = true;
+            }
+        }
+
+        $new = [];
+        foreach (preg_split('/\R/u', (string) $incoming) as $line) {
+            $k = $key($line);
+            if ($k !== '' && !isset($known[$k])) {
+                $known[$k] = true;
+                $new[] = trim($line);
+            }
+        }
+
+        return $new;
+    }
+
+    /**
+     * Thời gian mới nhất ghi ở đầu các dòng Next step (dạng "2026-12-08 23:10:13 - ..."), không lấy thời gian
+     * trong tương lai. Không dòng nào ghi thời gian thì tính là vừa cập nhật.
+     */
+    private function latestNextStepTime(array $lines): Carbon
+    {
+        $latest = null;
+        foreach ($lines as $line) {
+            if (preg_match('/^(\d{4}-\d{1,2}-\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?)/', $line, $m)) {
+                try {
+                    $at = Carbon::parse(str_replace('T', ' ', $m[1]));
+                } catch (\Throwable) {
+                    continue;
+                }
+                if ($at->lte(now()) && (!$latest || $at->gt($latest))) {
+                    $latest = $at;
+                }
+            }
+        }
+
+        return $latest ?? now();
     }
 
     private function mapHeaderColumns(array $headerRow): ?array

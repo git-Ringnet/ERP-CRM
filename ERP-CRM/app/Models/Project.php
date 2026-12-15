@@ -150,6 +150,7 @@ class Project extends Model
         'support_request_note',
         'next_step',
         'last_sales_updated_at',
+        'last_next_step_updated_at',
         'last_sales_reminded_at',
         'sales_reminder_count',
         'missed_update_count',
@@ -179,6 +180,7 @@ class Project extends Model
         'vendor_due_at' => 'datetime',
         'last_vendor_reminded_at' => 'datetime',
         'last_sales_updated_at' => 'datetime',
+        'last_next_step_updated_at' => 'datetime',
         'last_sales_reminded_at' => 'datetime',
         'vendor_quote_valid_until' => 'date',
         'order_date' => 'date',
@@ -869,8 +871,10 @@ class Project extends Model
      */
     public function getSalesUpdateAnchorDateAttribute(): ?\Carbon\Carbon
     {
-        if ($this->last_sales_updated_at) {
-            return $this->last_sales_updated_at;
+        // Mốc gần nhất giữa Sales tự cập nhật và Next step History mới từ file FTN (SAL-PRJ-034)
+        $latestUpdate = collect([$this->last_sales_updated_at, $this->last_next_step_updated_at])->filter()->max();
+        if ($latestUpdate) {
+            return $latestUpdate;
         }
 
         if (!$this->isFtnProject() && $this->first_vendor_quote_at) {

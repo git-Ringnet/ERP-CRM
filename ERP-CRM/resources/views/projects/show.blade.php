@@ -498,31 +498,6 @@
         </div>
     @endif
 
-    @if(!$isClosedOrRejected && $project->is_sales_update_overdue)
-        <div class="bg-red-50 border-2 border-red-500 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-md">
-            <div class="flex items-center gap-3">
-                <div class="w-11 h-11 bg-red-600 text-white rounded-xl flex items-center justify-center text-lg flex-shrink-0 animate-pulse shadow-sm">
-                    <i class="fas fa-bell"></i>
-                </div>
-                <div>
-                    <h4 class="font-bold text-red-900 text-sm flex items-center gap-2">
-                        <span>🚨 CẢNH BÁO KHẨN: ĐÃ QUÁ {{ $project->sales_update_days_since_anchor }} NGÀY CHƯA CẬP NHẬT STATUS DỰ ÁN!</span>
-                        <span class="px-2 py-0.5 bg-red-600 text-white text-xs rounded-full font-bold">Bắt buộc Sales update</span>
-                    </h4>
-                    <p class="text-xs text-red-800 mt-1">
-                        Dự án đã quá hạn 1 tháng (30 ngày) kể từ mốc cập nhật gần nhất (hoặc báo giá hãng lần đầu / hoàn tất ĐKDA). Vui lòng bấm <strong>Update tiến độ ngay</strong>; hệ thống sẽ tiếp tục nhắc mỗi ngày cho đến khi dự án thành đơn hàng hoặc bị hủy.
-                    </p>
-                </div>
-            </div>
-            <div>
-                <button type="button" onclick="openModal('monthlyUpdateModal')"
-                    class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors font-bold text-xs shadow-sm flex items-center gap-1.5 whitespace-nowrap">
-                    <i class="fas fa-sync-alt"></i> Update tiến độ ngay
-                </button>
-            </div>
-        </div>
-    @endif
-
     @if($project->is_vendor_overdue)
         <div class="bg-red-50 border-2 border-red-400 rounded-xl p-4 flex items-center justify-between gap-4">
             <div class="flex items-center gap-3">
@@ -694,6 +669,12 @@
                             @endcan
                         </div>
                     </div>
+                    @if($project->next_step)
+                        <div class="py-2 border-t border-gray-100 mt-2">
+                            <span class="text-xs font-semibold text-gray-500 uppercase block mb-1">Next step History</span>
+                            <div class="text-sm text-gray-800 bg-indigo-50/50 border border-indigo-100 rounded-lg p-2.5 whitespace-pre-line">{{ $project->next_step }}</div>
+                        </div>
+                    @endif
                 </div>
             </div>
         </div>
