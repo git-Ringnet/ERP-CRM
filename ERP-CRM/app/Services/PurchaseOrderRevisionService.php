@@ -69,12 +69,14 @@ class PurchaseOrderRevisionService
             return '';
         }
 
+        $suffixPattern = '/' . preg_quote(PurchaseOrder::CANCELLED_CODE_SUFFIX, '/') . '\d*$/u';
         $parts = array_map(
-            fn ($r) => 'PO ' . $r['code'] . ($r['reason'] ? ' (lý do: ' . $r['reason'] . ')' : ''),
+            fn ($r) => 'PO ' . preg_replace($suffixPattern, '', $r['code']) . ($r['reason'] ? ' (lý do: ' . $r['reason'] . ')' : ''),
             $returned
         );
 
-        return 'Đơn làm lại sau khi ' . implode('; ', $parts) . ' trả về. PO cũ đã hủy, vui lòng gom và tạo PO mới.';
+        return 'Đơn làm lại sau khi ' . implode('; ', $parts) . ' trả về. PO cũ đã hủy, vui lòng gom và tạo PO mới'
+            . ' (nếu đã chốt số với hãng, sửa PO mới về đúng mã PO cũ).';
     }
 
     private function lastCancelReason(?string $note): ?string

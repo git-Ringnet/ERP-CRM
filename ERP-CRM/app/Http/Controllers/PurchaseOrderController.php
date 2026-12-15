@@ -1241,9 +1241,15 @@ class PurchaseOrderController extends Controller
                 }
             }
 
+            // Giải phóng mã PO: đổi PO đã hủy sang "<mã>-HUY" để PO đặt lại dùng được
+            // đúng số đã chốt với hãng mà không phải xóa PO cũ (giữ lịch sử hủy).
+            $originalCode = $purchaseOrder->code;
+            $purchaseOrder->releaseCodeForReuse();
+            $purchaseOrder->save();
+
             DB::commit();
 
-            $successMsg = "Đã hủy đơn mua hàng #{$purchaseOrder->code}!";
+            $successMsg = "Đã hủy đơn mua hàng #{$originalCode}!";
             if (!empty($revertPrCodes)) {
                 $prListStr = implode(', ', $revertPrCodes);
                 $successMsg .= " Yêu cầu đặt hàng ({$prListStr}) đã được hoàn trả về cho Sales ở trạng thái \"Thiếu thông tin\" để chỉnh sửa.";
@@ -1252,7 +1258,10 @@ class PurchaseOrderController extends Controller
                 $successMsg .= " Bảng P&L của đơn hàng đã được mở lại để Sales chỉnh sửa chi phí và gửi duyệt lại.";
             }
             if (!empty($revertPrCodes)) {
-                $successMsg .= " Sau khi yêu cầu đặt hàng được duyệt lại, sản phẩm sẽ tự quay về đơn #{$purchaseOrder->code} để xử lý tiếp.";
+                $successMsg .= " Sau khi yêu cầu đặt hàng được duyệt lại, sản phẩm sẽ vào Gom đơn để tạo PO mới.";
+            }
+            if ($purchaseOrder->code !== $originalCode) {
+                $successMsg .= " PO đã hủy được đổi mã thành {$purchaseOrder->code}; mã {$originalCode} có thể đặt lại cho PO mới.";
             }
 
             return back()->with('success', $successMsg);

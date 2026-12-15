@@ -171,6 +171,31 @@ class PurchaseOrder extends Model
         return in_array($this->status, self::CANCELLABLE_STATUSES, true);
     }
 
+    /** Đuôi gắn vào mã PO đã hủy để mã gốc được dùng lại cho PO mới. */
+    public const CANCELLED_CODE_SUFFIX = '-HUY';
+
+    /**
+     * Đổi mã PO đã hủy sang "<mã>-HUY" (trùng thì -HUY2, -HUY3...) để giải phóng
+     * mã gốc: số PO đã chốt với hãng đặt lại được cho PO mới mà không phải xóa PO cũ.
+     * Chỉ gán, chưa lưu.
+     */
+    public function releaseCodeForReuse(): void
+    {
+        $code = (string) $this->code;
+        if ($code === '' || preg_match('/' . preg_quote(self::CANCELLED_CODE_SUFFIX, '/') . '\d*$/u', $code)) {
+            return;
+        }
+
+        $base = $code . self::CANCELLED_CODE_SUFFIX;
+        $newCode = $base;
+        $i = 2;
+        while (self::where('code', $newCode)->where('id', '!=', $this->id)->exists()) {
+            $newCode = $base . $i++;
+        }
+
+        $this->code = $newCode;
+    }
+
     public function getStatusLabelAttribute(): string
     {
         return match($this->status) {
@@ -205,11 +230,14 @@ class PurchaseOrder extends Model
         $tail = "/{$year}/TH{$suffix}";
 
         // Mã PO có thể được nhập tự do, nên chỉ lấy số thứ tự từ các mã đúng
-        // mẫu "NNNN/YYYY/TH-Hãng" và bỏ qua mã nhập tay khác mẫu.
+        // mẫu "NNNN/YYYY/TH-Hãng" và bỏ qua mã nhập tay khác mẫu. Mã PO đã hủy
+        // ("...-HUY") vẫn giữ số thứ tự để số đó không bị cấp cho PO khác: mã gốc
+        // để dành cho PO đặt lại.
         $escapedTail = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $tail);
-        $number = self::where('code', 'like', '%' . $escapedTail)
+        $cancelledSuffix = '(?:' . preg_quote(self::CANCELLED_CODE_SUFFIX, '/') . '\d*)?';
+        $number = self::where('code', 'like', '%' . $escapedTail . '%')
             ->pluck('code')
-            ->map(fn ($code) => preg_match('/^(\d+)' . preg_quote($tail, '/') . '$/u', $code, $m) ? (int) $m[1] : 0)
+            ->map(fn ($code) => preg_match('/^(\d+)' . preg_quote($tail, '/') . $cancelledSuffix . '$/u', $code, $m) ? (int) $m[1] : 0)
             ->max() + 1;
 
         // Tránh trùng với mã đã được nhập tay trước đó
