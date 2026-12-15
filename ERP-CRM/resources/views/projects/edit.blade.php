@@ -786,6 +786,15 @@
                             @endif
                         </select>
                         @error('forecast_stage') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+
+                        <label class="block text-xs font-semibold text-gray-700 mt-3 mb-1.5">
+                            Next step History
+                        </label>
+                        @if($project->next_step)
+                            <div class="mb-1.5 max-h-32 overflow-y-auto text-xs text-gray-700 bg-gray-50 border border-gray-200 rounded-lg p-2 whitespace-pre-line">{{ $project->next_step }}</div>
+                        @endif
+                        <textarea name="next_step" rows="2" placeholder="Nhập Next step mới (được thêm vào lịch sử, không ghi đè các dòng cũ)..." data-draft-ignore
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary">{{ old('next_step') }}</textarea>
                     </div>
 
                     <input type="hidden" name="customer_id" value="{{ old('customer_id', $project->customer_id) }}">

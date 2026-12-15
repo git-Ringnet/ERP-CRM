@@ -669,12 +669,21 @@
                             @endcan
                         </div>
                     </div>
-                    @if($project->next_step)
-                        <div class="py-2 border-t border-gray-100 mt-2">
-                            <span class="text-xs font-semibold text-gray-500 uppercase block mb-1">Next step History</span>
-                            <div class="text-sm text-gray-800 bg-indigo-50/50 border border-indigo-100 rounded-lg p-2.5 whitespace-pre-line">{{ $project->next_step }}</div>
+                    <div class="py-2 border-t border-gray-100 mt-2">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-xs font-semibold text-gray-500 uppercase">Next step History</span>
+                            @can('update', $project)
+                                <button type="button" onclick="openModal('monthlyUpdateModal')" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium underline">
+                                    <i class="fas fa-edit text-[10px]"></i> Cập nhật
+                                </button>
+                            @endcan
                         </div>
-                    @endif
+                        @if($project->next_step)
+                            <div class="text-sm text-gray-800 bg-indigo-50/50 border border-indigo-100 rounded-lg p-2.5 whitespace-pre-line">{{ $project->next_step }}</div>
+                        @else
+                            <div class="text-xs text-gray-400 italic">Chưa có</div>
+                        @endif
+                    </div>
                 </div>
             </div>
         </div>
@@ -2048,6 +2057,13 @@
                             @endif
                             <option value="other_request" {{ old('support_request_type') == 'other_request' ? 'selected' : '' }}>Yêu cầu hỗ trợ khác</option>
                         </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">Next step History</label>
+                        @if($project->next_step)
+                            <div class="mt-1 mb-1.5 max-h-32 overflow-y-auto text-xs text-gray-700 bg-gray-50 border border-gray-200 rounded-lg p-2 whitespace-pre-line">{{ $project->next_step }}</div>
+                        @endif
+                        <textarea name="next_step" rows="3" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm" placeholder="Nhập Next step mới (được thêm vào lịch sử, không ghi đè các dòng cũ)...">{{ old('next_step') }}</textarea>
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700">Nội dung chi tiết yêu cầu hỗ trợ</label>

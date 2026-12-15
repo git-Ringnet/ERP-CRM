@@ -1561,6 +1561,32 @@ class ProjectController extends Controller
     /**
      * Monthly Project Status Update (Sales Action)
      */
+    /**
+     * Nối một dòng Next step mới vào cuối lịch sử (giữ nguyên các dòng cũ) và ghi nhận thời điểm cập nhật Next step,
+     * để dự án không còn bị nhắc update. Không đụng last_sales_updated_at (mốc nhắc Forecast cuối tháng).
+     */
+    private function nextStepAppendPayload(Project $project, string $text): array
+    {
+        $entry = now()->format('Y-m-d H:i') . ' - ' . (Auth::user()->name ?? 'Sales') . ': ' . trim(preg_replace("/\R/u", "\n", $text));
+        $existing = trim((string) $project->next_step);
+
+        return [
+            'next_step' => $existing === '' ? $entry : $existing . "\n" . $entry,
+            'last_next_step_updated_at' => now(),
+            'last_sales_reminded_at' => null,
+            'missed_update_count' => 0,
+        ];
+    }
+
+    /** Đánh dấu đã đọc các thông báo nhắc Sales cập nhật dự án (NotificationService::notifyProjectSalesUpdateRequested). */
+    private function clearProjectUpdateReminder(Project $project): void
+    {
+        \App\Models\Notification::where('type', 'project_update_requested')
+            ->where('is_read', false)
+            ->where('link', 'like', '%/projects/' . $project->id)
+            ->update(['is_read' => true]);
+    }
+
     public function updateProjectStatus(Request $request, Project $project)
     {
         $this->authorize('update', $project);
@@ -1569,6 +1595,7 @@ class ProjectController extends Controller
             'forecast_stage' => ['required', 'in:pipeline,commit,best_case,close_deal'],
             'support_request_type' => ['nullable', 'string'],
             'support_request_note' => ['nullable', 'string'],
+            'next_step' => ['nullable', 'string'],
         ]);
 
         $now = now();
@@ -1589,6 +1616,9 @@ class ProjectController extends Controller
             'last_sales_reminded_at' => null,
             'missed_update_count' => 0, // Reset missed count
         ];
+        if (trim((string) ($validated['next_step'] ?? '')) !== '') {
+            $updateData += $this->nextStepAppendPayload($project, $validated['next_step']);
+        }
 
         if ($validated['forecast_stage'] === 'close_deal') {
             // Handled via closeProject modal if closing
@@ -1600,6 +1630,7 @@ class ProjectController extends Controller
 
         $old = $project->getAttributes();
         $project->update($updateData);
+        $this->clearProjectUpdateReminder($project);
         app(\App\Services\ActivityLogService::class)->logUpdated($project, $old, $project->fresh()->getAttributes());
 
         $project->notifyParticipants(
@@ -1982,6 +2013,7 @@ class ProjectController extends Controller
             'net_to_tech_horizon' => ['nullable', 'numeric', 'min:0'],
             'stage' => ['nullable', 'string', 'max:50'],
             'forecast_stage' => ['required', 'in:pipeline,commit,best_case,close_deal'],
+            'next_step' => ['nullable', 'string'],
             'deal_type' => ['nullable', 'string', 'max:50'],
             'sn_numbers' => ['required_if:deal_type,trade_up', 'nullable', 'string'],
             'special_request_type' => ['nullable', 'string'],
@@ -2091,8 +2123,18 @@ class ProjectController extends Controller
             unset($validated['secondary_manager_id'], $validated['manager_id'], $validated['distributor_am']);
         }
 
+        // Next step History chỉ được thêm dòng mới, không ghi đè lịch sử; thêm Next step = Sales đã cập nhật dự án
+        $newNextStep = trim((string) ($validated['next_step'] ?? ''));
+        unset($validated['next_step']);
+        if ($newNextStep !== '') {
+            $validated = array_merge($validated, $this->nextStepAppendPayload($project, $newNextStep));
+        }
+
         $validated['return_undo_snapshot'] = null;
         $project->update($validated);
+        if ($newNextStep !== '') {
+            $this->clearProjectUpdateReminder($project);
+        }
         $project->findOrCreateCustomerFromProject();
         app(\App\Services\ActivityLogService::class)->logUpdated($project, $old, $project->fresh()->getAttributes());
 
