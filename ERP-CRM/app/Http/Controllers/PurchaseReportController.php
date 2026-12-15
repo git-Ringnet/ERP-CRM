@@ -1081,6 +1081,20 @@ class PurchaseReportController extends Controller
             }
         }
 
+        if ($type === 'po_ledger') {
+            $dateFrom = $request->input('date_from', now()->startOfMonth()->format('Y-m-d'));
+            $dateTo = $request->input('date_to', now()->format('Y-m-d'));
+            $book = (new \App\Exports\PurchaseOrderLedgerExport(
+                $dateFrom, $dateTo, $request->input('supplier_id'), $productIds, self::EXCLUDED_STATUSES
+            ))->build();
+
+            return response()->streamDownload(function () use ($book) {
+                (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
+            }, 'theo-doi-po-' . date('Ymd') . '.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            ]);
+        }
+
         if ($type === 'tracking') {
             $data = $this->getTrackingReport($request, $productIds);
             return \Maatwebsite\Excel\Facades\Excel::download(

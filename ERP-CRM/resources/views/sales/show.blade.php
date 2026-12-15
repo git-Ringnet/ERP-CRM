@@ -1518,7 +1518,7 @@
             @php
                 $canApproveSaleException = $isBOD || ($sale->payment_exception_delegated_to === auth()->id()) || ($sale->user_id === auth()->id()) || auth()->user()->hasRole('sales');
             @endphp
-            @if((!$payStatus['eligible_for_order'] || !$payStatus['eligible_for_export']) && $canApproveSaleException && !$sale->is_payment_exception)
+            @if($sale->isPnlApproved() && (!$payStatus['eligible_for_order'] || !$payStatus['eligible_for_export']) && $canApproveSaleException && !$sale->is_payment_exception)
                 <div class="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
                     <div class="flex flex-col md:flex-row md:items-center justify-between border-b border-red-100 pb-2 mb-3">
                         <h4 class="text-xs font-bold text-red-700 uppercase tracking-wider flex items-center">

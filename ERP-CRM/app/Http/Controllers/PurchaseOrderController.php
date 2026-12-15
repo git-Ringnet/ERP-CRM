@@ -82,9 +82,9 @@ class PurchaseOrderController extends Controller
             $query->where('supplier_id', $request->supplier_id);
         }
 
-        // Lọc / sắp xếp theo từng cột trên toàn bộ dữ liệu (giữ khi chuyển trang)
+        // PUR-PO-008: Luôn ưu tiên PO vừa tạo lên đầu danh sách (không bị đẩy xuống khi sửa order_date về ngày cũ)
         if (!$request->filled('col_sort')) {
-            $query->orderBy('order_date', 'desc')->orderBy('created_at', 'desc');
+            $query->orderBy('created_at', 'desc')->orderBy('id', 'desc');
         }
         \App\Services\TableColumnFilterService::apply($query, $request, \App\Services\PurchaseOrderColumnFilter::columnMap());
 
@@ -361,6 +361,7 @@ class PurchaseOrderController extends Controller
 
         $validated = $request->validate([
             'code' => 'required|string|max:255|unique:purchase_orders,code,' . $purchaseOrder->id,
+            'order_date' => 'required|date',
             'expected_delivery' => 'nullable|date',
             'cpq_number' => 'nullable|string|max:255',
             'quote_id' => 'nullable|string|max:255',
@@ -402,6 +403,7 @@ class PurchaseOrderController extends Controller
 
             $purchaseOrder->update([
                 'code' => $validated['code'],
+                'order_date' => $this->parseDate($validated['order_date']),
                 'sale_id' => $request->has('sale_id') ? ($request->sale_id ?: null) : $purchaseOrder->sale_id,
                 'expected_delivery' => $this->parseDate($request->expected_delivery),
                 'cpq_number' => $validated['cpq_number'] ?? null,

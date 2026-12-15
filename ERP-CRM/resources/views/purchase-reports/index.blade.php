@@ -45,6 +45,10 @@
                         x-transition:enter-start="opacity-0 transform scale-95"
                         x-transition:enter-end="opacity-100 transform scale-100"
                         style="display: none;">
+                        <a href="{{ route('purchase-reports.export', ['report_type' => 'po_ledger'] + request()->all()) }}"
+                            class="block px-4 py-2 text-gray-700 hover:bg-gray-100 flex items-center border-b border-gray-100 font-semibold">
+                            <i class="fas fa-file-invoice-dollar w-5 text-green-600 mr-2"></i>Xuất Theo dõi PO (theo hãng)
+                        </a>
                         <a href="{{ route('purchase-reports.export', ['report_type' => 'tracking'] + request()->all()) }}"
                             class="block px-4 py-2 text-gray-700 hover:bg-gray-100 flex items-center">
                             <i class="fas fa-boxes w-5 text-gray-400 mr-2"></i>Xuất Theo dõi hàng về

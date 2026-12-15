@@ -111,11 +111,17 @@
             </form>
 
             <div class="flex flex-wrap justify-between items-center gap-2 pt-2">
-                <div class="flex gap-2">
+                <div class="flex flex-wrap gap-2">
                     <a href="{{ route('inventory.export', request()->query()) }}"
                         class="inline-flex items-center justify-center px-4 py-2 bg-green-500 text-white rounded-lg hover:bg-emerald-600 transition-colors text-sm">
                         <i class="fas fa-file-excel mr-2"></i>Xuất Excel
                     </a>
+                    @if(auth()->user()->hasAnyRole(['super_admin', 'admin', 'warehouse_manager', 'warehouse_staff', 'sales_manager', 'sales_staff']) || in_array(auth()->user()->department, ['Warehouse', 'Sales'], true))
+                        <a href="{{ route('tickets.hold-logs') }}"
+                            class="inline-flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm">
+                            <i class="fas fa-user-lock mr-2"></i>Hàng đang giữ theo Sales
+                        </a>
+                    @endif
                 </div>
             </div>
         </div>

@@ -1460,7 +1460,7 @@
                                     <button type="button" 
                                         onclick="openConfirmDraftModal(@js((string) $po->id), @js($po->code), @js($po->cpq_number ?? ''), @js($po->note ?? ''), @js($po->payment_terms ?? (stripos($po->supplier->name ?? '', 'fortinet') !== false || stripos($po->supplier->name ?? '', 'ftn') !== false ? 'net45' : 'net30')), @js($po->quote_id ?? ''), @js($po->tradeup_id ?? ''))"
                                         class="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 transition-colors text-sm font-bold shadow-sm flex items-center gap-1.5">
-                                        <i class="fas fa-check-circle text-xs"></i> Xác nhận tạo PO
+                                        <i class="fas fa-check-circle text-xs"></i> <span class="draft-confirm-label" data-draft-id="{{ $po->id }}">Xác nhận tạo PO</span>
                                     </button>
                                     @endcanany
                                     <form action="{{ route('purchase-orders.draft.destroy', $po->id) }}" method="POST" class="inline"
@@ -1481,6 +1481,10 @@
                                     <table class="w-full text-left text-sm">
                                         <thead class="bg-gray-50">
                                             <tr class="text-[11px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100">
+                                                <th class="pl-6 pr-2 py-3 w-10 text-center">
+                                                    <input type="checkbox" class="rounded text-teal-600 focus:ring-teal-500 draft-item-check-all" data-draft-id="{{ $po->id }}"
+                                                        title="Chọn tất cả dòng" onchange="toggleDraftItems(this, '{{ $po->id }}')">
+                                                </th>
                                                 <th class="px-6 py-3">Sản phẩm / Part Number</th>
                                                 <th class="px-6 py-3">Mã SO</th>
                                                 <th class="px-6 py-3">Khách hàng / Partner</th>
@@ -1493,27 +1497,52 @@
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-gray-50">
-                                            @foreach($po->items as $item)
+                                            @php
+                                                $draftSoKey = fn ($it) => (string) ($it->saleOrderRequestItem?->saleOrderRequest?->id ?? 'none');
+                                                $draftSoCounts = $po->items->countBy($draftSoKey);
+                                                $draftShownSo = [];
+                                            @endphp
+                                            @foreach($po->items->sortBy(fn ($it) => [($it->saleOrderRequestItem?->saleOrderRequest?->sale?->code ?? $it->saleOrderRequestItem?->saleOrderRequest?->code ?? 'zzz'), $it->id]) as $item)
                                                 @php
                                                     $prItem = $item->saleOrderRequestItem;
                                                     $pr = $prItem?->saleOrderRequest;
+                                                    $soKey = $draftSoKey($item);
+                                                    $firstOfSo = !isset($draftShownSo[$soKey]);
+                                                    $draftShownSo[$soKey] = true;
                                                     $displayCode = ($pr?->sale && $pr->sale->code) ? $pr->sale->code : ($pr?->code ?? 'N/A');
                                                     $partnerName = $prItem?->si_name ?: ($pr?->sale?->si_name_en ?: $pr?->sale?->customer?->name_en ?: ($pr?->sale?->customer_name ?: '-'));
                                                     $euName = $prItem?->eu_name_mst ?: ($pr?->sale?->eu_name ?: ($pr?->sale?->project?->eu_name_vi ?: '-'));
                                                 @endphp
                                                 <tr class="hover:bg-gray-50 transition-colors">
+                                                    <td class="pl-6 pr-2 py-4 text-center">
+                                                        <input type="checkbox" class="rounded text-teal-600 focus:ring-teal-500 draft-item-checkbox"
+                                                            data-draft-id="{{ $po->id }}" data-so-key="{{ $soKey }}" value="{{ $item->id }}"
+                                                            onchange="syncDraftItemChecks('{{ $po->id }}')">
+                                                    </td>
                                                     <td class="px-6 py-4">
                                                         <div class="font-medium text-gray-800">{{ $item->product_name }}</div>
                                                         <div class="text-[10px] text-gray-400">Đơn vị: {{ $item->unit }}</div>
                                                     </td>
                                                     <td class="px-6 py-4">
-                                                        @if($pr?->sale_id)
-                                                            <a href="{{ route('sales.show', $pr->sale_id) }}" target="_blank" class="font-bold text-teal-600 hover:underline">
-                                                                {{ $displayCode }}
-                                                            </a>
-                                                        @else
-                                                            <span class="text-gray-800">{{ $displayCode }}</span>
-                                                        @endif
+                                                        <div class="flex items-center gap-2">
+                                                            @if($firstOfSo && ($draftSoCounts[$soKey] ?? 0) > 1)
+                                                                <input type="checkbox" class="rounded text-amber-500 focus:ring-amber-400 draft-so-checkbox"
+                                                                    data-draft-id="{{ $po->id }}" data-so-key="{{ $soKey }}"
+                                                                    title="Chọn cả SO ({{ $draftSoCounts[$soKey] }} dòng)" onchange="toggleDraftSo(this)">
+                                                            @endif
+                                                            <div>
+                                                                @if($pr?->sale_id)
+                                                                    <a href="{{ route('sales.show', $pr->sale_id) }}" target="_blank" class="font-bold text-teal-600 hover:underline">
+                                                                        {{ $displayCode }}
+                                                                    </a>
+                                                                @else
+                                                                    <span class="text-gray-800">{{ $displayCode }}</span>
+                                                                @endif
+                                                                @if($firstOfSo && ($draftSoCounts[$soKey] ?? 0) > 1)
+                                                                    <div class="text-[10px] text-gray-400">{{ $draftSoCounts[$soKey] }} dòng</div>
+                                                                @endif
+                                                            </div>
+                                                        </div>
                                                     </td>
                                                     <td class="px-6 py-4 text-gray-600 text-xs">
                                                         {{ $partnerName }}
@@ -1551,7 +1580,7 @@
                                             @endforeach
                                             <!-- Total Row -->
                                             <tr class="bg-teal-50/20 font-bold border-t border-gray-100">
-                                                <td colspan="5" class="px-6 py-4 text-right text-gray-500 text-xs">TỔNG ĐƠN HÀNG:</td>
+                                                <td colspan="6" class="px-6 py-4 text-right text-gray-500 text-xs">TỔNG ĐƠN HÀNG:</td>
                                                 <td class="px-6 py-4 text-center text-gray-800">{{ number_format($po->items->sum('quantity'), 0) }}</td>
                                                 <td></td>
                                                 <td class="px-6 py-4 text-right text-teal-700 font-mono text-base">${{ number_format($po->total_foreign ?: $po->subtotal, 2) }}</td>
@@ -1611,6 +1640,8 @@
             </div>
             <form id="confirmDraftForm" method="POST">
                 @csrf
+                <div id="draftSelectedItemInputs"></div>
+                <div id="draftPartialNotice" class="hidden mb-4 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"></div>
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-2">CPQ đơn hàng <span class="text-red-500">*</span></label>
                     <input type="text" name="cpq_number" id="draftCpqInput" required
@@ -2366,8 +2397,59 @@
                 if (termsSelect && defaultTerms) {
                     termsSelect.value = defaultTerms;
                 }
+                const allItems = document.querySelectorAll(`.draft-item-checkbox[data-draft-id="${poId}"]`);
+                const checkedItems = document.querySelectorAll(`.draft-item-checkbox[data-draft-id="${poId}"]:checked`);
+                const inputsBox = document.getElementById('draftSelectedItemInputs');
+                const notice = document.getElementById('draftPartialNotice');
+                inputsBox.innerHTML = '';
+                if (checkedItems.length > 0 && checkedItems.length < allItems.length) {
+                    checkedItems.forEach(cb => {
+                        const input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = 'item_ids[]';
+                        input.value = cb.value;
+                        inputsBox.appendChild(input);
+                    });
+                    notice.innerHTML = `<i class="fas fa-info-circle mr-1"></i> Tạo PO từ <b>${checkedItems.length}/${allItems.length}</b> dòng đã chọn. ${allItems.length - checkedItems.length} dòng còn lại vẫn giữ trong đơn nháp ${code}.`;
+                    notice.classList.remove('hidden');
+                } else {
+                    notice.classList.add('hidden');
+                }
                 document.getElementById('confirmDraftForm').action = `/purchase-orders/draft/${poId}/confirm`;
                 document.getElementById('confirmDraftModal').classList.remove('hidden');
+            }
+
+            function toggleDraftItems(master, poId) {
+                document.querySelectorAll(`.draft-item-checkbox[data-draft-id="${poId}"]`).forEach(cb => cb.checked = master.checked);
+                syncDraftItemChecks(poId);
+            }
+
+            function toggleDraftSo(soBox) {
+                const poId = soBox.dataset.draftId;
+                document.querySelectorAll(`.draft-item-checkbox[data-draft-id="${poId}"][data-so-key="${soBox.dataset.soKey}"]`).forEach(cb => cb.checked = soBox.checked);
+                syncDraftItemChecks(poId);
+            }
+
+            function syncDraftItemChecks(poId) {
+                const all = [...document.querySelectorAll(`.draft-item-checkbox[data-draft-id="${poId}"]`)];
+                const checked = all.filter(cb => cb.checked);
+                document.querySelectorAll(`.draft-so-checkbox[data-draft-id="${poId}"]`).forEach(soBox => {
+                    const soItems = all.filter(cb => cb.dataset.soKey === soBox.dataset.soKey);
+                    const soChecked = soItems.filter(cb => cb.checked).length;
+                    soBox.checked = soChecked === soItems.length;
+                    soBox.indeterminate = soChecked > 0 && soChecked < soItems.length;
+                });
+                const master = document.querySelector(`.draft-item-check-all[data-draft-id="${poId}"]`);
+                if (master) {
+                    master.checked = all.length > 0 && checked.length === all.length;
+                    master.indeterminate = checked.length > 0 && checked.length < all.length;
+                }
+                const label = document.querySelector(`.draft-confirm-label[data-draft-id="${poId}"]`);
+                if (label) {
+                    label.textContent = checked.length > 0 && checked.length < all.length
+                        ? `Tạo PO (${checked.length}/${all.length} dòng)`
+                        : 'Xác nhận tạo PO';
+                }
             }
 
             function closeConfirmDraftModal() {

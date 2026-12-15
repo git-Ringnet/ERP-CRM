@@ -1322,7 +1322,7 @@
                     </div>
                 @endif
 
-                @if(auth()->check() && request()->routeIs('dashboard', 'dashboard.*', 'projects.*'))
+                @if(auth()->check() && request()->routeIs('dashboard', 'dashboard.*', 'projects.index'))
                     @include('projects.partials.alert-banners')
 
                     @php

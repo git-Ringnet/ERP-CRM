@@ -49,6 +49,11 @@
                     class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg bg-gray-50">
             </div>
             <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Ngày tạo PO <span class="text-red-500">*</span></label>
+                <input type="date" name="order_date" value="{{ old('order_date', $purchaseOrder->order_date?->format('Y-m-d')) }}" required
+                    class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg">
+            </div>
+            <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Ngày giao dự kiến</label>
                 <input type="date" name="expected_delivery" value="{{ old('expected_delivery', $purchaseOrder->expected_delivery?->format('Y-m-d')) }}"
                     class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg">

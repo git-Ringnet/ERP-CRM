@@ -1150,8 +1150,9 @@ $users = User::where('status', 'active')->orderBy('name')->get();
                     ->withErrors(['general' => 'Chỉ người tạo / Sales phụ trách mới được gửi yêu cầu đóng ticket.']);
             }
         } elseif ($action === 'close_ticket') {
-            if (!$isTeamLead) {
-                abort(403, 'Chỉ Technical Team Lead hoặc Quản trị viên mới được phép Đóng ticket.');
+            $canCloseCompletedTicket = $isTeamLead || ($ticket->status === 'completed' && $ticket->isActiveAssignee(auth()->user()));
+            if (!$canCloseCompletedTicket) {
+                abort(403, 'Chỉ Technical Team Lead, Kỹ sư đang phụ trách (khi đã Hoàn thành) hoặc Quản trị viên mới được phép Đóng ticket.');
             }
         } else {
             if (!$ticket->canUserUpdateProgress(auth()->user())) {
@@ -1297,9 +1298,10 @@ $users = User::where('status', 'active')->orderBy('name')->get();
             return redirect()->back()->with('success_swal', 'Đã gửi yêu cầu đóng ticket cho Kỹ thuật.');
 
         } elseif ($action === 'close_ticket') {
-            // Step 8: Tech Lead / System closes the ticket
-            if (!$isTeamLead) {
-                abort(403, 'Chỉ Technical Team Lead hoặc Quản trị viên mới được phép Đóng ticket.');
+            // Step 8: Tech Lead / Kỹ sư phụ trách (khi đã hoàn thành) / Quản trị đóng ticket
+            $canCloseCompletedTicket = $isTeamLead || ($ticket->status === 'completed' && $ticket->isActiveAssignee(auth()->user()));
+            if (!$canCloseCompletedTicket) {
+                abort(403, 'Chỉ Technical Team Lead, Kỹ sư đang phụ trách (khi đã Hoàn thành) hoặc Quản trị viên mới được phép Đóng ticket.');
             }
 
             $ticket->update([

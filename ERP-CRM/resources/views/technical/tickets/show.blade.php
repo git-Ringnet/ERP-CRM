@@ -229,8 +229,8 @@
 
                 <!-- Workflow Buttons for Completed Status (Đã hoàn tất, chờ đóng) -->
                 @if($ticket->status === 'completed')
-                    <!-- Tech Lead/Admin Close action -->
-                    @if(auth()->user()->hasRole('technical_lead') || auth()->user()->hasAnyRole(['super_admin', 'director']) || in_array((int) auth()->id(), $ticket->getAllLeadIds()))
+                    <!-- Tech Lead / Kỹ sư phụ trách / Admin Close action -->
+                    @if(auth()->user()->hasRole('technical_lead') || auth()->user()->hasAnyRole(['super_admin', 'director']) || in_array((int) auth()->id(), $ticket->getAllLeadIds()) || $ticket->isActiveAssignee(auth()->user()))
                         <form action="{{ route('technical-tickets.update-progress', $ticket->id) }}" method="POST" class="inline" onsubmit="return confirm('Bạn có chắc chắn muốn Đóng ticket này?');">
                             @csrf
                             @method('PUT')

@@ -894,13 +894,41 @@ class PurchaseOrderRequestController extends Controller
             'tradeup_id' => 'nullable|string|max:255',
             'note' => 'nullable|string|max:2000',
             'payment_terms' => 'nullable|string|max:50',
+            'item_ids' => 'nullable|array',
+            'item_ids.*' => 'integer',
         ]);
 
         DB::beginTransaction();
         try {
-            $po = PurchaseOrder::with('items.saleOrderRequestItem.saleOrderRequest.sale')->findOrFail($id);
+            $po = PurchaseOrder::with('items.saleOrderRequestItem.saleOrderRequest.sale', 'supplier')->lockForUpdate()->findOrFail($id);
             if ($po->status !== 'draft') {
+                DB::rollBack();
                 return back()->with('error', 'Đơn hàng không ở trạng thái nháp!');
+            }
+
+            // Chỉ tạo PO từ một phần dòng đã chọn: tách các dòng đó sang PO mới, các dòng còn lại giữ trong đơn nháp
+            $draftPo = null;
+            $selectedIds = collect($validated['item_ids'] ?? [])->map(fn ($v) => (int) $v)->unique();
+            if ($selectedIds->isNotEmpty()) {
+                $selectedItems = $po->items->whereIn('id', $selectedIds->all());
+                if ($selectedItems->isEmpty()) {
+                    DB::rollBack();
+                    return back()->with('error', 'Các dòng đã chọn không còn trong đơn nháp, vui lòng tải lại trang.');
+                }
+                if ($selectedItems->count() < $po->items->count()) {
+                    $draftPo = $po;
+                    $po = $draftPo->replicate(['code', 'subtotal', 'total', 'total_foreign', 'debt_amount', 'debt_amount_foreign']);
+                    $po->code = PurchaseOrder::generateCode($draftPo->supplier->name ?? null);
+                    $po->created_by = auth()->id() ?? $draftPo->created_by;
+                    $po->save();
+                    PurchaseOrderItem::whereIn('id', $selectedItems->pluck('id'))->update(['purchase_order_id' => $po->id]);
+                    $po->load('items.saleOrderRequestItem.saleOrderRequest.sale');
+
+                    $draftPo->load(['items', 'currency']);
+                    $draftPo->calculateTotals();
+                    $draftPo->updateDebt();
+                    $draftPo->save();
+                }
             }
 
             // Chặn xác nhận PO nháp có hàng của đơn bán đang chờ BOD duyệt hủy / đã hủy
@@ -921,6 +949,7 @@ class PurchaseOrderRequestController extends Controller
                     $check = $ruleEngine->canSendPO($sale);
                     if (!$check['allowed']) {
                         $pendingList = implode(', ', $check['blocked_milestones']);
+                        DB::rollBack();
                         return back()->with('error', "Không thể xác nhận PO nháp. Đơn hàng {$sale->code} chưa đủ điều kiện thanh toán để đặt hàng do chưa thanh toán/Finance chưa xác nhận đợt: {$pendingList}");
                     }
                 }
@@ -952,6 +981,12 @@ class PurchaseOrderRequestController extends Controller
 
             DB::commit();
             $this->purchaseOrderApprovalNotificationService->notifyApprovers($po);
+
+            if ($draftPo) {
+                return redirect()->route('purchase-requests.needs-ordering', ['tab' => 'drafts'])
+                    ->with('success', 'Đã tạo Đơn đặt hàng ' . $po->code . ' từ ' . $po->items->count() . ' dòng đã chọn và gửi vào danh sách chờ duyệt. '
+                        . $draftPo->items->count() . ' dòng còn lại vẫn giữ trong đơn nháp ' . $draftPo->code . '.');
+            }
 
             return redirect()->route('purchase-orders.index', ['status' => 'pending_approval'])
                 ->with('success', 'Đã xác nhận tạo Đơn đặt hàng ' . $po->code . ' và gửi vào danh sách chờ duyệt.');
