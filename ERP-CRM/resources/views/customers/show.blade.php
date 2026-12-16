@@ -106,6 +106,13 @@
                                 {{ $customer->address ?: 'Chưa cập nhật' }}
                             </p>
                         </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-gray-500 mb-1">Địa chỉ giao hàng</label>
+                            <p class="text-base text-gray-900">
+                                <i class="fas fa-truck mr-1 text-gray-400"></i>
+                                {{ $customer->delivery_address ?: 'Chưa cập nhật' }}
+                            </p>
+                        </div>
                         @if($customer->website)
                         <div class="md:col-span-2">
                             <label class="block text-sm font-medium text-gray-500 mb-1">Website</label>

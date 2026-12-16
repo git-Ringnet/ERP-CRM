@@ -51,6 +51,7 @@ class CustomerRequest extends FormRequest
             'email' => ['required', 'email', 'max:255'],
             'phone' => ['required', 'string', 'max:50'],
             'address' => ['required', 'string', 'max:500'],
+            'delivery_address' => ['nullable', 'string', 'max:500'],
             'type' => ['required', 'in:normal,vip'],
             'tax_code' => ['required', 'string', 'max:50', Rule::unique('customers')->ignore($this->customer)],
             'website' => ['nullable', 'url', 'max:255'],

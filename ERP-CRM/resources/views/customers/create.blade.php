@@ -110,6 +110,16 @@
                                 @error('address')<p class="mt-1 text-xs text-red-500">{{ $message }}</p>@enderror
                             </div>
                             <div class="md:col-span-2">
+                                <div class="flex items-center justify-between mb-1">
+                                    <label for="delivery_address" class="block text-sm font-medium text-gray-700">Địa chỉ giao hàng</label>
+                                    <button type="button" onclick="document.getElementById('delivery_address').value = document.getElementById('address').value"
+                                            class="text-xs text-primary hover:underline"><i class="fas fa-copy mr-1"></i>Giống địa chỉ doanh nghiệp</button>
+                                </div>
+                                <input type="text" name="delivery_address" id="delivery_address" value="{{ old('delivery_address') }}" maxlength="500" placeholder="Địa chỉ nhận hàng mặc định (tự điền khi gửi yêu cầu xuất hóa đơn)"
+                                       class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-primary focus:border-primary @error('delivery_address') border-red-500 @enderror">
+                                @error('delivery_address')<p class="mt-1 text-xs text-red-500">{{ $message }}</p>@enderror
+                            </div>
+                            <div class="md:col-span-2">
                                 <label for="website" class="block text-sm font-medium text-gray-700 mb-1">Website</label>
                                 <input type="url" name="website" id="website" value="{{ old('website') }}" placeholder="https://example.com"
                                        class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-primary focus:border-primary">
