@@ -4,6 +4,7 @@
 @section('page-title', 'Quản lý Khách hàng')
 
 @section('content')
+@include('end-users._tabs')
 <div class="bg-white rounded-lg shadow-sm">
     <!-- Header -->
     <div class="p-4 border-b border-gray-200">
@@ -12,7 +13,7 @@
                 <!-- Search -->
                 <div class="relative lg:col-span-2">
                     <input type="text" name="search" value="{{ request('search') }}" 
-                           placeholder="Tìm kiếm theo MST, tên, email, SĐT..." autocomplete="off"
+                           placeholder="Tìm kiếm theo MST, tên, email, SĐT, End User..." autocomplete="off"
                            class="w-full pl-10 pr-4 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
                     <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
                 </div>
@@ -99,6 +100,7 @@
                     <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider w-10 no-filter no-sort">STT</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="tax_code" data-col-title="Mã số thuế">Mã số thuế</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="name" data-col-title="Tên công ty">Tên công ty</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider no-filter no-sort">End User (EU)</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="email" data-col-title="Email/SĐT">Email/SĐT công ty</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="type" data-col-title="Loại">Loại</th>
                     <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="am" data-col-title="Sales / AM">Sales / Người tạo</th>
@@ -138,6 +140,17 @@
                         <div class="text-xs text-gray-500 mt-1">
                             <i class="fas fa-users mr-1"></i> {{ $customer->contacts->count() }} người liên hệ
                         </div>
+                    </td>
+                    <td class="px-4 py-3 text-sm max-w-xs" @click.stop>
+                        @php $linkedEus = $customer->linked_end_users ?? collect(); @endphp
+                        @forelse($linkedEus->take(3) as $eu)
+                            <div class="truncate"><a href="{{ route('end-users.show', $eu->id) }}" class="text-primary hover:underline" title="{{ $eu->name }}{{ $eu->tax_code ? ' - ' . $eu->tax_code : '' }}">{{ $eu->abbr ?: $eu->name }}</a></div>
+                        @empty
+                            <span class="text-gray-400">—</span>
+                        @endforelse
+                        @if($linkedEus->count() > 3)
+                            <a href="{{ route('customers.show', $customer->id) }}" class="text-xs text-gray-500 hover:underline">+{{ $linkedEus->count() - 3 }} EU khác</a>
+                        @endif
                     </td>
                     <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-500">
                         <div><i class="far fa-envelope mr-1 text-xs"></i>{{ $customer->email }}</div>
@@ -197,7 +210,7 @@
                 </tr>
                 <!-- Expandable row for Contacts -->
                 <tr x-show="expanded === {{ $customer->id }}" x-cloak class="bg-gray-50">
-                    <td colspan="9" class="px-8 py-4">
+                    <td colspan="10" class="px-8 py-4">
                         <div class="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-sm">
                             <table class="w-full text-sm">
                                 <thead class="bg-gray-100">
@@ -237,7 +250,7 @@
                 </tr>
                 @empty
                 <tr>
-                    <td colspan="9" class="px-4 py-8 text-center text-gray-500">
+                    <td colspan="10" class="px-4 py-8 text-center text-gray-500">
                         <i class="fas fa-inbox text-4xl mb-2"></i>
                         <p>Không có dữ liệu khách hàng</p>
                     </td>
@@ -265,6 +278,9 @@
                     @endif
                     <div class="flex items-center gap-2 mt-1">
                         <span class="text-sm text-gray-500">MST: {{ $customer->tax_code }}</span>
+                        @if(($customer->linked_end_users ?? collect())->isNotEmpty())
+                            <div class="text-xs text-gray-600 mt-1"><i class="fas fa-building mr-1 text-purple-500"></i>EU: {{ $customer->linked_end_users->map(fn ($e) => $e->abbr ?: $e->name)->join(', ') }}</div>
+                        @endif
                         @if($customer->pos_id)
                             <span class="px-1.5 py-0.2 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-semibold">POS-ID: {{ $customer->pos_id }}</span>
                         @endif

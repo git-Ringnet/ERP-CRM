@@ -2058,6 +2058,12 @@ class ProjectController extends Controller
         }
 
         $validated['customer_name'] = $validated['eu_name_vi'];
+        // Làm cùng EU: thông tin EU lưu ở danh sách End User, không gắn vào Khách hàng (Partner)
+        if ($validated['collaborate_type'] === 'end_user') {
+            $validated['collaborate_company'] = $validated['eu_name_vi'];
+            $validated['collaborate_tax_code'] = $validated['eu_tax_code'];
+            $validated['collaborate_customer_id'] = null;
+        }
         $validated['end_date'] = Carbon::parse($validated['end_date'])->format('Y-m-d');
         $startDate = Carbon::parse($project->start_date ?? now());
         $validated['estimated_close_months'] = (int) max(1, round($startDate->diffInMonths(Carbon::parse($validated['end_date']))));

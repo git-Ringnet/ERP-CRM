@@ -218,6 +218,16 @@
                                 </a>
                             @endcan
 
+                            @can('view_customers')
+                                <a href="{{ route('end-users.index') }}"
+                                    class="flex items-center justify-between px-4 py-2 ml-4 text-gray-300 hover:bg-primary hover:text-white rounded-lg transition-colors {{ request()->routeIs('end-users.*') ? 'bg-primary text-white' : '' }}">
+                                    <div class="flex items-center min-w-0">
+                                        <i class="fas fa-building w-6 flex-shrink-0"></i>
+                                        <span class="ml-3 sidebar-text whitespace-nowrap">End User (EU)</span>
+                                    </div>
+                                </a>
+                            @endcan
+
                             @can('view_suppliers')
                                 <a href="{{ route('suppliers.index') }}"
                                     class="flex items-center justify-between px-4 py-2 ml-4 text-gray-300 hover:bg-primary hover:text-white rounded-lg transition-colors {{ request()->routeIs('suppliers.*') ? 'bg-primary text-white' : '' }}">

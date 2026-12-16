@@ -1116,7 +1116,7 @@
                         </div>
                         <div class="space-y-1 text-gray-800">
                             @if($displayEuName)
-                                <div><span class="text-gray-500 font-medium">Tên EU:</span> <span class="font-semibold text-gray-900">{{ $displayEuName }}</span></div>
+                                <div><span class="text-gray-500 font-medium">Tên EU:</span> <span class="font-semibold text-gray-900">{{ $displayEuName }}</span>@if($sale->end_user_id) <a href="{{ route('end-users.show', $sale->end_user_id) }}" class="text-primary hover:underline ml-1" title="Xem trong danh sách End User"><i class="fas fa-external-link-alt"></i></a>@endif</div>
                             @endif
                             @if($displayEuTax)
                                 <div><span class="text-gray-500 font-medium">MST:</span> <span class="font-mono text-gray-800">{{ $displayEuTax }}</span></div>

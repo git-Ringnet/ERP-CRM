@@ -699,7 +699,7 @@
                 <div class="grid grid-cols-2 gap-x-6 gap-y-4">
                     <div>
                         <p class="text-xs text-gray-400 mb-1">Tên tiếng Việt</p>
-                        <p class="text-sm font-medium text-gray-800">{{ $project->eu_name_vi ?? '-' }}</p>
+                        <p class="text-sm font-medium text-gray-800">{{ $project->eu_name_vi ?? '-' }}@if($project->end_user_id) <a href="{{ route('end-users.show', $project->end_user_id) }}" class="text-primary hover:underline ml-1" title="Xem trong danh sách End User"><i class="fas fa-external-link-alt"></i></a>@endif</p>
                     </div>
                     <div>
                         <p class="text-xs text-gray-400 mb-1">Tên tiếng Anh</p>

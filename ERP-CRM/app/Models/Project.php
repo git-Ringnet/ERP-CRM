@@ -14,8 +14,26 @@ class Project extends Model
 
     protected static function booted(): void
     {
+        // Thông tin EU của ĐKDA -> danh sách End User (không tạo vào danh sách Khách hàng)
+        static::saving(function (Project $project) {
+            $euFields = ['eu_name_vi', 'eu_name_en', 'eu_tax_code'];
+            if ($project->isDirty($euFields) || (!$project->end_user_id && ($project->eu_name_vi || $project->eu_name_en))) {
+                $eu = $project->syncEndUser();
+                if ($eu || $project->isDirty($euFields)) {
+                    $project->end_user_id = $eu?->id;
+                }
+            }
+        });
+
         // Sales sửa S/N ở ĐKDA -> cập nhật S/N trên Yêu cầu đặt hàng gửi PO Team (chiều Sales -> PO Team)
         static::updated(function (Project $project) {
+            // SO của dự án không nhập EU riêng -> theo EU của dự án
+            if ($project->wasChanged('end_user_id')) {
+                Sale::where('project_id', $project->id)
+                    ->where(fn ($q) => $q->whereNull('end_user_id')->orWhere('end_user_id', $project->getOriginal('end_user_id')))
+                    ->where(fn ($q) => $q->whereNull('eu_name')->orWhere('eu_name', ''))
+                    ->update(['end_user_id' => $project->end_user_id]);
+            }
             if ($project->wasChanged('sn_numbers')) {
                 $project->syncSerialNumbersToOrderRequests((string) $project->getOriginal('sn_numbers'));
             }
@@ -80,6 +98,7 @@ class Project extends Model
         'name',
         'name_en',
         'customer_id',
+        'end_user_id',
         'customer_name',
         'address',
         'description',
@@ -191,6 +210,34 @@ class Project extends Model
     public function customer()
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    /** End User (EU) của dự án – danh sách EU riêng, không lẫn vào Khách hàng (Partner). */
+    public function endUser()
+    {
+        return $this->belongsTo(EndUser::class);
+    }
+
+    /** Lưu/liên kết thông tin EU của dự án vào danh sách End User. */
+    public function syncEndUser(): ?EndUser
+    {
+        $isEu = $this->collaborate_type === 'end_user';
+
+        return EndUser::syncFrom([
+            'name' => $this->eu_name_vi ?: $this->eu_name_en,
+            'name_en' => $this->eu_name_en,
+            'abbr' => $this->eu_name_abbr,
+            'tax_code' => $this->eu_tax_code,
+            'province' => $this->eu_province,
+            'industry' => $this->eu_industry,
+            'address' => $this->address,
+            // Làm cùng EU: người liên hệ là người của EU
+            'contact_name' => $isEu ? $this->collaborate_pic_name : null,
+            'contact_position' => $isEu ? $this->collaborate_pic_title : null,
+            'contact_phone' => $isEu ? $this->collaborate_pic_phone : null,
+            'contact_email' => $isEu ? $this->collaborate_pic_email : null,
+            'created_by' => $this->manager_id,
+        ]);
     }
 
     public function vendor()
@@ -448,7 +495,8 @@ class Project extends Model
         if ($this->customer_id) {
             $cust = Customer::find($this->customer_id);
             if ($cust) {
-                if ($cust->contacts()->count() === 0) {
+                // Làm cùng EU: người liên hệ là của EU, không thêm vào khách hàng
+                if ($this->collaborate_type !== 'end_user' && $cust->contacts()->count() === 0) {
                     $picName = $this->collaborate_pic_name ?: ($this->manager ? $this->manager->name : $cust->name);
                     $cust->contacts()->create([
                         'name' => $picName,
@@ -463,48 +511,15 @@ class Project extends Model
             }
         }
 
-        // 4. If end-user info is filled
-        $euName = $this->eu_name_vi ?: $this->customer_name;
-        if (!empty($euName)) {
-            $customer = null;
-            if (!empty($this->eu_tax_code)) {
-                $customer = Customer::where('tax_code', trim($this->eu_tax_code))->first();
+        // 4. Thông tin EU không còn tự tạo thành Khách hàng (EU lưu ở danh sách End User riêng).
+        //    Chỉ gợi ý khách hàng đã có sẵn đúng MST của EU (khi làm trực tiếp với EU), không ghi vào dự án.
+        if ($this->collaborate_type === 'end_user' && !empty($this->eu_tax_code)) {
+            $taxKey = EndUser::normalizeTaxCode($this->eu_tax_code);
+            if ($taxKey !== null) {
+                return Customer::whereNotNull('tax_code')
+                    ->whereRaw("LOWER(REPLACE(REPLACE(REPLACE(REPLACE(TRIM(tax_code), CHAR(39), ''), CHAR(96), ''), ' ', ''), '.', '')) = ?", [$taxKey])
+                    ->first();
             }
-            if (!$customer) {
-                $customer = Customer::where('name', trim($euName))->first();
-            }
-
-            if (!$customer) {
-                $customer = Customer::create([
-                    'name' => trim($euName),
-                    'name_en' => $this->eu_name_en ?: null,
-                    'abv_name' => $this->eu_name_abbr ?: null,
-                    'tax_code' => $this->eu_tax_code ?: null,
-                    'address' => $this->address ?: null,
-                    'type' => 'normal',
-                ]);
-            }
-
-            // Create Contact if customer has none
-            if ($customer && $customer->contacts()->count() === 0) {
-                $picName = $this->collaborate_pic_name ?: ($this->manager ? $this->manager->name : $customer->name);
-                $customer->contacts()->create([
-                    'name' => $picName,
-                    'first_name' => $picName,
-                    'position' => $this->collaborate_pic_title ?: 'P.I.C',
-                    'phone' => $this->collaborate_pic_phone ?: ($customer->phone ?: ''),
-                    'email' => $this->collaborate_pic_email ?: ($customer->email ?: ''),
-                    'is_primary' => true,
-                ]);
-            }
-
-            // Update project reference
-            $this->update([
-                'collaborate_customer_id' => $customer->id,
-                'customer_id' => $customer->id,
-            ]);
-
-            return $customer;
         }
 
         return null;

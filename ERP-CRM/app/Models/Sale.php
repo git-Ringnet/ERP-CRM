@@ -22,6 +22,7 @@ class Sale extends Model
         'ohf_cost_added',
         'is_fulfill',
         'customer_id',
+        'end_user_id',
         'contact_id',
         'customer_name',
         'si_name_en',
@@ -108,6 +109,24 @@ class Sale extends Model
     {
         // Ghi nhận thời điểm gửi duyệt P&L (mọi luồng chuyển sang "Chờ duyệt")
         static::saving(function ($sale) {
+            // EU nhập trên SO -> danh sách End User; không nhập thì lấy EU của dự án
+            $euFields = ['eu_name', 'eu_tax_code', 'project_id'];
+            if ($sale->isDirty($euFields) || !$sale->exists) {
+                $eu = EndUser::syncFrom([
+                    'name' => $sale->eu_name,
+                    'tax_code' => $sale->eu_tax_code,
+                    'address' => $sale->eu_address,
+                    'created_by' => $sale->user_id,
+                ]);
+                $euId = $eu?->id;
+                if (!$euId && $sale->project_id) {
+                    $euId = Project::whereKey($sale->project_id)->value('end_user_id');
+                }
+                if ($euId || $sale->isDirty($euFields)) {
+                    $sale->end_user_id = $euId;
+                }
+            }
+
             if ($sale->isDirty('pl_status') && $sale->pl_status === 'pending') {
                 $sale->pl_submitted_at = now();
             }
@@ -776,6 +795,13 @@ class Sale extends Model
     public function project()
     {
         return $this->belongsTo(Project::class);
+    }
+
+    /** End User (EU) của đơn bán – danh sách EU riêng. */
+    public function endUserRecord()
+    {
+        // Không đặt tên endUser: Sale đã có accessor end_user (tên EU dạng chuỗi) dùng ở báo cáo
+        return $this->belongsTo(EndUser::class, 'end_user_id');
     }
 
     /**

@@ -31,7 +31,21 @@ class CustomerController extends Controller
                   ->orWhere('name_en', 'like', "%{$search}%")
                   ->orWhere('pos_id', 'like', "%{$search}%")
                   ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhere('phone', 'like', "%{$search}%");
+                  ->orWhere('phone', 'like', "%{$search}%")
+                  // Tìm theo End User (EU) mà khách hàng làm cùng
+                  ->orWhereIn('customers.id', function ($sub) use ($search) {
+                      $sub->select('projects.customer_id')->from('projects')
+                          ->join('end_users', 'end_users.id', '=', 'projects.end_user_id')
+                          ->where(fn ($w) => $w->where('end_users.name', 'like', "%{$search}%")->orWhere('end_users.tax_code', 'like', "%{$search}%"))
+                          ->whereNotNull('projects.customer_id')
+                          ->union(\DB::table('projects')->select('projects.collaborate_customer_id')
+                              ->join('end_users', 'end_users.id', '=', 'projects.end_user_id')
+                              ->where(fn ($w) => $w->where('end_users.name', 'like', "%{$search}%")->orWhere('end_users.tax_code', 'like', "%{$search}%"))
+                              ->whereNotNull('projects.collaborate_customer_id'))
+                          ->union(\DB::table('sales')->select('sales.customer_id')
+                              ->join('end_users', 'end_users.id', '=', 'sales.end_user_id')
+                              ->where(fn ($w) => $w->where('end_users.name', 'like', "%{$search}%")->orWhere('end_users.tax_code', 'like', "%{$search}%")));
+                  });
             });
         }
 
@@ -75,6 +89,7 @@ class CustomerController extends Controller
         }
 
         $customers = $query->with(['contacts', 'creationLog'])->paginate(10)->withQueryString();
+        $this->attachLinkedEndUsers($customers->getCollection());
 
         return view('customers.index', compact('customers'));
     }
@@ -321,6 +336,36 @@ class CustomerController extends Controller
      * Display the specified customer.
      * Requirements: 1.1
      */
+    /**
+     * Gắn danh sách End User (EU) mà từng khách hàng (Partner) làm cùng – qua dự án và đơn bán.
+     */
+    private function attachLinkedEndUsers($customers): void
+    {
+        $ids = $customers->pluck('id');
+        if ($ids->isEmpty()) {
+            return;
+        }
+
+        $pairs = DB::table('projects')->whereNotNull('end_user_id')->whereIn('customer_id', $ids)
+            ->select('customer_id', 'end_user_id')
+            ->union(DB::table('projects')->whereNotNull('end_user_id')->whereIn('collaborate_customer_id', $ids)
+                ->select('collaborate_customer_id as customer_id', 'end_user_id'))
+            ->union(DB::table('sales')->whereNotNull('end_user_id')->whereIn('customer_id', $ids)
+                ->select('customer_id', 'end_user_id'))
+            ->get();
+
+        $endUsers = \App\Models\EndUser::whereIn('id', $pairs->pluck('end_user_id')->unique())
+            ->get(['id', 'name', 'abbr', 'tax_code'])->keyBy('id');
+        $byCustomer = $pairs->groupBy('customer_id');
+
+        foreach ($customers as $customer) {
+            $customer->setAttribute('linked_end_users', ($byCustomer[$customer->id] ?? collect())
+                ->pluck('end_user_id')->unique()
+                ->map(fn ($id) => $endUsers[$id] ?? null)->filter()
+                ->sortBy('name')->values());
+        }
+    }
+
     public function show(Customer $customer)
     {
         $this->authorize('view', $customer);
@@ -337,8 +382,18 @@ class CustomerController extends Controller
                 $query->with('user', 'createdBy')->latest()->limit(20);
             }
         ]);
-        
-        return view('customers.show', compact('customer'));
+
+        // End User (EU) mà khách hàng (Partner) này làm cùng – qua dự án và đơn bán
+        $partnerProjects = fn ($q) => $q->where(fn ($w) => $w->where('customer_id', $customer->id)
+            ->orWhere('collaborate_customer_id', $customer->id));
+        $partnerSales = fn ($q) => $q->where('customer_id', $customer->id);
+        $endUsers = \App\Models\EndUser::query()
+            ->where(fn ($q) => $q->whereHas('projects', $partnerProjects)->orWhereHas('sales', $partnerSales))
+            ->withCount(['projects' => $partnerProjects, 'sales' => $partnerSales])
+            ->orderBy('name')
+            ->get();
+
+        return view('customers.show', compact('customer', 'endUsers'));
     }
 
     /**

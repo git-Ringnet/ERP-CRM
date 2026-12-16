@@ -32,6 +32,7 @@ class ProjectActivityLogPresenter
         'marketing_event_id',
         'collaborate_customer_id',
         'customer_id',
+        'end_user_id',
         'keep_bom_files',
         'password',
         'remember_token',

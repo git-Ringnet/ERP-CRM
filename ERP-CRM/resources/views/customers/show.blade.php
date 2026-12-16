@@ -194,6 +194,56 @@
             </div>
             @endif
 
+            <!-- End User (EU) làm cùng -->
+            <div class="bg-white rounded-lg shadow-sm">
+                <div class="px-6 py-4 border-b border-gray-200">
+                    <h2 class="text-lg font-semibold text-gray-800">
+                        <i class="fas fa-building mr-2 text-primary"></i>End User (EU) làm cùng
+                        <span class="ml-2 px-2 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800">
+                            {{ $endUsers->count() }}
+                        </span>
+                    </h2>
+                </div>
+                @if($endUsers->isEmpty())
+                    <div class="p-6 text-center text-sm text-gray-500">Chưa có End User nào liên kết qua dự án / đơn bán của khách hàng này.</div>
+                @else
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="bg-gray-50 text-xs text-gray-500 uppercase">
+                            <tr>
+                                <th class="px-4 py-2 text-left">Tên End User</th>
+                                <th class="px-4 py-2 text-left">MST / Website</th>
+                                <th class="px-4 py-2 text-left">Tỉnh/TP</th>
+                                <th class="px-4 py-2 text-left">Người liên hệ</th>
+                                <th class="px-4 py-2 text-center">Dự án</th>
+                                <th class="px-4 py-2 text-center">SO</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200">
+                            @foreach($endUsers as $eu)
+                            <tr class="hover:bg-gray-50">
+                                <td class="px-4 py-2">
+                                    <a href="{{ route('end-users.show', $eu) }}" class="font-medium text-primary hover:underline">{{ $eu->name }}</a>
+                                    @if($eu->abbr)<span class="text-xs text-gray-500"> ({{ $eu->abbr }})</span>@endif
+                                </td>
+                                <td class="px-4 py-2 whitespace-nowrap">{{ $eu->tax_code ?: '—' }}</td>
+                                <td class="px-4 py-2">{{ $eu->province ?: '—' }}</td>
+                                <td class="px-4 py-2">
+                                    {{ $eu->contact_name ?: '—' }}
+                                    @if($eu->contact_phone || $eu->contact_email)
+                                        <div class="text-xs text-gray-500">{{ collect([$eu->contact_phone, $eu->contact_email])->filter()->join(' · ') }}</div>
+                                    @endif
+                                </td>
+                                <td class="px-4 py-2 text-center">{{ $eu->projects_count }}</td>
+                                <td class="px-4 py-2 text-center">{{ $eu->sales_count }}</td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                @endif
+            </div>
+
             <!-- Danh sách dự án -->
             <div class="bg-white rounded-lg shadow-sm">
                 <div class="px-6 py-4 border-b border-gray-200">

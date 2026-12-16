@@ -72,6 +72,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Resource routes for CRUD operations
     Route::resource('customers', CustomerController::class);
+    Route::resource('end-users', \App\Http\Controllers\EndUserController::class);
     Route::get('/ajax/customers/search', [CustomerController::class, 'ajaxSearch'])->name('customers.ajax-search');
     Route::get('/ajax/customers/{customer}/contacts', [CustomerController::class, 'getContacts'])->name('customers.contacts');
     Route::post('/ajax/customers/{customer}/contacts', [CustomerController::class, 'storeContact'])->name('customers.store-contact');
