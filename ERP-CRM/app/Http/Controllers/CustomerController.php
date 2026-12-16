@@ -198,6 +198,7 @@ class CustomerController extends Controller
             'phone' => 'nullable|string|max:50',
             'email' => 'nullable|email|max:255',
             'address' => 'nullable|string',
+            'delivery_address' => 'nullable|string|max:500',
 
             // Contacts array
             'contacts' => $isOpportunity ? 'nullable|array' : 'required|array|min:1',
@@ -234,6 +235,7 @@ class CustomerController extends Controller
                 'phone' => $validated['phone'] ?? null,
                 'email' => $validated['email'] ?? null,
                 'address' => $validated['address'] ?? null,
+                'delivery_address' => $validated['delivery_address'] ?? null,
                 'type' => 'normal',
             ]);
 

@@ -110,6 +110,12 @@
                                     <div class="text-sm font-bold text-gray-800">{{ $request->tax_name }}</div>
                                     <div class="text-xs text-gray-600 mt-1"><i class="fas fa-id-card mr-1 text-gray-400"></i>MST: {{ $request->tax_code }}</div>
                                     <div class="text-xs text-gray-500 mt-0.5 truncate max-w-xs" title="{{ $request->tax_address }}"><i class="fas fa-map-marker-alt mr-1 text-gray-400"></i>{{ $request->tax_address }}</div>
+                                    @if($request->delivery_address)
+                                        <div class="text-xs text-teal-700 mt-1 truncate max-w-xs" title="Giao hàng: {{ $request->delivery_address }}"><i class="fas fa-truck mr-1 text-teal-500"></i>Giao: {{ $request->delivery_address }}</div>
+                                    @endif
+                                    @if($request->delivery_contact || $request->delivery_phone)
+                                        <div class="text-[11px] text-gray-500 mt-0.5"><i class="fas fa-user mr-1 text-gray-400"></i>{{ $request->delivery_contact }}{{ $request->delivery_contact && $request->delivery_phone ? ' - ' : '' }}{{ $request->delivery_phone }}</div>
+                                    @endif
                                 </td>
 
                                 <!-- Cột 4: Quy trình HĐ & Trạng thái -->

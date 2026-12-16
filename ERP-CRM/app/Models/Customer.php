@@ -19,6 +19,7 @@ class Customer extends Model
         'email',
         'phone',
         'address',
+        'delivery_address',
         'type',
         'tax_code',
         'website',

@@ -203,8 +203,10 @@
                     <div>
                         <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Địa chỉ giao
                             nhận thực tế</label>
+                        {{-- Ưu tiên địa chỉ giao trên đơn bán, sau đó địa chỉ giao hàng mặc định của khách hàng --}}
                         <textarea name="delivery_address" rows="2"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">{{ $sale->shipping_address ?? $sale->customer->address ?? '' }}</textarea>
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">{{ $sale->delivery_address ?: ($sale->customer->delivery_address ?? null) ?: ($sale->customer->address ?? '') }}</textarea>
+                        <p class="text-[10px] text-gray-500 mt-0.5 italic">Tự lấy từ địa chỉ giao hàng của khách hàng, có thể sửa nếu cần.</p>
                     </div>
                 </div>
             </div>
@@ -622,7 +624,7 @@
         document.getElementById('edit_seller_name').value = requestData.seller_name || '';
         document.getElementById('edit_seller_company').value = requestData.seller_company || '';
         document.getElementById('edit_billing_email').value = requestData.billing_email || '';
-        document.getElementById('edit_delivery_address').value = requestData.delivery_address || '';
+        document.getElementById('edit_delivery_address').value = requestData.delivery_address || @json($sale->delivery_address ?: ($sale->customer->delivery_address ?? '') ?: '');
         document.getElementById('edit_delivery_contact').value = requestData.delivery_contact || '';
         document.getElementById('edit_delivery_phone').value = requestData.delivery_phone || '';
         document.getElementById('edit_note').value = requestData.note || '';
