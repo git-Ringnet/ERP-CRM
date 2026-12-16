@@ -119,7 +119,7 @@
                             @endif
                         </td>
                         <td class="px-3 py-2.5 text-center">
-                            <span class="px-2 py-0.5 rounded text-xs font-semibold {{ \App\Models\Task::priorityBadgeClass($task->priority) }}">{{ $task->priority_label }}</span>
+                            <span class="px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap {{ \App\Models\Task::priorityBadgeClass($task->priority) }}">{{ $task->priority_label }}</span>
                         </td>
                         <td class="px-3 py-2.5">
                             <div class="flex items-center gap-2">
@@ -130,7 +130,7 @@
                             </div>
                         </td>
                         <td class="px-3 py-2.5 whitespace-nowrap">
-                            <span class="px-2 py-0.5 rounded text-xs font-semibold {{ \App\Models\Task::statusBadgeClass($task->status) }}">{{ $task->status_label }}</span>
+                            <span class="px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap {{ \App\Models\Task::statusBadgeClass($task->status) }}">{{ $task->status_label }}</span>
                             @if($overdue)
                                 <span class="ml-1 px-2 py-0.5 rounded text-xs font-semibold bg-red-600 text-white">Quá hạn</span>
                             @elseif($task->status === 'completed' && $task->is_late)

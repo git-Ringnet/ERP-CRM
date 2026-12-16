@@ -226,7 +226,12 @@ class TaskController extends Controller
                 'assigned_at' => $byUser ? now() : null,
             ]);
 
+            // Người được giao đầu việc (khác người phụ trách) tự động thành người phối hợp
+            $checklistAssignees = collect($validated['checklist'] ?? [])
+                ->filter(fn ($row) => trim((string) ($row['title'] ?? '')) !== '' && !empty($row['assignee_id']))
+                ->map(fn ($row) => (int) $row['assignee_id']);
             $collaborators = collect($validated['collaborator_ids'] ?? [])->map(fn ($id) => (int) $id)
+                ->merge($checklistAssignees)
                 ->reject(fn ($id) => $id === (int) $task->owner_id)->unique()->values();
             $task->collaborators()->sync($collaborators->all());
 
@@ -244,8 +249,15 @@ class TaskController extends Controller
         } else {
             TaskNotifier::send(TaskAccess::targetLeaderIds($task), $task, 'Có việc cần phân công', "{$user->name} giao cho {$task->target_label}, vui lòng phân công người phụ trách. Hạn {$task->due_label}.", 'fas fa-user-tag', 'orange');
         }
-        if ($task->collaborators->isNotEmpty()) {
-            TaskNotifier::send($task->collaborators->pluck('id'), $task, 'Bạn được mời phối hợp', "{$user->name} thêm bạn làm người phối hợp.", 'fas fa-users', 'blue');
+        $itemsByAssignee = $task->checklistItems()->whereNotNull('assignee_id')
+            ->where('assignee_id', '!=', (int) $task->owner_id)->get()->groupBy('assignee_id');
+        foreach ($itemsByAssignee as $assigneeId => $items) {
+            TaskNotifier::send([(int) $assigneeId], $task, 'Bạn được giao đầu việc', "{$user->name} giao cho bạn: " . $items->pluck('title')->implode('; ') . '.', 'fas fa-tasks', 'blue');
+        }
+        $plainCollaborators = $task->collaborators()->pluck('users.id')->map(fn ($id) => (int) $id)
+            ->reject(fn ($id) => $itemsByAssignee->has($id));
+        if ($plainCollaborators->isNotEmpty()) {
+            TaskNotifier::send($plainCollaborators->all(), $task, 'Bạn được mời phối hợp', "{$user->name} thêm bạn làm người phối hợp.", 'fas fa-users', 'blue');
         }
 
         return redirect()->route('tasks.show', $task)->with('success', "Đã giao việc {$task->code}.");
@@ -469,6 +481,7 @@ class TaskController extends Controller
         $files = $this->storeFiles($task, $request->file('result_files', []), true);
         $note = trim((string) ($validated['note'] ?? ''));
 
+        $this->closePendingExtensions($task, $user, 'Đã gửi kết quả, không cần dời hạn');
         $task->submitted_at = $now;
         $task->progress = 100;
         $task->started_at ??= $now;
@@ -535,8 +548,7 @@ class TaskController extends Controller
             'cancelled_at' => now(),
             'cancel_reason' => $validated['reason'],
         ]);
-        $task->extensionRequests()->where('status', TaskExtensionRequest::STATUS_PENDING)
-            ->update(['status' => TaskExtensionRequest::STATUS_REJECTED, 'reviewed_by' => $user->id, 'reviewed_at' => now(), 'review_note' => 'Công việc đã hủy']);
+        $this->closePendingExtensions($task, $user, 'Công việc đã hủy');
         $task->logActivity('cancelled', "Hủy việc: {$validated['reason']}");
         TaskNotifier::send(array_merge(TaskNotifier::receivers($task), $task->collaborators()->pluck('users.id')->all()), $task, 'Công việc đã bị hủy', "{$user->name} hủy việc: {$validated['reason']}", 'fas fa-ban', 'red');
 
@@ -558,6 +570,13 @@ class TaskController extends Controller
     }
 
     // ================================================================ Dời hạn
+
+    protected function closePendingExtensions(Task $task, User $user, string $note): void
+    {
+        $task->extensionRequests()->where('status', TaskExtensionRequest::STATUS_PENDING)
+            ->update(['status' => TaskExtensionRequest::STATUS_REJECTED, 'reviewed_by' => $user->id, 'reviewed_at' => now(), 'review_note' => $note]);
+        $task->unsetRelation('pendingExtensionRequest');
+    }
 
     public function requestExtension(Request $request, Task $task)
     {

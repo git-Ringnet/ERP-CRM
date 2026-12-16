@@ -138,7 +138,7 @@
                     <label class="block text-sm font-semibold text-gray-700 mb-1">Yêu cầu nghiệm thu</label>
                     <select name="requires_review" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none">
                         <option value="0" @selected(!old('requires_review'))>Không</option>
-                        <option value="1" @selected(old('requires_review'))>Có — người giao xác nhận mới hoàn thành</option>
+                        <option value="1" @selected(old('requires_review'))>Có (người giao duyệt)</option>
                     </select>
                 </div>
                 <div>

@@ -11,7 +11,7 @@
     <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
         <div class="flex items-center justify-between">
             <h2 class="text-base font-bold text-gray-900">{{ $task->code }}</h2>
-            <span class="px-2 py-0.5 rounded text-xs font-semibold {{ \App\Models\Task::statusBadgeClass($task->status) }}">{{ $task->status_label }}</span>
+            <span class="px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap {{ \App\Models\Task::statusBadgeClass($task->status) }}">{{ $task->status_label }}</span>
         </div>
 
         <div>

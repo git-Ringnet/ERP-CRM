@@ -401,7 +401,7 @@ class TaskAccess
 
     public static function canReviewExtension(User $user, Task $task): bool
     {
-        return self::isAssigner($user, $task) || self::isViewAll($user);
+        return $task->isOpen() && (self::isAssigner($user, $task) || self::isViewAll($user));
     }
 
     // ------------------------------------------------------------ Danh sách

@@ -24,12 +24,12 @@
             <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2 mb-1">
                     <span class="text-xs font-mono text-gray-500">{{ $task->code }}</span>
-                    <span class="px-2 py-0.5 rounded text-xs font-semibold {{ \App\Models\Task::statusBadgeClass($task->status) }}">{{ $task->status_label }}</span>
+                    <span class="px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap {{ \App\Models\Task::statusBadgeClass($task->status) }}">{{ $task->status_label }}</span>
                     @if($overdue)<span class="px-2 py-0.5 rounded text-xs font-semibold bg-red-600 text-white">Quá hạn</span>@endif
                     @if($task->status === \App\Models\Task::STATUS_COMPLETED)
                         <span class="px-2 py-0.5 rounded text-xs font-semibold {{ $task->is_late ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-700' }}">{{ $task->is_late ? 'Trễ hạn' : 'Đúng hạn' }}</span>
                     @endif
-                    <span class="px-2 py-0.5 rounded text-xs font-semibold {{ \App\Models\Task::priorityBadgeClass($task->priority) }}">Ưu tiên: {{ $task->priority_label }}</span>
+                    <span class="px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap {{ \App\Models\Task::priorityBadgeClass($task->priority) }}">Ưu tiên: {{ $task->priority_label }}</span>
                     @if($task->requires_review)<span class="px-2 py-0.5 rounded text-xs font-semibold bg-purple-50 text-purple-700"><i class="fas fa-clipboard-check mr-0.5"></i>Yêu cầu nghiệm thu</span>@endif
                 </div>
                 <h1 class="text-lg font-bold text-gray-900 break-words">{{ $task->title }}</h1>
