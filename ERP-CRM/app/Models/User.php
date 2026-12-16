@@ -301,4 +301,27 @@ class User extends Authenticatable
     {
         return $this->belongsToMany(Project::class, 'project_followers', 'user_id', 'project_id')->withTimestamps();
     }
+
+    /** Phòng ban / Team trong module Giao việc */
+    public function orgDepartment(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Department::class, 'org_department_id');
+    }
+
+    /** Cấp trên trực tiếp (Line Manager) */
+    public function lineManager(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(User::class, 'line_manager_id');
+    }
+
+    public function directReports(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(User::class, 'line_manager_id');
+    }
+
+    /** Đơn vị mà người này làm Leader */
+    public function ledDepartments(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Department::class, 'department_leaders')->withTimestamps();
+    }
 }

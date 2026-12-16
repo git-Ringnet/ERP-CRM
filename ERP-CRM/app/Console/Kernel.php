@@ -18,6 +18,9 @@ class Kernel extends ConsoleKernel
         // Gửi nhắc nhở hành động sắp đến hạn mỗi 15 phút
         $schedule->command('reminders:send-action-due')->everyFifteenMinutes();
 
+        // Giao việc: nhắc sắp đến hạn, quá hạn, báo cáo tiến độ định kỳ
+        $schedule->command('tasks:send-reminders')->everyFifteenMinutes()->withoutOverlapping();
+
         // Kiểm tra và gửi cảnh báo ticket kỹ thuật sắp hết hạn SLA (trước 2h) mỗi 5 phút
         $schedule->command('tickets:check-sla-deadlines')->everyFiveMinutes();
 

@@ -222,6 +222,13 @@ class SidebarBadgeService
 
             $badges['customer_debts'] = 0;
 
+            // Giao việc: số việc cần mình xử lý (phân công, nghiệm thu, duyệt dời hạn, việc mới nhận...)
+            try {
+                $badges['tasks'] = app(\App\Http\Controllers\TaskController::class)->tabQuery('action', $user)->open()->count();
+            } catch (\Throwable $e) {
+                $badges['tasks'] = 0;
+            }
+
             $badges['sales_total'] = $badges['opportunities'] + $badges['projects'] + $badges['quotations']
                 + $badges['sales'] + $badges['purchase_requests_my'] + $badges['marketing_events']
                 + $badges['marketing_items'] + $badges['meeting_rooms'] + $badges['customer_debts'];

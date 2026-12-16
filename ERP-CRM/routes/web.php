@@ -748,6 +748,44 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/marketing-events/transactions/{transaction}/collect', [\App\Http\Controllers\MarketingEventController::class, 'collectDebt'])->name('marketing-events.transactions.collect');
 
     // =========================================================================
+    // Quản lý giao việc
+    // =========================================================================
+    Route::prefix('tasks')->name('tasks.')->controller(\App\Http\Controllers\TaskSettingsController::class)->group(function () {
+        Route::get('/settings', 'index')->name('settings');
+        Route::post('/settings/rules', 'saveRules')->name('settings.rules');
+        Route::post('/settings/departments', 'storeDepartment')->name('settings.departments.store');
+        Route::put('/settings/departments/{department}', 'updateDepartment')->name('settings.departments.update');
+        Route::delete('/settings/departments/{department}', 'destroyDepartment')->name('settings.departments.destroy');
+        Route::post('/settings/staff', 'saveStaff')->name('settings.staff');
+        Route::post('/settings/import', 'importOrg')->name('settings.import');
+    });
+    Route::prefix('tasks')->name('tasks.')->controller(\App\Http\Controllers\TaskController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/create', 'create')->name('create');
+        Route::post('/', 'store')->name('store');
+        Route::get('/{task}', 'show')->name('show');
+        Route::get('/{task}/edit', 'edit')->name('edit');
+        Route::put('/{task}', 'update')->name('update');
+        Route::post('/{task}/assign', 'assign')->name('assign');
+        Route::post('/{task}/start', 'start')->name('start');
+        Route::post('/{task}/progress', 'progress')->name('progress');
+        Route::post('/{task}/submit', 'submit')->name('submit');
+        Route::post('/{task}/review', 'review')->name('review');
+        Route::post('/{task}/cancel', 'cancel')->name('cancel');
+        Route::post('/{task}/comment', 'comment')->name('comment');
+        Route::post('/{task}/extensions', 'requestExtension')->name('extensions.store');
+        Route::post('/{task}/extensions/{extension}', 'reviewExtension')->name('extensions.review');
+        Route::post('/{task}/checklist', 'storeChecklist')->name('checklist.store');
+        Route::post('/{task}/checklist/{item}/toggle', 'toggleChecklist')->name('checklist.toggle');
+        Route::delete('/{task}/checklist/{item}', 'destroyChecklist')->name('checklist.destroy');
+        Route::post('/{task}/collaborators', 'storeCollaborators')->name('collaborators.store');
+        Route::delete('/{task}/collaborators/{collaborator}', 'destroyCollaborator')->name('collaborators.destroy');
+        Route::post('/{task}/attachments', 'storeAttachments')->name('attachments.store');
+        Route::get('/{task}/attachments/{attachment}', 'downloadAttachment')->name('attachments.download');
+        Route::delete('/{task}/attachments/{attachment}', 'destroyAttachment')->name('attachments.destroy');
+    });
+
+    // =========================================================================
     // Meeting Room Booking (ME 1)
     // =========================================================================
     Route::post('/meeting-rooms/manage/rooms', [\App\Http\Controllers\MeetingRoomBookingController::class, 'storeRoom'])->name('meeting-rooms.rooms.store');

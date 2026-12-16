@@ -170,6 +170,18 @@
                     @endif
                 @endcan
 
+                <a href="{{ route('tasks.index') }}"
+                    class="flex items-center justify-between px-4 py-3 mt-1 text-gray-300 hover:bg-primary hover:text-white rounded-lg transition-colors {{ request()->routeIs('tasks.*') ? 'bg-primary text-white' : '' }}">
+                    <div class="flex items-center min-w-0">
+                        <i class="fas fa-clipboard-list w-6 flex-shrink-0"></i>
+                        <span class="ml-3 sidebar-text whitespace-nowrap">Giao việc</span>
+                    </div>
+                    <span data-sidebar-badge="tasks"
+                        class="sidebar-text ml-auto {{ empty($sidebarBadges['tasks']) ? 'hidden' : 'inline-flex' }} items-center justify-center px-2 py-0.5 text-xs font-bold leading-none text-white bg-red-500 rounded-full shadow-sm">
+                        {{ $sidebarBadges['tasks'] ?? '' }}
+                    </span>
+                </a>
+
                 {{-- <div class="mt-4">
                     <div class="section-header flex items-center justify-between px-4 py-3 text-gray-300 hover:text-white rounded-lg transition-colors"
                         onclick="toggleDropdown('personal')">
