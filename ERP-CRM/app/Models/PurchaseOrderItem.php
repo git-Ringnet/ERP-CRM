@@ -14,7 +14,8 @@ class PurchaseOrderItem extends Model
         'purchase_order_id', 'product_id', 'product_name',
         'sale_order_request_item_id', 'ordered_quantity', 'serial_number',
         'quantity', 'received_quantity', 'unit', 'unit_price', 'warehouse_unit_price', 'discount_percent', 'total', 'note',
-        'vat_percent', 'vat_amount', 'status', 'license_file'
+        'vat_percent', 'vat_amount', 'status', 'license_file',
+        'draft_added_at', 'merged_from_code',
     ];
 
     protected $casts = [
@@ -23,6 +24,7 @@ class PurchaseOrderItem extends Model
         'total' => 'decimal:2',
         'vat_percent' => 'decimal:2',
         'vat_amount' => 'decimal:2',
+        'draft_added_at' => 'datetime',
     ];
 
     public function purchaseOrder(): BelongsTo

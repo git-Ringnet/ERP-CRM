@@ -1027,6 +1027,7 @@ class PurchaseOrderRequestController extends Controller
             // Đơn nháp đầu tiên (cũ nhất) sẽ là đơn chính để gộp vào
             $mainPo = $draftPos->first();
             $mergedPoCodes = [];
+            $mergedAt = now();
 
             // Gộp items từ các đơn còn lại vào đơn chính
             foreach ($draftPos->skip(1) as $otherPo) {
@@ -1046,8 +1047,12 @@ class PurchaseOrderRequestController extends Controller
                             'total' => round(($existingItem->quantity + $item->quantity) * $existingItem->unit_price, 2),
                         ]);
                     } else {
-                        // Chuyển item sang đơn chính
-                        $item->update(['purchase_order_id' => $mainPo->id]);
+                        // Chuyển item sang đơn chính, ghi lại đợt gộp để hiển thị lên đầu nháp
+                        $item->update([
+                            'purchase_order_id' => $mainPo->id,
+                            'draft_added_at' => $mergedAt,
+                            'merged_from_code' => $otherPo->code,
+                        ]);
                     }
                 }
 

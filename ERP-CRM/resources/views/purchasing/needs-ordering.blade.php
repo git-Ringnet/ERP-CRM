@@ -1501,8 +1501,34 @@
                                                 $draftSoKey = fn ($it) => (string) ($it->saleOrderRequestItem?->saleOrderRequest?->id ?? 'none');
                                                 $draftSoCounts = $po->items->countBy($draftSoKey);
                                                 $draftShownSo = [];
+                                                // Dòng gom / gộp vào sau cùng nằm trên đầu; cùng một đợt thì xếp theo mã SO
+                                                $draftAddedAt = fn ($it) => $it->draft_added_at ?? $it->created_at;
+                                                $draftBatchKey = fn ($it) => ($it->merged_from_code ?? '') . '|' . optional($draftAddedAt($it))->format('YmdHi');
+                                                $draftSortedItems = $po->items->sortBy(fn ($it) => [
+                                                    -(optional($draftAddedAt($it))->timestamp ?? 0),
+                                                    ($it->saleOrderRequestItem?->saleOrderRequest?->sale?->code ?? $it->saleOrderRequestItem?->saleOrderRequest?->code ?? 'zzz'),
+                                                    $it->id,
+                                                ])->values();
+                                                $draftHasBatches = $draftSortedItems->map($draftBatchKey)->unique()->count() > 1;
+                                                $draftPrevBatch = null;
                                             @endphp
-                                            @foreach($po->items->sortBy(fn ($it) => [($it->saleOrderRequestItem?->saleOrderRequest?->sale?->code ?? $it->saleOrderRequestItem?->saleOrderRequest?->code ?? 'zzz'), $it->id]) as $item)
+                                            @foreach($draftSortedItems as $item)
+                                                @php
+                                                    $batchKey = $draftBatchKey($item);
+                                                    $newBatch = $draftHasBatches && $batchKey !== $draftPrevBatch;
+                                                    $draftPrevBatch = $batchKey;
+                                                @endphp
+                                                @if($newBatch)
+                                                    <tr class="bg-amber-50/60">
+                                                        <td colspan="10" class="px-6 py-1.5 text-[11px] font-semibold {{ $item->merged_from_code ? 'text-indigo-700' : 'text-amber-800' }}">
+                                                            @if($item->merged_from_code)
+                                                                <i class="fas fa-object-group mr-1"></i>Gộp từ {{ $item->merged_from_code }} lúc {{ optional($draftAddedAt($item))->format('d/m/Y H:i') }}
+                                                            @else
+                                                                <i class="fas fa-layer-group mr-1"></i>Gom lúc {{ optional($draftAddedAt($item))->format('d/m/Y H:i') }}
+                                                            @endif
+                                                        </td>
+                                                    </tr>
+                                                @endif
                                                 @php
                                                     $prItem = $item->saleOrderRequestItem;
                                                     $pr = $prItem?->saleOrderRequest;
