@@ -59,7 +59,7 @@
         {{-- Banners --}}
         @if($task->status === \App\Models\Task::STATUS_PENDING_ASSIGNMENT)
             <div class="mt-4 rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-800">
-                <i class="fas fa-user-tag mr-1"></i>Việc giao cho <b>{{ $task->department?->full_name }}</b>, đang chờ Leader phân công người phụ trách chính.
+                <i class="fas fa-user-tag mr-1"></i>Việc giao cho <b>{{ $task->target_label }}</b>, đang chờ Leader phân công người phụ trách chính.
             </div>
         @endif
         @if($task->status === \App\Models\Task::STATUS_PENDING_REVIEW)
@@ -310,10 +310,10 @@
                         </form>
                     @endif
                 </div>
-                @if($task->department)
+                @if($task->target_label)
                     <div>
                         <div class="text-xs font-semibold text-gray-500 uppercase">Phòng ban / Team</div>
-                        <div class="text-gray-800">{{ $task->department->full_name }}</div>
+                        <div class="text-gray-800">{{ $task->target_label }}</div>
                     </div>
                 @endif
                 <div>

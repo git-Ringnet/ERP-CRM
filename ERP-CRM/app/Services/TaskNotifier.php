@@ -37,9 +37,9 @@ class TaskNotifier
         }
     }
 
-    /** Người nhận việc: người phụ trách, chưa có thì Leader đơn vị nhận việc */
+    /** Người nhận việc: người phụ trách, chưa có thì Leader phòng ban / team nhận việc */
     public static function receivers(Task $task): array
     {
-        return $task->owner_id ? [(int) $task->owner_id] : TaskAccess::departmentLeaderIds($task->department_id);
+        return $task->owner_id ? [(int) $task->owner_id] : TaskAccess::targetLeaderIds($task);
     }
 }

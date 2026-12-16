@@ -14,7 +14,7 @@
         || old('priority', 'normal') !== 'normal' || old('requires_review') || old('report_frequency', 'none') !== 'none';
 @endphp
 <form method="POST" action="{{ route('tasks.store') }}" enctype="multipart/form-data"
-    x-data="{ assignType: '{{ old('assign_type', $assignableUsers->isEmpty() && $assignableDepartments->isNotEmpty() ? 'department' : 'user') }}', extra: {{ $showExtra ? 'true' : 'false' }}, checklist: {{ json_encode(array_values(array_filter($oldChecklist, fn ($r) => filled($r['title'] ?? null))) ?: []) }} }"
+    x-data="{ assignType: '{{ old('assign_type', $assignableUsers->isEmpty() ? ($assignableDepartments->isNotEmpty() ? 'department' : ($assignableGroups->isNotEmpty() ? 'team' : 'user')) : 'user') }}', extra: {{ $showExtra ? 'true' : 'false' }}, checklist: {{ json_encode(array_values(array_filter($oldChecklist, fn ($r) => filled($r['title'] ?? null))) ?: []) }} }"
     class="max-w-4xl mx-auto space-y-4">
     @csrf
 
@@ -40,16 +40,23 @@
                     <label class="inline-flex items-center gap-1.5 text-sm text-gray-600 cursor-pointer">
                         <input type="radio" name="assign_type" value="user" x-model="assignType" class="text-primary"> Người nhận
                     </label>
-                    <label class="inline-flex items-center gap-1.5 text-sm text-gray-600 cursor-pointer">
-                        <input type="radio" name="assign_type" value="department" x-model="assignType" class="text-primary"> Phòng ban / Team
-                    </label>
+                    @if($assignableDepartments->isNotEmpty())
+                        <label class="inline-flex items-center gap-1.5 text-sm text-gray-600 cursor-pointer">
+                            <input type="radio" name="assign_type" value="department" x-model="assignType" class="text-primary"> Phòng ban
+                        </label>
+                    @endif
+                    @if($assignableGroups->isNotEmpty())
+                        <label class="inline-flex items-center gap-1.5 text-sm text-gray-600 cursor-pointer">
+                            <input type="radio" name="assign_type" value="team" x-model="assignType" class="text-primary"> Team
+                        </label>
+                    @endif
                 </div>
                 <div x-show="assignType === 'user'">
                     <select name="owner_id" id="owner_id" placeholder="Chọn người nhận việc...">
                         <option value="">Chọn người nhận việc...</option>
                         @foreach($assignableUsers as $u)
                             <option value="{{ $u->id }}" @selected((string) old('owner_id') === (string) $u->id)>
-                                {{ $u->name }}{{ $u->org_department_id && isset($departmentNames[$u->org_department_id]) ? ' — ' . $departmentNames[$u->org_department_id] : '' }}
+                                {{ $u->name }}{{ $u->department ? ' — ' . $u->department : '' }}
                             </option>
                         @endforeach
                     </select>
@@ -57,15 +64,24 @@
                 </div>
                 <div x-show="assignType === 'department'" x-cloak>
                     <select name="department_id" id="department_id">
-                        <option value="">Chọn phòng ban / team...</option>
+                        <option value="">Chọn phòng ban...</option>
                         @foreach($assignableDepartments as $d)
-                            <option value="{{ $d->id }}" @selected((string) old('department_id') === (string) $d->id)>{{ $departmentNames[$d->id] ?? $d->name }}</option>
+                            <option value="{{ $d->id }}" @selected((string) old('department_id') === (string) $d->id)>{{ $d->name }}</option>
                         @endforeach
                     </select>
-                    <p class="text-xs text-gray-500 mt-1">Công việc ở trạng thái <b>Chờ phân công</b> cho đến khi Leader chọn người phụ trách chính.</p>
+                    <p class="text-xs text-gray-500 mt-1">Công việc ở trạng thái <b>Chờ phân công</b> cho đến khi Leader phòng ban chọn người phụ trách chính.</p>
                 </div>
-                @if($assignableUsers->isEmpty() && $assignableDepartments->isEmpty())
-                    <p class="text-xs text-red-600 mt-1">Bạn chưa có cấp dưới / phòng ban quản lý. Nhờ Admin khai báo ở Cấu hình giao việc.</p>
+                <div x-show="assignType === 'team'" x-cloak>
+                    <select name="user_group_id" id="user_group_id">
+                        <option value="">Chọn team...</option>
+                        @foreach($assignableGroups as $g)
+                            <option value="{{ $g->id }}" @selected((string) old('user_group_id') === (string) $g->id)>{{ $g->name }}{{ $g->department ? ' — ' . $g->department : '' }}</option>
+                        @endforeach
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">Công việc ở trạng thái <b>Chờ phân công</b> cho đến khi Leader team chọn người phụ trách chính.</p>
+                </div>
+                @if($assignableUsers->isEmpty() && $assignableDepartments->isEmpty() && $assignableGroups->isEmpty())
+                    <p class="text-xs text-red-600 mt-1">Bạn chưa có phòng ban / team quản lý. Kiểm tra phòng ban, vai trò của bạn hoặc Leader ở Phân nhóm.</p>
                 @endif
             </div>
             <div>
@@ -140,7 +156,7 @@
                 <select name="collaborator_ids[]" id="collaborator_ids" multiple placeholder="Chọn một hoặc nhiều người, kể cả phòng ban khác...">
                     @foreach($allUsers as $u)
                         <option value="{{ $u->id }}" @selected(in_array((string) $u->id, array_map('strval', old('collaborator_ids', [])), true))>
-                            {{ $u->name }}{{ $u->org_department_id && isset($departmentNames[$u->org_department_id]) ? ' — ' . $departmentNames[$u->org_department_id] : '' }}
+                            {{ $u->name }}{{ $u->department ? ' — ' . $u->department : '' }}
                         </option>
                     @endforeach
                 </select>
@@ -188,6 +204,7 @@
         document.addEventListener('DOMContentLoaded', function () {
             new TomSelect('#owner_id', { maxOptions: 500, allowEmptyOption: true });
             new TomSelect('#department_id', { maxOptions: 500, allowEmptyOption: true });
+            new TomSelect('#user_group_id', { maxOptions: 500, allowEmptyOption: true });
             new TomSelect('#collaborator_ids', { maxOptions: 500, plugins: ['remove_button'] });
         });
     </script>

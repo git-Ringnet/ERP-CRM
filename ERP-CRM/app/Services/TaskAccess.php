@@ -7,29 +7,35 @@ use App\Models\Setting;
 use App\Models\Task;
 use App\Models\TaskChecklistItem;
 use App\Models\User;
+use App\Models\UserGroup;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Quy tắc phân quyền module Giao việc. Mọi quy tắc chi tiết đọc từ cấu hình (Setting, nhóm "tasks")
- * để Admin chỉnh được ở màn hình Cấu hình giao việc.
+ * Quy tắc phân quyền module Giao việc, dựa trên dữ liệu có sẵn:
+ * - Phòng ban: users.department (danh mục Phòng ban).
+ * - Team: Phân nhóm (user_groups), Leader là leader_id hoặc thành viên có vai trò leader.
+ * - Vai trò: vai trò quản lý là Leader của phòng ban mình.
+ * Các quy tắc chi tiết đọc từ cấu hình (Setting, nhóm "tasks").
  */
 class TaskAccess
 {
     public const SETTING_GROUP = 'tasks';
 
-    /** Giá trị mặc định của cấu hình */
     public const DEFAULTS = [
-        // Vai trò được giao việc (ngoài Leader phòng ban/team và người có cấp dưới trực tiếp)
+        // Vai trò được giao việc
         'task_assigner_roles' => ['super_admin', 'admin', 'director', 'sales_manager', 'purchase_manager', 'warehouse_manager', 'technical_lead'],
-        // Vai trò được giao việc liên phòng ban (giao cho bất kỳ ai / phòng ban nào)
+        // Vai trò quản lý phòng ban: là Leader của phòng ban mình (giao việc, phân công, theo dõi việc của phòng ban)
+        'task_manager_roles' => ['director', 'sales_manager', 'purchase_manager', 'warehouse_manager', 'technical_lead'],
+        // Vai trò được giao việc liên phòng ban (cho bất kỳ ai / phòng ban / team nào)
         'task_cross_department_roles' => ['super_admin', 'admin', 'director'],
         // Vai trò xem được toàn bộ công việc (mục "Tất cả")
         'task_view_all_roles' => ['super_admin', 'admin', 'director'],
         // Vai trò được vào màn hình Cấu hình giao việc
         'task_settings_roles' => ['super_admin', 'admin'],
-        'task_leaders_can_assign' => true,
-        'task_line_managers_can_assign' => true,
+        // Leader team (Phân nhóm) được giao việc cho thành viên team
+        'task_team_leaders_can_assign' => true,
         // Nhắc báo cáo định kỳ
         'task_daily_report_time' => '16:00',
         'task_weekly_report_day' => 5, // 1 = Thứ Hai ... 7 = Chủ nhật
@@ -38,7 +44,6 @@ class TaskAccess
         'task_due_soon_hours' => 24,
     ];
 
-    /** @var array<int, array> cache theo user trong request */
     protected static array $cache = [];
 
     // ------------------------------------------------------------ Cấu hình
@@ -67,7 +72,7 @@ class TaskAccess
     public static function saveSetting(string $key, $value): void
     {
         $stored = is_array($value) ? json_encode(array_values($value)) : (is_bool($value) ? ($value ? '1' : '0') : (string) $value);
-        Setting::updateOrCreate(['key' => $key], ['value' => $stored, 'group' => self::SETTING_GROUP, 'type' => is_array($value) ? 'json' : 'string']);
+        Setting::updateOrCreate(['key' => $key], ['value' => $stored, 'group' => self::SETTING_GROUP, 'type' => is_array($value) ? 'json' : 'text']);
         \Illuminate\Support\Facades\Cache::forget("setting.{$key}");
         self::$cache = [];
     }
@@ -78,12 +83,12 @@ class TaskAccess
         Department::flushCache();
     }
 
-    // ------------------------------------------------------------ Thông tin người dùng
-
-    protected static function remember(User $user, string $key, callable $fn)
+    protected static function remember(string $key, callable $fn)
     {
-        return self::$cache[$user->id][$key] ??= $fn();
+        return array_key_exists($key, self::$cache) ? self::$cache[$key] : (self::$cache[$key] = $fn());
     }
+
+    // ------------------------------------------------------------ Vai trò
 
     public static function hasRoleIn(User $user, string $settingKey): bool
     {
@@ -105,57 +110,118 @@ class TaskAccess
         return self::hasRoleIn($user, 'task_settings_roles');
     }
 
-    /** Đơn vị người này làm Leader trực tiếp */
-    public static function ledDepartmentIds(User $user): array
+    public static function activeUsersQuery(): Builder
     {
-        return self::remember($user, 'led', fn () => DB::table('department_leaders')->where('user_id', $user->id)->pluck('department_id')->map(fn ($id) => (int) $id)->all());
+        return User::query()->where('status', 'active')->where(fn ($q) => $q->whereNull('is_hidden')->orWhere('is_hidden', false));
     }
 
-    /** Đơn vị người này quản lý: đơn vị làm Leader và mọi team con */
+    // ------------------------------------------------------------ Phòng ban / team
+
+    /** Phòng ban (id danh mục) của người dùng */
+    public static function departmentIdOf(?User $user): ?int
+    {
+        return $user ? Department::findByName($user->department)?->id : null;
+    }
+
+    /** Phòng ban người này là Leader: phòng ban của mình nếu có vai trò quản lý */
     public static function managedDepartmentIds(User $user): array
     {
-        return self::remember($user, 'managed', fn () => Department::subtreeIds(self::ledDepartmentIds($user)));
-    }
+        return self::remember("managedDept.{$user->id}", function () use ($user) {
+            $id = self::hasRoleIn($user, 'task_manager_roles') ? self::departmentIdOf($user) : null;
 
-    /** Cấp dưới: theo Line Manager (nhiều cấp) và thành viên các đơn vị mình quản lý */
-    public static function subordinateIds(User $user): array
-    {
-        return self::remember($user, 'subordinates', function () use ($user) {
-            $result = [];
-            $frontier = [(int) $user->id];
-            while ($frontier) {
-                $next = User::whereIn('line_manager_id', $frontier)->pluck('id')->map(fn ($id) => (int) $id)->all();
-                $next = array_values(array_diff($next, $result, [(int) $user->id]));
-                $result = array_merge($result, $next);
-                $frontier = $next;
-            }
-            $managed = self::managedDepartmentIds($user);
-            if ($managed) {
-                $result = array_merge($result, User::whereIn('org_department_id', $managed)->pluck('id')->map(fn ($id) => (int) $id)->all());
-            }
-
-            return array_values(array_diff(array_unique($result), [(int) $user->id]));
+            return $id ? [$id] : [];
         });
     }
 
-    /** Đơn vị của chính người dùng và các team con (dùng cho người giao việc theo vai trò nhưng chưa khai báo Leader) */
-    protected static function ownUnitIds(User $user): array
+    /** Team (Phân nhóm) người này là Leader */
+    public static function ledGroupIds(User $user): array
     {
-        return $user->org_department_id ? Department::subtreeIds([(int) $user->org_department_id]) : [];
+        return self::remember("ledGroups.{$user->id}", fn () => UserGroup::where('status', 'active')
+            ->where(fn ($q) => $q->where('leader_id', $user->id)
+                ->orWhereHas('members', fn ($m) => $m->where('users.id', $user->id)->where('user_group_members.role', 'leader')))
+            ->pluck('id')->map(fn ($id) => (int) $id)->all());
     }
+
+    /** Team thuộc các phòng ban người này quản lý (Leader phòng ban quản lý luôn các team trong phòng ban) */
+    public static function managedGroupIds(User $user): array
+    {
+        return self::remember("managedGroups.{$user->id}", function () use ($user) {
+            $ids = self::ledGroupIds($user);
+            $names = Department::allCached()->whereIn('id', self::managedDepartmentIds($user))->pluck('name')->all();
+            if ($names) {
+                $ids = array_merge($ids, UserGroup::where('status', 'active')->whereIn('department', $names)->pluck('id')->map(fn ($id) => (int) $id)->all());
+            }
+
+            return array_values(array_unique($ids));
+        });
+    }
+
+    /** Leader team: leader_id và thành viên có vai trò leader */
+    public static function groupLeaderIds(?int $groupId): array
+    {
+        if (!$groupId) {
+            return [];
+        }
+
+        return self::remember("groupLeaders.{$groupId}", function () use ($groupId) {
+            $group = UserGroup::find($groupId);
+            if (!$group) {
+                return [];
+            }
+            $ids = DB::table('user_group_members')->where('user_group_id', $groupId)->where('role', 'leader')->pluck('user_id')->map(fn ($v) => (int) $v)->all();
+            if ($group->leader_id) {
+                $ids[] = (int) $group->leader_id;
+            }
+
+            return array_values(array_unique($ids));
+        });
+    }
+
+    public static function groupMemberIds(int $groupId): array
+    {
+        return self::remember("groupMembers.{$groupId}", fn () => array_values(array_unique(array_merge(
+            DB::table('user_group_members')->where('user_group_id', $groupId)->pluck('user_id')->map(fn ($v) => (int) $v)->all(),
+            self::groupLeaderIds($groupId)
+        ))));
+    }
+
+    /** Leader phòng ban: người trong phòng ban có vai trò quản lý */
+    public static function departmentLeaderIdsOf(?int $departmentId): array
+    {
+        $department = $departmentId ? Department::allCached()->firstWhere('id', $departmentId) : null;
+        if (!$department) {
+            return [];
+        }
+
+        return self::remember("deptLeaders.{$departmentId}", fn () => self::activeUsersQuery()
+            ->where('department', $department->name)
+            ->whereHas('roles', fn ($r) => $r->whereIn('slug', (array) self::setting('task_manager_roles')))
+            ->pluck('id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    /** Cấp dưới: nhân viên phòng ban mình quản lý và thành viên team mình làm Leader */
+    public static function subordinateIds(User $user): array
+    {
+        return self::remember("subordinates.{$user->id}", function () use ($user) {
+            $ids = [];
+            $names = Department::allCached()->whereIn('id', self::managedDepartmentIds($user))->pluck('name')->all();
+            if ($names) {
+                $ids = User::whereIn('department', $names)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            }
+            foreach (self::managedGroupIds($user) as $groupId) {
+                $ids = array_merge($ids, self::groupMemberIds($groupId));
+            }
+
+            return array_values(array_diff(array_unique($ids), [(int) $user->id]));
+        });
+    }
+
+    // ------------------------------------------------------------ Giao việc
 
     public static function canCreate(User $user): bool
     {
-        return self::remember($user, 'canCreate', function () use ($user) {
-            if (self::hasRoleIn($user, 'task_assigner_roles')) {
-                return true;
-            }
-            if (self::setting('task_leaders_can_assign') && self::ledDepartmentIds($user)) {
-                return true;
-            }
-
-            return self::setting('task_line_managers_can_assign') && User::where('line_manager_id', $user->id)->exists();
-        });
+        return self::hasRoleIn($user, 'task_assigner_roles')
+            || (self::setting('task_team_leaders_can_assign') && self::ledGroupIds($user));
     }
 
     /** Người có thể nhận việc từ người này (null = không giới hạn) */
@@ -165,34 +231,38 @@ class TaskAccess
             return null;
         }
 
-        return self::remember($user, 'assignableUsers', function () use ($user) {
+        return self::remember("assignableUsers.{$user->id}", function () use ($user) {
             $ids = self::subordinateIds($user);
-            if (self::hasRoleIn($user, 'task_assigner_roles') && ($units = self::ownUnitIds($user))) {
-                $ids = array_merge($ids, User::whereIn('org_department_id', $units)->pluck('id')->map(fn ($id) => (int) $id)->all());
+            // Có vai trò giao việc nhưng không phải vai trò quản lý: giao trong phòng ban của mình
+            if (self::hasRoleIn($user, 'task_assigner_roles') && $user->department) {
+                $ids = array_merge($ids, User::where('department', $user->department)->pluck('id')->map(fn ($id) => (int) $id)->all());
             }
 
             return array_values(array_diff(array_unique($ids), [(int) $user->id]));
         });
     }
 
-    /** Phòng ban / team có thể nhận việc từ người này (null = không giới hạn) */
+    /** Phòng ban có thể nhận việc từ người này (null = không giới hạn) */
     public static function assignableDepartmentIds(User $user): ?array
     {
         if (self::isCrossDepartment($user)) {
             return null;
         }
 
-        return self::remember($user, 'assignableDepartments', function () use ($user) {
-            $ids = self::managedDepartmentIds($user);
-            if (self::hasRoleIn($user, 'task_assigner_roles')) {
-                $ids = array_merge($ids, self::ownUnitIds($user));
-            }
-
-            return array_values(array_unique($ids));
-        });
+        return self::managedDepartmentIds($user);
     }
 
-    public static function assignableUsers(User $user)
+    /** Team có thể nhận việc từ người này (null = không giới hạn) */
+    public static function assignableGroupIds(User $user): ?array
+    {
+        if (self::isCrossDepartment($user)) {
+            return null;
+        }
+
+        return self::managedGroupIds($user);
+    }
+
+    public static function assignableUsers(User $user): Collection
     {
         $ids = self::assignableUserIds($user);
 
@@ -200,19 +270,24 @@ class TaskAccess
             ->when($ids !== null, fn ($q) => $q->whereIn('id', $ids ?: [0]))
             ->where('id', '<>', $user->id)
             ->orderBy('name')
-            ->get(['id', 'name', 'email', 'org_department_id']);
+            ->get(['id', 'name', 'email', 'department']);
     }
 
-    public static function assignableDepartments(User $user)
+    public static function assignableDepartments(User $user): Collection
     {
         $ids = self::assignableDepartmentIds($user);
 
-        return Department::flatTree(true)->when($ids !== null, fn ($c) => $c->whereIn('id', $ids))->values();
+        return Department::active()->when($ids !== null, fn ($c) => $c->whereIn('id', $ids))->values();
     }
 
-    public static function activeUsersQuery(): Builder
+    public static function assignableGroups(User $user): Collection
     {
-        return User::query()->where('status', 'active')->where(fn ($q) => $q->whereNull('is_hidden')->orWhere('is_hidden', false));
+        $ids = self::assignableGroupIds($user);
+
+        return UserGroup::where('status', 'active')
+            ->when($ids !== null, fn ($q) => $q->whereIn('id', $ids ?: [0]))
+            ->orderBy('department')->orderBy('name')
+            ->get(['id', 'name', 'department', 'leader_id']);
     }
 
     // ------------------------------------------------------------ Quyền trên một công việc
@@ -227,9 +302,13 @@ class TaskAccess
         return $task->owner_id && (int) $task->owner_id === (int) $user->id;
     }
 
-    /** Leader của đơn vị nhận việc (kể cả Leader đơn vị cha) */
-    public static function leadsTaskDepartment(User $user, Task $task): bool
+    /** Leader của phòng ban / team nhận việc */
+    public static function leadsTaskTarget(User $user, Task $task): bool
     {
+        if ($task->user_group_id) {
+            return in_array((int) $task->user_group_id, self::managedGroupIds($user), true);
+        }
+
         return $task->department_id && in_array((int) $task->department_id, self::managedDepartmentIds($user), true);
     }
 
@@ -238,14 +317,14 @@ class TaskAccess
         if (self::isViewAll($user) || self::isAssigner($user, $task) || self::isOwner($user, $task) || $task->isCollaborator($user)) {
             return true;
         }
-        if (self::leadsTaskDepartment($user, $task)) {
+        if (self::leadsTaskTarget($user, $task)) {
             return true;
         }
 
         return $task->owner_id && in_array((int) $task->owner_id, self::subordinateIds($user), true);
     }
 
-    /** Sửa thông tin, đổi hạn, hủy: người giao (BOD/Admin xem tất cả cũng được) */
+    /** Sửa thông tin, đổi hạn, hủy: người giao (vai trò xem tất cả cũng được) */
     public static function canEdit(User $user, Task $task): bool
     {
         return $task->isOpen() && (self::isAssigner($user, $task) || self::isViewAll($user));
@@ -258,22 +337,24 @@ class TaskAccess
             return false;
         }
 
-        return self::isAssigner($user, $task) || self::isViewAll($user) || self::leadsTaskDepartment($user, $task);
+        return self::isAssigner($user, $task) || self::isViewAll($user) || self::leadsTaskTarget($user, $task);
     }
 
-    /** Người được chọn làm người phụ trách khi phân công việc của đơn vị */
-    public static function ownerCandidates(User $user, Task $task)
+    /** Người được chọn làm người phụ trách: thành viên phòng ban / team nhận việc */
+    public static function ownerCandidates(User $user, Task $task): Collection
     {
         $query = self::activeUsersQuery()->orderBy('name');
-        if ($task->department_id && !self::isViewAll($user) && !self::isCrossDepartment($user)) {
-            $units = Department::subtreeIds([(int) $task->department_id]);
-            $leaderIds = DB::table('department_leaders')->whereIn('department_id', Department::ancestorIds((int) $task->department_id))->pluck('user_id');
-            $query->where(fn ($q) => $q->whereIn('org_department_id', $units)->orWhereIn('id', $leaderIds));
+        if (self::isViewAll($user) || self::isCrossDepartment($user)) {
+            // không giới hạn
+        } elseif ($task->user_group_id) {
+            $query->whereIn('id', self::groupMemberIds((int) $task->user_group_id) ?: [0]);
+        } elseif ($task->department_id && ($dept = Department::allCached()->firstWhere('id', $task->department_id))) {
+            $query->where('department', $dept->name);
         } elseif (($ids = self::assignableUserIds($user)) !== null) {
             $query->whereIn('id', array_merge($ids, [(int) $user->id]));
         }
 
-        return $query->get(['id', 'name', 'email', 'org_department_id']);
+        return $query->get(['id', 'name', 'email', 'department']);
     }
 
     /** Bổ sung checklist, người phối hợp, tài liệu */
@@ -325,38 +406,55 @@ class TaskAccess
 
     // ------------------------------------------------------------ Danh sách
 
+    /** Việc của phòng ban / team người này quản lý */
+    public static function scopeManaged(Builder $query, User $user): Builder
+    {
+        $departments = self::managedDepartmentIds($user);
+        $groups = self::managedGroupIds($user);
+        $subordinates = self::subordinateIds($user);
+
+        return $query->where(function ($q) use ($departments, $groups, $subordinates) {
+            $q->whereIn('department_id', $departments ?: [0])
+                ->orWhereIn('user_group_id', $groups ?: [0])
+                ->orWhereIn('owner_id', $subordinates ?: [0]);
+        });
+    }
+
+    public static function hasManagedScope(User $user): bool
+    {
+        return self::managedDepartmentIds($user) || self::managedGroupIds($user);
+    }
+
     /** Giới hạn danh sách theo những việc người dùng được xem */
     public static function scopeVisible(Builder $query, User $user): Builder
     {
         if (self::isViewAll($user)) {
             return $query;
         }
-        $managed = self::managedDepartmentIds($user);
-        $subordinates = self::subordinateIds($user);
 
-        return $query->where(function ($q) use ($user, $managed, $subordinates) {
+        return $query->where(function ($q) use ($user) {
             $q->where('assigner_id', $user->id)
                 ->orWhere('owner_id', $user->id)
                 ->orWhereHas('collaborators', fn ($c) => $c->where('users.id', $user->id));
-            if ($managed) {
-                $q->orWhereIn('department_id', $managed);
-            }
-            if ($subordinates) {
-                $q->orWhereIn('owner_id', $subordinates);
+            if (self::hasManagedScope($user)) {
+                $q->orWhere(fn ($m) => self::scopeManaged($m, $user));
             }
         });
     }
 
-    /** Leader đơn vị nhận việc: Leader trực tiếp, không có thì Leader đơn vị cha gần nhất */
-    public static function departmentLeaderIds(?int $departmentId): array
+    /** Leader của nơi nhận việc: Leader team; team chưa có Leader thì Leader phòng ban của team */
+    public static function targetLeaderIds(Task $task): array
     {
-        foreach (Department::ancestorIds($departmentId) as $id) {
-            $leaders = DB::table('department_leaders')->where('department_id', $id)->pluck('user_id')->map(fn ($v) => (int) $v)->all();
+        if ($task->user_group_id) {
+            $leaders = self::groupLeaderIds((int) $task->user_group_id);
             if ($leaders) {
                 return $leaders;
             }
+            $group = UserGroup::find($task->user_group_id);
+
+            return self::departmentLeaderIdsOf(Department::findByName($group?->department)?->id);
         }
 
-        return [];
+        return self::departmentLeaderIdsOf($task->department_id);
     }
 }

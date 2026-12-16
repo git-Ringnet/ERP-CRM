@@ -83,12 +83,9 @@
                                 <label for="department" class="block text-sm font-medium text-gray-700 mb-1">Phòng ban <span class="text-red-500">*</span></label>
                                 <select name="department" id="department" required class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-primary focus:border-primary">
                                     <option value="">-- Chọn phòng ban --</option>
-                                    <option value="Kinh doanh" {{ old('department') == 'Kinh doanh' ? 'selected' : '' }}>Kinh doanh</option>
-                                    <option value="Kỹ thuật" {{ old('department') == 'Kỹ thuật' ? 'selected' : '' }}>Kỹ thuật</option>
-                                    <option value="Kế toán" {{ old('department') == 'Kế toán' ? 'selected' : '' }}>Kế toán</option>
-                                    <option value="Nhân sự" {{ old('department') == 'Nhân sự' ? 'selected' : '' }}>Nhân sự</option>
-                                    <option value="Marketing" {{ old('department') == 'Marketing' ? 'selected' : '' }}>Marketing</option>
-                                    <option value="IT" {{ old('department') == 'IT' ? 'selected' : '' }}>IT</option>
+                                    @foreach(\App\Models\Department::options(old('department')) as $dep)
+                                        <option value="{{ $dep }}" @selected(old('department') === $dep)>{{ $dep }}</option>
+                                    @endforeach
                                 </select>
                             </div>
                             <div>

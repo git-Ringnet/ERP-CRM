@@ -1026,6 +1026,11 @@
                             @endcan
 
                             @can('view_roles')
+                                <a href="{{ route('departments.index') }}"
+                                    class="flex items-center px-4 py-2 ml-4 text-gray-300 hover:bg-primary hover:text-white rounded-lg transition-colors {{ request()->routeIs('departments.*') ? 'bg-primary text-white' : '' }}">
+                                    <i class="fas fa-sitemap w-6 text-amber-400 flex-shrink-0"></i>
+                                    <span class="ml-3 sidebar-text whitespace-nowrap">Phòng ban</span>
+                                </a>
                                 <a href="{{ route('user-groups.index') }}"
                                     class="flex items-center px-4 py-2 ml-4 text-gray-300 hover:bg-primary hover:text-white rounded-lg transition-colors {{ request()->routeIs('user-groups.*') ? 'bg-primary text-white' : '' }}">
                                     <i class="fas fa-users-cog w-6 text-emerald-400 flex-shrink-0"></i>

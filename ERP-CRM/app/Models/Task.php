@@ -51,7 +51,7 @@ class Task extends Model
     ];
 
     protected $fillable = [
-        'code', 'title', 'description', 'assigner_id', 'owner_id', 'department_id',
+        'code', 'title', 'description', 'assigner_id', 'owner_id', 'department_id', 'user_group_id',
         'status', 'priority', 'requires_review', 'report_frequency',
         'start_date', 'due_at', 'due_has_time', 'original_due_at', 'progress',
         'assigned_at', 'started_at', 'submitted_at', 'completed_at', 'is_late',
@@ -102,6 +102,21 @@ class Task extends Model
     public function department(): BelongsTo
     {
         return $this->belongsTo(Department::class);
+    }
+
+    public function userGroup(): BelongsTo
+    {
+        return $this->belongsTo(UserGroup::class);
+    }
+
+    /** Nơi nhận việc: team hoặc phòng ban */
+    public function getTargetLabelAttribute(): string
+    {
+        if ($this->user_group_id && $this->userGroup) {
+            return 'Team ' . $this->userGroup->name . ($this->userGroup->department ? ' (' . $this->userGroup->department . ')' : '');
+        }
+
+        return $this->department?->name ?? '';
     }
 
     public function collaborators(): BelongsToMany

@@ -97,7 +97,7 @@
                             <a href="{{ route('tasks.show', $task) }}" class="font-semibold text-gray-900 hover:text-primary">{{ $task->title }}</a>
                             <div class="text-xs text-gray-500 mt-0.5">
                                 {{ $task->code }}
-                                @if($task->department) · {{ $task->department->full_name }} @endif
+                                @if($task->target_label) · {{ $task->target_label }} @endif
                                 @if($task->checklist_items_count > 0)
                                     · <i class="fas fa-tasks"></i> {{ $task->checklist_done_count }}/{{ $task->checklist_items_count }}
                                 @endif

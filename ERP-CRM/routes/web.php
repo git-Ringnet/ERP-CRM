@@ -568,6 +568,9 @@ Route::middleware(['auth'])->group(function () {
     // User Group Management routes (Quản lý phân nhóm người dùng)
     Route::get('/api/user-groups/members-by-lead', [\App\Http\Controllers\UserGroupController::class, 'getMembersByLead'])->name('api.user-groups.members-by-lead');
     Route::resource('user-groups', \App\Http\Controllers\UserGroupController::class);
+    Route::post('/departments/adopt', [\App\Http\Controllers\DepartmentController::class, 'adopt'])->name('departments.adopt');
+    Route::post('/departments/{department}/merge', [\App\Http\Controllers\DepartmentController::class, 'merge'])->name('departments.merge');
+    Route::resource('departments', \App\Http\Controllers\DepartmentController::class)->only(['index', 'store', 'update', 'destroy']);
 
     // Role Management routes (Quản lý vai trò)
     Route::resource('roles', RoleController::class);
@@ -753,11 +756,6 @@ Route::middleware(['auth'])->group(function () {
     Route::prefix('tasks')->name('tasks.')->controller(\App\Http\Controllers\TaskSettingsController::class)->group(function () {
         Route::get('/settings', 'index')->name('settings');
         Route::post('/settings/rules', 'saveRules')->name('settings.rules');
-        Route::post('/settings/departments', 'storeDepartment')->name('settings.departments.store');
-        Route::put('/settings/departments/{department}', 'updateDepartment')->name('settings.departments.update');
-        Route::delete('/settings/departments/{department}', 'destroyDepartment')->name('settings.departments.destroy');
-        Route::post('/settings/staff', 'saveStaff')->name('settings.staff');
-        Route::post('/settings/import', 'importOrg')->name('settings.import');
     });
     Route::prefix('tasks')->name('tasks.')->controller(\App\Http\Controllers\TaskController::class)->group(function () {
         Route::get('/', 'index')->name('index');

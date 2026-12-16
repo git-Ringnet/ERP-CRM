@@ -28,12 +28,9 @@
                 <select name="department" onchange="applyEmployeeFilter('department', this.value)" 
                         class="border border-gray-300 rounded-lg px-7 py-2 focus:outline-none focus:ring-2 focus:ring-primary">
                     <option value="">Tất cả phòng ban</option>
-                    <option value="Kinh doanh" {{ request('department') == 'Kinh doanh' ? 'selected' : '' }}>Kinh doanh</option>
-                    <option value="Kỹ thuật" {{ request('department') == 'Kỹ thuật' ? 'selected' : '' }}>Kỹ thuật</option>
-                    <option value="Kế toán" {{ request('department') == 'Kế toán' ? 'selected' : '' }}>Kế toán</option>
-                    <option value="Nhân sự" {{ request('department') == 'Nhân sự' ? 'selected' : '' }}>Nhân sự</option>
-                    <option value="Marketing" {{ request('department') == 'Marketing' ? 'selected' : '' }}>Marketing</option>
-                    <option value="IT" {{ request('department') == 'IT' ? 'selected' : '' }}>IT</option>
+                    @foreach(\App\Models\Department::options(request('department')) as $dep)
+                        <option value="{{ $dep }}" @selected(request('department') === $dep)>{{ $dep }}</option>
+                    @endforeach
                 </select>
             </div>
 

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Department;
 use App\Models\Task;
 use App\Models\TaskAttachment;
 use App\Models\TaskChecklistItem;
@@ -38,7 +37,7 @@ class TaskController extends Controller
         $tab = array_key_exists($request->get('tab'), $tabs) ? $request->get('tab') : array_key_first($tabs);
 
         $query = $this->tabQuery($tab, $user)
-            ->with(['assigner:id,name', 'owner:id,name', 'department:id,name,parent_id', 'pendingExtensionRequest'])
+            ->with(['assigner:id,name', 'owner:id,name', 'department:id,name', 'userGroup:id,name,department', 'pendingExtensionRequest'])
             ->withCount(['checklistItems', 'checklistItems as checklist_done_count' => fn ($q) => $q->where('is_done', true)]);
 
         if ($request->filled('status')) {
@@ -87,7 +86,7 @@ class TaskController extends Controller
         if (!TaskAccess::canCreate($user) && !TaskAccess::isViewAll($user)) {
             unset($tabs['assigned']);
         }
-        if (!TaskAccess::managedDepartmentIds($user) && !TaskAccess::subordinateIds($user)) {
+        if (!TaskAccess::hasManagedScope($user)) {
             unset($tabs['department']);
         }
         if (!TaskAccess::isViewAll($user)) {
@@ -106,16 +105,15 @@ class TaskController extends Controller
             'collaborating' => $query->whereHas('collaborators', fn ($q) => $q->where('users.id', $user->id))
                 ->where(fn ($q) => $q->whereNull('owner_id')->orWhere('owner_id', '<>', $user->id)),
             'assigned' => $query->where('assigner_id', $user->id),
-            'department' => $query->where(function ($q) use ($user) {
-                $managed = TaskAccess::managedDepartmentIds($user);
-                $subordinates = TaskAccess::subordinateIds($user);
-                $q->whereIn('department_id', $managed ?: [0])->orWhereIn('owner_id', $subordinates ?: [0]);
-            }),
+            'department' => TaskAccess::scopeManaged($query, $user),
             'action' => $query->where(function ($q) use ($user) {
-                $managed = TaskAccess::managedDepartmentIds($user);
-                // Việc giao cho phòng ban mình đang chờ phân công
+                $departments = TaskAccess::managedDepartmentIds($user);
+                $groups = TaskAccess::managedGroupIds($user);
+                // Việc giao cho phòng ban / team mình đang chờ phân công
                 $q->where(fn ($w) => $w->where('status', Task::STATUS_PENDING_ASSIGNMENT)
-                    ->where(fn ($x) => $x->whereIn('department_id', $managed ?: [0])->orWhere('assigner_id', $user->id)))
+                    ->where(fn ($x) => $x->where(fn ($d) => $d->whereNull('user_group_id')->whereIn('department_id', $departments ?: [0]))
+                        ->orWhereIn('user_group_id', $groups ?: [0])
+                        ->orWhere('assigner_id', $user->id)))
                     // Kết quả chờ mình nghiệm thu
                     ->orWhere(fn ($w) => $w->where('status', Task::STATUS_PENDING_REVIEW)->where('assigner_id', $user->id))
                     // Đề xuất dời hạn chờ mình duyệt
@@ -143,13 +141,11 @@ class TaskController extends Controller
 
     protected function formData(User $user): array
     {
-        $departments = Department::allCached()->keyBy('id');
-
         return [
             'assignableUsers' => TaskAccess::assignableUsers($user),
             'assignableDepartments' => TaskAccess::assignableDepartments($user),
-            'allUsers' => TaskAccess::activeUsersQuery()->orderBy('name')->get(['id', 'name', 'email', 'org_department_id']),
-            'departmentNames' => $departments->map(fn ($d) => $d->full_name),
+            'assignableGroups' => TaskAccess::assignableGroups($user),
+            'allUsers' => TaskAccess::activeUsersQuery()->orderBy('name')->get(['id', 'name', 'email', 'department']),
         ];
     }
 
@@ -160,9 +156,10 @@ class TaskController extends Controller
 
         $validated = $request->validate([
             'title' => 'required|string|max:255',
-            'assign_type' => 'required|in:user,department',
+            'assign_type' => 'required|in:user,department,team',
             'owner_id' => 'required_if:assign_type,user|nullable|exists:users,id',
             'department_id' => 'required_if:assign_type,department|nullable|exists:departments,id',
+            'user_group_id' => 'required_if:assign_type,team|nullable|exists:user_groups,id',
             'due_date' => 'required|date|after_or_equal:today',
             'due_time' => 'nullable|date_format:H:i',
             'description' => 'nullable|string|max:20000',
@@ -181,37 +178,43 @@ class TaskController extends Controller
             'title.required' => 'Vui lòng nhập tên công việc.',
             'owner_id.required_if' => 'Vui lòng chọn người nhận việc.',
             'department_id.required_if' => 'Vui lòng chọn phòng ban nhận việc.',
+            'user_group_id.required_if' => 'Vui lòng chọn team nhận việc.',
             'due_date.required' => 'Vui lòng chọn hạn hoàn thành.',
             'due_date.after_or_equal' => 'Hạn hoàn thành không được trước hôm nay.',
             'start_date.before_or_equal' => 'Ngày bắt đầu phải trước hạn hoàn thành.',
         ]);
 
-        $byUser = $validated['assign_type'] === 'user';
-        if ($byUser) {
-            $allowed = TaskAccess::assignableUserIds($user);
-            if ($allowed !== null && !in_array((int) $validated['owner_id'], $allowed, true)) {
-                return back()->withInput()->with('error', 'Bạn chỉ được giao việc cho nhân viên cấp dưới / thuộc phòng ban mình quản lý.');
-            }
-        } else {
-            $allowed = TaskAccess::assignableDepartmentIds($user);
-            if ($allowed !== null && !in_array((int) $validated['department_id'], $allowed, true)) {
-                return back()->withInput()->with('error', 'Bạn chỉ được giao việc cho phòng ban / team mình quản lý.');
-            }
+        $type = $validated['assign_type'];
+        $byUser = $type === 'user';
+        [$allowed, $value, $message] = match ($type) {
+            'user' => [TaskAccess::assignableUserIds($user), $validated['owner_id'] ?? null, 'Bạn chỉ được giao việc cho nhân viên phòng ban / team mình quản lý.'],
+            'department' => [TaskAccess::assignableDepartmentIds($user), $validated['department_id'] ?? null, 'Bạn chỉ được giao việc cho phòng ban mình quản lý.'],
+            'team' => [TaskAccess::assignableGroupIds($user), $validated['user_group_id'] ?? null, 'Bạn chỉ được giao việc cho team mình quản lý.'],
+        };
+        if ($allowed !== null && !in_array((int) $value, $allowed, true)) {
+            return back()->withInput()->with('error', $message);
         }
+        $group = $type === 'team' ? \App\Models\UserGroup::find($validated['user_group_id']) : null;
 
         [$due, $hasTime] = Task::composeDue($validated['due_date'], $validated['due_time'] ?? null);
         if ($hasTime && $due->isPast()) {
             return back()->withInput()->with('error', 'Hạn hoàn thành đã qua, vui lòng chọn lại giờ.');
         }
 
-        $task = DB::transaction(function () use ($validated, $byUser, $due, $hasTime, $user, $request) {
+        $task = DB::transaction(function () use ($validated, $byUser, $group, $due, $hasTime, $user, $request) {
             $owner = $byUser ? User::find($validated['owner_id']) : null;
             $task = Task::create([
                 'title' => $validated['title'],
                 'description' => $validated['description'] ?? null,
                 'assigner_id' => $user->id,
                 'owner_id' => $owner?->id,
-                'department_id' => $byUser ? $owner?->org_department_id : $validated['department_id'],
+                // Giao cho cá nhân / team: lưu phòng ban của người nhận / team để lọc theo phòng ban
+                'department_id' => match (true) {
+                    $byUser => TaskAccess::departmentIdOf($owner),
+                    (bool) $group => \App\Models\Department::findByName($group->department)?->id,
+                    default => $validated['department_id'],
+                },
+                'user_group_id' => $group?->id,
                 'status' => $byUser ? Task::STATUS_TODO : Task::STATUS_PENDING_ASSIGNMENT,
                 'priority' => $validated['priority'] ?? 'normal',
                 'requires_review' => (bool) ($validated['requires_review'] ?? false),
@@ -230,7 +233,7 @@ class TaskController extends Controller
             $this->saveChecklist($task, $validated['checklist'] ?? []);
             $this->storeFiles($task, $request->file('attachments', []));
 
-            $target = $byUser ? $owner->name : ($task->department?->full_name ?? '');
+            $target = $byUser ? $owner->name : $task->target_label;
             $task->logActivity('created', "Giao việc cho {$target}, hạn {$task->due_label}.");
 
             return $task;
@@ -239,7 +242,7 @@ class TaskController extends Controller
         if ($byUser) {
             TaskNotifier::send([$task->owner_id], $task, 'Bạn được giao việc mới', "{$user->name} giao cho bạn, hạn {$task->due_label}.", 'fas fa-tasks', 'blue');
         } else {
-            TaskNotifier::send(TaskAccess::departmentLeaderIds($task->department_id), $task, 'Phòng ban có việc cần phân công', "{$user->name} giao cho {$task->department?->full_name}, vui lòng phân công người phụ trách. Hạn {$task->due_label}.", 'fas fa-user-tag', 'orange');
+            TaskNotifier::send(TaskAccess::targetLeaderIds($task), $task, 'Có việc cần phân công', "{$user->name} giao cho {$task->target_label}, vui lòng phân công người phụ trách. Hạn {$task->due_label}.", 'fas fa-user-tag', 'orange');
         }
         if ($task->collaborators->isNotEmpty()) {
             TaskNotifier::send($task->collaborators->pluck('id'), $task, 'Bạn được mời phối hợp', "{$user->name} thêm bạn làm người phối hợp.", 'fas fa-users', 'blue');
@@ -294,7 +297,7 @@ class TaskController extends Controller
         abort_unless(TaskAccess::canView($user, $task), 403, 'Bạn không có quyền xem công việc này.');
 
         $task->load([
-            'assigner:id,name', 'owner:id,name,org_department_id', 'department', 'collaborators:id,name',
+            'assigner:id,name', 'owner:id,name,department', 'department', 'userGroup', 'collaborators:id,name',
             'checklistItems.assignee:id,name', 'checklistItems.doneBy:id,name',
             'attachments.uploader:id,name', 'activities.user:id,name',
             'extensionRequests.requester:id,name', 'extensionRequests.reviewer:id,name', 'pendingExtensionRequest',

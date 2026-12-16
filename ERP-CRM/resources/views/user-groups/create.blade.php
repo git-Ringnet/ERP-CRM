@@ -131,9 +131,12 @@
                         <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
                             Bộ phận / Phòng ban
                         </label>
-                        <input type="text" name="department" value="{{ old('department') }}"
-                            placeholder="Ví dụ: Kỹ thuật, Kinh doanh, Dự án..."
-                            class="w-full text-sm rounded-lg border-gray-300 shadow-xs focus:border-primary focus:ring-primary">
+                        <select name="department" class="w-full text-sm rounded-lg border-gray-300 shadow-xs focus:border-primary focus:ring-primary">
+                            <option value="">— Không thuộc phòng ban —</option>
+                            @foreach(\App\Models\Department::options(old('department')) as $dep)
+                                <option value="{{ $dep }}" @selected(old('department') === $dep)>{{ $dep }}</option>
+                            @endforeach
+                        </select>
                         @error('department')
                             <p class="text-xs text-red-500 mt-1">{{ $message }}</p>
                         @enderror

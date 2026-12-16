@@ -3,132 +3,109 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
- * Phòng ban / Team của module Giao việc (cây: team là đơn vị con của phòng ban).
+ * Danh mục Phòng ban (cấu hình được).
+ *
+ * Nhân viên vẫn lưu tên phòng ban ở users.department (chuỗi) như trước; đổi tên ở đây thì
+ * các bảng đang lưu tên phòng ban được cập nhật theo (xem RENAME_COLUMNS).
  */
 class Department extends Model
 {
-    protected $fillable = ['parent_id', 'name', 'code', 'sort_order', 'is_active'];
+    /** Các cột đang lưu tên phòng ban dạng chuỗi */
+    public const RENAME_COLUMNS = [
+        ['users', 'department'],
+        ['user_groups', 'department'],
+        ['department_kpis', 'department'],
+        ['department_kpi_criteria', 'department'],
+        ['technical_tickets', 'department'],
+    ];
+
+    protected $fillable = ['name', 'description', 'sort_order', 'is_active'];
 
     protected $casts = [
         'is_active' => 'boolean',
     ];
 
-    protected static ?Collection $treeCache = null;
+    protected static ?Collection $cache = null;
 
     protected static function booted(): void
     {
-        static::saved(fn () => static::$treeCache = null);
-        static::deleted(fn () => static::$treeCache = null);
+        static::saved(fn () => static::$cache = null);
+        static::deleted(fn () => static::$cache = null);
     }
 
-    public function parent(): BelongsTo
-    {
-        return $this->belongsTo(self::class, 'parent_id');
-    }
-
-    public function children(): HasMany
-    {
-        return $this->hasMany(self::class, 'parent_id')->orderBy('sort_order')->orderBy('name');
-    }
-
-    public function leaders(): BelongsToMany
-    {
-        return $this->belongsToMany(User::class, 'department_leaders')->withTimestamps();
-    }
-
-    public function members(): HasMany
-    {
-        return $this->hasMany(User::class, 'org_department_id');
-    }
-
-    /** Toàn bộ đơn vị (cache trong request) */
     public static function allCached(): Collection
     {
-        return static::$treeCache ??= static::orderBy('sort_order')->orderBy('name')->get();
+        return static::$cache ??= static::orderBy('sort_order')->orderBy('name')->get();
     }
 
     public static function flushCache(): void
     {
-        static::$treeCache = null;
+        static::$cache = null;
+    }
+
+    public static function active(): Collection
+    {
+        return static::allCached()->where('is_active', true)->values();
     }
 
     /**
-     * Id các đơn vị con cháu (gồm cả chính nó) của các đơn vị truyền vào.
+     * Tên phòng ban cho ô chọn: các phòng ban đang hoạt động, giữ cả giá trị hiện tại nếu không còn trong danh mục.
      */
-    public static function subtreeIds(iterable $ids): array
+    public static function options(?string $current = null): array
     {
-        $all = static::allCached()->groupBy('parent_id');
-        $result = [];
-        $stack = collect($ids)->map(fn ($id) => (int) $id)->all();
-        while ($stack) {
-            $id = array_pop($stack);
-            if (isset($result[$id])) {
-                continue;
-            }
-            $result[$id] = true;
-            foreach ($all->get($id, collect()) as $child) {
-                $stack[] = (int) $child->id;
-            }
+        $names = static::active()->pluck('name')->all();
+        $current = trim((string) $current);
+        if ($current !== '' && !in_array(mb_strtolower($current), array_map('mb_strtolower', $names), true)) {
+            $names[] = $current;
         }
 
-        return array_keys($result);
+        return $names;
     }
 
-    /** Id chính nó và các đơn vị cha */
-    public static function ancestorIds(?int $id): array
+    public static function findByName(?string $name): ?self
     {
-        $byId = static::allCached()->keyBy('id');
-        $result = [];
-        while ($id && !in_array($id, $result, true) && $byId->has($id)) {
-            $result[] = $id;
-            $id = $byId[$id]->parent_id ? (int) $byId[$id]->parent_id : null;
-        }
+        $name = mb_strtolower(trim((string) $name));
 
-        return $result;
+        return $name === '' ? null : static::allCached()->first(fn ($d) => mb_strtolower($d->name) === $name);
     }
 
-    /** Tên đầy đủ: Phòng ban › Team */
-    public function getFullNameAttribute(): string
+    public function members()
     {
-        $byId = static::allCached()->keyBy('id');
-        $names = [];
-        foreach (array_reverse(static::ancestorIds((int) $this->id)) as $id) {
-            $names[] = $byId[$id]->name ?? '';
-        }
-
-        return implode(' › ', array_filter($names)) ?: $this->name;
+        return User::where('department', $this->name);
     }
 
-    /** Danh sách phẳng theo thứ tự cây, kèm độ sâu (để hiển thị select / bảng) */
-    public static function flatTree(bool $activeOnly = false): Collection
+    /** Đổi tên và cập nhật mọi nơi đang lưu tên cũ */
+    public function rename(string $newName): void
     {
-        $all = static::allCached()->when($activeOnly, fn ($c) => $c->where('is_active', true));
-        $byParent = $all->groupBy(fn ($d) => (int) $d->parent_id);
-        $ids = $all->pluck('id')->map(fn ($id) => (int) $id)->all();
-        $out = collect();
-        $walk = function ($parentId, $depth) use (&$walk, $byParent, $out) {
-            foreach ($byParent->get($parentId, collect()) as $d) {
-                $d->depth = $depth;
-                $out->push($d);
-                $walk((int) $d->id, $depth + 1);
+        $old = $this->name;
+        DB::transaction(function () use ($old, $newName) {
+            $this->update(['name' => $newName]);
+            if ($old === $newName) {
+                return;
             }
-        };
-        $walk(0, 0);
-        // Đơn vị có cha đã bị ẩn / không tồn tại vẫn hiện ở gốc
-        foreach ($all as $d) {
-            if (!$out->contains('id', $d->id) && !in_array((int) $d->parent_id, $ids, true)) {
-                $d->depth = 0;
-                $out->push($d);
-                $walk((int) $d->id, 1);
+            foreach (self::RENAME_COLUMNS as [$table, $column]) {
+                if (Schema::hasTable($table) && Schema::hasColumn($table, $column)) {
+                    DB::table($table)->where($column, $old)->update([$column => $newName]);
+                }
+            }
+        });
+    }
+
+    /** Số bản ghi đang dùng tên phòng ban này */
+    public function usageCounts(): array
+    {
+        $counts = [];
+        foreach (self::RENAME_COLUMNS as [$table, $column]) {
+            if (Schema::hasTable($table) && Schema::hasColumn($table, $column)) {
+                $counts[$table] = DB::table($table)->where($column, $this->name)->count();
             }
         }
 
-        return $out;
+        return $counts;
     }
 }

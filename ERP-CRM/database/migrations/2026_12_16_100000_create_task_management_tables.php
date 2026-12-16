@@ -5,49 +5,13 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Module Quản lý giao việc.
- *
- * - departments: cơ cấu Phòng ban / Team (cây, team là đơn vị con của phòng ban). Riêng của module,
- *   không đụng cột chuỗi users.department mà các module khác đang dùng.
- * - department_leaders: một đơn vị có thể có nhiều Leader.
- * - users.org_department_id / line_manager_id: đơn vị và cấp trên trực tiếp của nhân viên.
- * - tasks + bảng con: công việc, người phối hợp, checklist, file, lịch sử, đề xuất dời hạn.
+ * Module Quản lý giao việc: công việc, người phối hợp, checklist, file, lịch sử, đề xuất dời hạn.
+ * Phòng ban lấy từ danh mục departments, team lấy từ Phân nhóm (user_groups).
  */
 return new class extends Migration
 {
     public function up(): void
     {
-        if (!Schema::hasTable('departments')) {
-            Schema::create('departments', function (Blueprint $table) {
-                $table->id();
-                $table->foreignId('parent_id')->nullable()->constrained('departments')->nullOnDelete();
-                $table->string('name');
-                $table->string('code', 50)->nullable();
-                $table->unsignedInteger('sort_order')->default(0);
-                $table->boolean('is_active')->default(true);
-                $table->timestamps();
-            });
-        }
-
-        if (!Schema::hasTable('department_leaders')) {
-            Schema::create('department_leaders', function (Blueprint $table) {
-                $table->id();
-                $table->foreignId('department_id')->constrained('departments')->cascadeOnDelete();
-                $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
-                $table->timestamps();
-                $table->unique(['department_id', 'user_id']);
-            });
-        }
-
-        Schema::table('users', function (Blueprint $table) {
-            if (!Schema::hasColumn('users', 'org_department_id')) {
-                $table->foreignId('org_department_id')->nullable()->after('department')->constrained('departments')->nullOnDelete();
-            }
-            if (!Schema::hasColumn('users', 'line_manager_id')) {
-                $table->foreignId('line_manager_id')->nullable()->after('org_department_id')->constrained('users')->nullOnDelete();
-            }
-        });
-
         if (!Schema::hasTable('tasks')) {
             Schema::create('tasks', function (Blueprint $table) {
                 $table->id();
@@ -56,7 +20,9 @@ return new class extends Migration
                 $table->text('description')->nullable();
                 $table->foreignId('assigner_id')->constrained('users');
                 $table->foreignId('owner_id')->nullable()->constrained('users')->nullOnDelete();
+                // Phòng ban / team nhận việc (giao cho cá nhân thì lưu phòng ban của người đó để lọc)
                 $table->foreignId('department_id')->nullable()->constrained('departments')->nullOnDelete();
+                $table->foreignId('user_group_id')->nullable()->constrained('user_groups')->nullOnDelete();
                 $table->string('status', 30)->default('todo')->index();
                 $table->string('priority', 20)->default('normal');
                 $table->boolean('requires_review')->default(false);
@@ -157,16 +123,5 @@ return new class extends Migration
         Schema::dropIfExists('task_collaborators');
         Schema::dropIfExists('tasks');
 
-        Schema::table('users', function (Blueprint $table) {
-            if (Schema::hasColumn('users', 'line_manager_id')) {
-                $table->dropConstrainedForeignId('line_manager_id');
-            }
-            if (Schema::hasColumn('users', 'org_department_id')) {
-                $table->dropConstrainedForeignId('org_department_id');
-            }
-        });
-
-        Schema::dropIfExists('department_leaders');
-        Schema::dropIfExists('departments');
     }
 };
