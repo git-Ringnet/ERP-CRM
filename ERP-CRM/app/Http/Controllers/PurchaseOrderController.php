@@ -349,6 +349,25 @@ class PurchaseOrderController extends Controller
         return view('purchase-orders.edit', compact('purchaseOrder', 'suppliers', 'products', 'currencies', 'baseCurrencyId', 'availableSales'));
     }
 
+    /**
+     * Dòng trên form sửa PO ứng với dòng đang có nào: cùng mã dòng và cùng sản phẩm.
+     * Đổi sang sản phẩm khác thì coi là dòng mới (trạng thái, serial, license của dòng cũ không mang theo).
+     */
+    private function matchExistingPoItem(\Illuminate\Support\Collection $existingItems, array $item): ?PurchaseOrderItem
+    {
+        $existing = !empty($item['id']) ? $existingItems->get((int) $item['id']) : null;
+        if (!$existing) {
+            return null;
+        }
+
+        $newProductId = (int) ($item['product_id'] ?? 0);
+        $sameProduct = $newProductId || $existing->product_id
+            ? (int) $existing->product_id === $newProductId
+            : trim((string) $existing->product_name) === trim((string) $item['product_name']);
+
+        return $sameProduct ? $existing : null;
+    }
+
     public function update(Request $request, PurchaseOrder $purchaseOrder)
     {
         $this->authorize('update', $purchaseOrder);
@@ -368,6 +387,7 @@ class PurchaseOrderController extends Controller
             'tradeup_id' => 'nullable|string|max:255',
             'note' => 'nullable|string|max:2000',
             'items' => 'required|array|min:1',
+            'items.*.id' => 'nullable|integer',
             'items.*.product_name' => 'required|string',
             'items.*.product_id' => 'nullable|exists:products,id',
             'items.*.sale_order_request_item_id' => 'nullable|exists:sale_order_request_items,id',
@@ -385,6 +405,21 @@ class PurchaseOrderController extends Controller
             'cpq_number' => 'CPQ đơn hàng',
             'sale_id' => 'Đơn hàng bán',
         ]);
+
+        // Dòng đang có được cập nhật tại chỗ (giữ trạng thái, SL đã nhận, license, serial, mã dòng
+        // mà phiếu nhập kho tham chiếu); chỉ dòng bị bỏ khỏi form mới bị xóa.
+        $existingItems = $purchaseOrder->items()->get()->keyBy('id');
+        $matchedItems = [];
+        foreach ($validated['items'] as $key => $item) {
+            if ($existing = $this->matchExistingPoItem($existingItems, $item)) {
+                $matchedItems[$key] = $existing;
+            }
+        }
+        $removedItems = $existingItems->except(collect($matchedItems)->pluck('id')->all());
+        $removedReceived = $removedItems->first(fn ($i) => (float) $i->received_quantity > 0 || $i->status === 'received');
+        if ($removedReceived) {
+            return back()->withInput()->with('error', "Không thể xóa hoặc đổi sản phẩm {$removedReceived->product_name} vì đã nhận hàng/nhập kho.");
+        }
 
         DB::beginTransaction();
         try {
@@ -427,20 +462,17 @@ class PurchaseOrderController extends Controller
                 ->pluck('sale_order_request_item_id')
                 ->merge(collect($validated['items'])->pluck('sale_order_request_item_id')->filter());
 
-            $purchaseOrder->items()->delete();
+            $purchaseOrder->items()->whereIn('id', $removedItems->keys())->delete();
             $subtotal = 0;
 
-            foreach ($validated['items'] as $item) {
+            foreach ($validated['items'] as $key => $item) {
                 $unitPrice = (float) str_replace(',', '.', (string) $item['unit_price']);
                 $warehouseUnitPrice = (float) str_replace(',', '.', (string) ($item['warehouse_unit_price'] ?? 0));
                 $itemDiscountPercent = (float) str_replace(',', '.', (string) ($item['discount_percent'] ?? 0));
                 $total = round($item['quantity'] * $unitPrice, 2);
                 $subtotal += $total;
 
-                $itemVatPercent = 0;
-                $itemVatAmount = 0;
-
-                $purchaseOrder->items()->create([
+                $data = [
                     'product_name' => $item['product_name'],
                     'product_id' => $item['product_id'] ?? null,
                     'sale_order_request_item_id' => $item['sale_order_request_item_id'] ?? null,
@@ -451,9 +483,25 @@ class PurchaseOrderController extends Controller
                     'warehouse_unit_price' => $warehouseUnitPrice,
                     'discount_percent' => $itemDiscountPercent,
                     'total' => $total,
-                    'vat_percent' => $itemVatPercent,
-                    'vat_amount' => $itemVatAmount,
-                ]);
+                    'vat_percent' => 0,
+                    'vat_amount' => 0,
+                ];
+
+                $existing = $matchedItems[$key] ?? null;
+                if (!$existing) {
+                    $purchaseOrder->items()->create($data);
+                    continue;
+                }
+
+                // Đổi số lượng: SL đã nhận không vượt SL mới, trạng thái theo SL đã nhận
+                $received = min((float) $existing->received_quantity, (float) $item['quantity']);
+                $data['received_quantity'] = $received;
+                if ($received > 0 && $received >= $item['quantity']) {
+                    $data['status'] = 'received';
+                } elseif ($existing->status === 'received') {
+                    $data['status'] = 'shipping';
+                }
+                $existing->update($data);
             }
 
             // Tính tổng (Sử dụng calculateTotals của Model để đảm bảo tính nhất quán)
