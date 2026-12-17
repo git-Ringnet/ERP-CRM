@@ -249,88 +249,125 @@
                                 <a href="{{ route('purchase-orders.show', $order) }}" class="inline-flex items-center justify-center w-8 h-8 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-all" title="Xem">
                                     <i class="fas fa-eye"></i>
                                 </a>
-                                @if(!in_array($order->status, ['received', 'cancelled']))
-                                    <a href="{{ route('purchase-orders.edit', $order) }}" class="inline-flex items-center justify-center w-8 h-8 bg-yellow-100 text-yellow-600 rounded-lg hover:bg-yellow-200 transition-all" title="Sửa">
-                                        <i class="fas fa-edit"></i>
-                                    </a>
-                                @endif
-                                @if($order->status == 'draft')
-                                    <form action="{{ route('purchase-orders.submit-approval', $order) }}" method="POST" class="inline">
-                                        @csrf
-                                        <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-orange-100 text-orange-600 rounded-lg hover:bg-orange-200 transition-all" title="Gửi yêu cầu duyệt">
-                                            <i class="fas fa-paper-plane"></i>
-                                        </button>
-                                    </form>
-                                @endif
-                                @can('approve', $order)
-                                @if($order->status == 'pending_approval')
-                                    <form action="{{ route('purchase-orders.approve', $order) }}" method="POST" class="inline">
-                                        @csrf
-                                        <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-all shadow-sm hover:shadow-md transform hover:scale-110" title="Duyệt: Xác nhận Đã đặt">
-                                            <i class="fas fa-check"></i>
-                                        </button>
-                                    </form>
-                                @endif
+
+                                @can('update', $order)
+                                    @if($order->canEdit())
+                                        <a href="{{ route('purchase-orders.edit', $order) }}" class="inline-flex items-center justify-center w-8 h-8 bg-yellow-100 text-yellow-600 rounded-lg hover:bg-yellow-200 transition-all" title="Sửa">
+                                            <i class="fas fa-edit"></i>
+                                        </a>
+                                    @endif
+
+                                    @if($order->canSubmitApproval())
+                                        <form action="{{ route('purchase-orders.submit-approval', $order) }}" method="POST" class="inline">
+                                            @csrf
+                                            <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-orange-100 text-orange-600 rounded-lg hover:bg-orange-200 transition-all" title="Gửi yêu cầu duyệt">
+                                                <i class="fas fa-paper-plane"></i>
+                                            </button>
+                                        </form>
+                                    @endif
                                 @endcan
 
-                                @if($order->status == 'approved')
-                                    <form action="{{ route('purchase-orders.ship', $order) }}" method="POST" class="inline">
-                                        @csrf
-                                        <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-all shadow-sm hover:shadow-md transform hover:scale-110" title="Chuyển sang Đang về">
-                                            <i class="fas fa-truck-moving"></i>
-                                        </button>
-                                    </form>
-                                @endif
-
-                                @if(in_array($order->status, ['shipping', 'partial_received']))
-                                    <form action="{{ route('purchase-orders.receive-all', $order) }}" method="POST" class="inline">
-                                        @csrf
-                                        <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-teal-500 text-white rounded-lg hover:bg-teal-600 transition-all shadow-sm hover:shadow-md transform hover:scale-110" title="Xác nhận Đã về (Nhận hết)">
-                                            <i class="fas fa-box-open"></i>
-                                        </button>
-                                    </form>
-                                @endif
-
-                                @if(in_array($order->status, ['approved', 'shipping', 'partial_received']))
-                                    <form action="{{ route('purchase-orders.toggle-hold', $order) }}" method="POST" class="inline" id="hold-form-{{ $order->id }}">
-                                        @csrf
-                                        <input type="hidden" name="hold_reason" id="hold_reason_{{ $order->id }}">
-                                        @if($order->is_hold)
-                                            <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-all shadow-sm transform hover:scale-110" title="Gỡ Hold">
-                                                <i class="fas fa-play"></i>
+                                @can('approve', $order)
+                                    @if($order->canApproveOrReject())
+                                        <form action="{{ route('purchase-orders.approve', $order) }}" method="POST" class="inline">
+                                            @csrf
+                                            <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-all shadow-sm hover:shadow-md transform hover:scale-110" title="Duyệt: Xác nhận Đã đặt">
+                                                <i class="fas fa-check"></i>
                                             </button>
-                                        @else
-                                            <button type="button" onclick="const reason = prompt('Nhập lý do Hold đơn hàng:'); if(reason !== null) { document.getElementById('hold_reason_{{ $order->id }}').value = reason; document.getElementById('hold-form-{{ $order->id }}').submit(); }"
-                                                class="inline-flex items-center justify-center w-8 h-8 bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-all shadow-sm transform hover:scale-110" title="Hold đơn hàng">
-                                                <i class="fas fa-pause"></i>
+                                        </form>
+                                        <form action="{{ route('purchase-orders.reject', $order) }}" method="POST" class="inline">
+                                            @csrf
+                                            <button type="submit" onclick="return confirm('Từ chối đơn hàng này?')" class="inline-flex items-center justify-center w-8 h-8 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-all shadow-sm hover:shadow-md transform hover:scale-110" title="Từ chối">
+                                                <i class="fas fa-times"></i>
                                             </button>
-                                        @endif
-                                    </form>
-                                @endif
+                                        </form>
+                                    @endif
+                                @endcan
 
-                                @if($order->canBeCancelled())
-                                    <form action="{{ route('purchase-orders.cancel', $order) }}" method="POST" class="inline delete-form">
-                                        @csrf
-                                        <input type="hidden" name="reason" value="">
-                                        <button type="button" class="inline-flex items-center justify-center w-8 h-8 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-all" 
-                                            title="Hủy đơn đặt hàng với hãng & hoàn trả về Sales" 
-                                            onclick="confirmCancelPo(this.parentElement)">
-                                            <i class="fas fa-ban"></i>
-                                        </button>
-                                    </form>
-                                @endif
+                                @can('update', $order)
+                                    @if($order->canReturnToNeedsOrdering())
+                                        <form action="{{ route('purchase-orders.return-to-needs-ordering', $order) }}" method="POST" class="inline" id="return-needs-ordering-form-{{ $order->id }}">
+                                            @csrf
+                                            <input type="hidden" name="reason" id="return_needs_ordering_reason_{{ $order->id }}">
+                                            <button type="button"
+                                                onclick="const r = prompt('Trả PO này về Gom đơn (Cần đặt hàng)?\nPO sẽ bị hủy, các sản phẩm quay lại danh sách Gom đơn để PO team gom lại. KHÔNG trả về Sales.\n\nNhập lý do (có thể bỏ trống):', 'Tick nhầm SO / tạo nhầm PO'); if (r !== null) { document.getElementById('return_needs_ordering_reason_{{ $order->id }}').value = r; document.getElementById('return-needs-ordering-form-{{ $order->id }}').submit(); }"
+                                                class="inline-flex items-center justify-center w-8 h-8 bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition-all shadow-sm hover:shadow-md transform hover:scale-110"
+                                                title="Trả về Gom đơn (dùng khi PO team tick nhầm SO / tạo nhầm PO)">
+                                                <i class="fas fa-undo-alt"></i>
+                                            </button>
+                                        </form>
+                                    @endif
 
-                                @if(auth()->user()?->hasAnyRole(['super_admin', 'admin']))
+                                    @if($order->canShip())
+                                        <form action="{{ route('purchase-orders.ship', $order) }}" method="POST" class="inline">
+                                            @csrf
+                                            <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-all shadow-sm hover:shadow-md transform hover:scale-110" title="Chuyển sang Đang về">
+                                                <i class="fas fa-truck-moving"></i>
+                                            </button>
+                                        </form>
+                                    @endif
+
+                                    @if($order->canConfirmReceived())
+                                        <form action="{{ route('purchase-orders.confirm-received', $order) }}" method="POST" class="inline">
+                                            @csrf
+                                            <button type="submit" onclick="return confirm('Xác nhận nhận hàng cho tất cả sản phẩm đang ở trạng thái Đang về?')"
+                                                class="inline-flex items-center justify-center w-8 h-8 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-all shadow-sm hover:shadow-md transform hover:scale-110" title="Xác nhận nhận hàng (các SP đang về)">
+                                                <i class="fas fa-box-open"></i>
+                                            </button>
+                                        </form>
+                                    @endif
+
+                                    @if($order->canReceiveAll())
+                                        <form action="{{ route('purchase-orders.receive-all', $order) }}" method="POST" class="inline">
+                                            @csrf
+                                            <button type="submit" onclick="return confirm('Xác nhận Đã về (Nhận hết tất cả sản phẩm còn lại của PO này)?')"
+                                                class="inline-flex items-center justify-center w-8 h-8 bg-teal-500 text-white rounded-lg hover:bg-teal-600 transition-all shadow-sm hover:shadow-md transform hover:scale-110" title="Xác nhận Đã về (Nhận hết)">
+                                                <i class="fas fa-check-double"></i>
+                                            </button>
+                                        </form>
+                                    @endif
+
+                                    @if($order->canToggleHold())
+                                        <form action="{{ route('purchase-orders.toggle-hold', $order) }}" method="POST" class="inline" id="hold-form-{{ $order->id }}">
+                                            @csrf
+                                            <input type="hidden" name="hold_reason" id="hold_reason_{{ $order->id }}">
+                                            @if($order->is_hold)
+                                                <button type="submit" class="inline-flex items-center justify-center w-8 h-8 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-all shadow-sm transform hover:scale-110" title="Gỡ Hold">
+                                                    <i class="fas fa-play"></i>
+                                                </button>
+                                            @else
+                                                <button type="button" onclick="const reason = prompt('Nhập lý do Hold đơn hàng:'); if(reason !== null) { document.getElementById('hold_reason_{{ $order->id }}').value = reason; document.getElementById('hold-form-{{ $order->id }}').submit(); }"
+                                                    class="inline-flex items-center justify-center w-8 h-8 bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-all shadow-sm transform hover:scale-110" title="Hold đơn hàng">
+                                                    <i class="fas fa-pause"></i>
+                                                </button>
+                                            @endif
+                                        </form>
+                                    @endif
+
+                                    @if($order->canBeCancelled())
+                                        <form action="{{ route('purchase-orders.cancel', $order) }}" method="POST" class="inline delete-form">
+                                            @csrf
+                                            <input type="hidden" name="reason" value="">
+                                            <button type="button" class="inline-flex items-center justify-center w-8 h-8 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-all"
+                                                title="Hủy đơn đặt hàng với hãng & hoàn trả về Sales"
+                                                onclick="confirmCancelPo(this.parentElement)">
+                                                <i class="fas fa-ban"></i>
+                                            </button>
+                                        </form>
+                                    @endif
+                                @endcan
+
+                                @can('delete', $order)
                                     <form action="{{ route('purchase-orders.destroy', $order) }}" method="POST" class="inline delete-form">
                                         @csrf
                                         @method('DELETE')
-                                        <button type="button" class="inline-flex items-center justify-center w-8 h-8 bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition-all" 
+                                        <button type="button" class="inline-flex items-center justify-center w-8 h-8 bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition-all"
                                             title="Xóa đơn đặt hàng (kèm Nhập kho, Tồn kho, Xuất kho, Hóa đơn)"
                                             onclick="confirmDelete(this.parentElement, 'đơn đặt hàng và toàn bộ dữ liệu liên quan (Nhập kho, Tồn kho, Xuất kho, Hóa đơn)')">
                                             <i class="fas fa-trash"></i>
                                         </button>
                                     </form>
-                                @endif
+                                @endcan
                             </div>
                         </td>
                     </tr>

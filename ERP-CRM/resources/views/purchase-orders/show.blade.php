@@ -54,103 +54,106 @@
             </a>
             <div class="flex flex-wrap items-center gap-2">
                 <!-- 1. Trạng thái nghiệp vụ (Workflow Actions - Prominent) -->
-                @if($purchaseOrder->status == 'draft')
-                    @can('update', $purchaseOrder)
-                    <form action="{{ route('purchase-orders.submit-approval', $purchaseOrder) }}" method="POST" class="inline" id="submit-approval-form">
-                        @csrf
-                        <button type="submit" class="px-4 py-2 bg-orange-600 text-white text-sm font-bold rounded-lg hover:bg-orange-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
-                            <i class="fas fa-paper-plane mr-2"></i> Gửi yêu cầu duyệt
-                        </button>
-                    </form>
-                    @endcan
-                @endif
-
-                @if($purchaseOrder->status == 'pending_approval')
-                    @can('approve', $purchaseOrder)
-                    <form action="{{ route('purchase-orders.approve', $purchaseOrder) }}" method="POST" class="inline" id="approve-form">
-                        @csrf
-                        <button type="submit" class="approve-btn px-4 py-2 bg-green-600 text-white text-sm font-bold rounded-lg hover:bg-green-700 transition-all duration-200 transform hover:scale-105 hover:shadow-lg flex items-center shadow-sm">
-                            <i class="fas fa-check mr-2"></i> Xác nhận Đã đặt
-                        </button>
-                    </form>
-                    <form action="{{ route('purchase-orders.reject', $purchaseOrder) }}" method="POST" class="inline" id="reject-form">
-                        @csrf
-                        <button type="submit" class="px-4 py-2 bg-red-600 text-white text-sm font-bold rounded-lg hover:bg-red-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm" onclick="return confirm('Từ chối đơn hàng này?')">
-                            <i class="fas fa-times mr-2"></i> Từ chối
-                        </button>
-                    </form>
-                    @endcan
-                @endif
-
-                @php
-                    $hasOrderedItems = $purchaseOrder->items->where('status', 'ordered')->count() > 0;
-                    $hasShippingItems = $purchaseOrder->items->where('status', 'shipping')->count() > 0;
-                    $canReturnToNeedsOrdering = in_array($purchaseOrder->status, ['draft', 'pending_approval', 'approved', 'sent', 'confirmed'])
-                        && !$purchaseOrder->items->contains(fn ($i) => (float) $i->received_quantity > 0 || in_array($i->status, ['shipping', 'received']))
-                        && $purchaseOrder->imports->isEmpty()
-                        && (float) $purchaseOrder->paid_amount <= 0;
-                @endphp
-
-                @if($canReturnToNeedsOrdering)
-                    @can('update', $purchaseOrder)
-                    <form action="{{ route('purchase-orders.return-to-needs-ordering', $purchaseOrder) }}" method="POST" class="inline" id="return-needs-ordering-form">
-                        @csrf
-                        <input type="hidden" name="reason" id="return_needs_ordering_reason">
-                        <button type="button"
-                            onclick="const r = prompt('Trả PO này về Gom đơn (Cần đặt hàng)?\nPO sẽ bị hủy, các sản phẩm quay lại danh sách Gom đơn để PO team gom lại. KHÔNG trả về Sales.\n\nNhập lý do (có thể bỏ trống):', 'Tick nhầm SO / tạo nhầm PO'); if (r !== null) { document.getElementById('return_needs_ordering_reason').value = r; document.getElementById('return-needs-ordering-form').submit(); }"
-                            class="px-4 py-2 bg-amber-500 text-white text-sm font-bold rounded-lg hover:bg-amber-600 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm"
-                            title="Dùng khi PO team tick nhầm SO / tạo nhầm PO">
-                            <i class="fas fa-undo-alt mr-2"></i> Trả về Gom đơn
-                        </button>
-                    </form>
-                    @endcan
-                @endif
-
-                @if($hasOrderedItems && in_array($purchaseOrder->status, ['approved', 'partial_received']))
-                    <form action="{{ route('purchase-orders.ship', $purchaseOrder) }}" method="POST" class="inline" id="ship-form">
-                        @csrf
-                        <button type="submit" class="px-4 py-2 bg-purple-600 text-white text-sm font-bold rounded-lg hover:bg-purple-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
-                            <i class="fas fa-truck-moving mr-2"></i> Chuyển sang Đang về
-                        </button>
-                    </form>
-                @endif
-
-                @if(in_array($purchaseOrder->status, ['approved', 'shipping', 'partial_received']))
-                    <form action="{{ route('purchase-orders.toggle-hold', $purchaseOrder) }}" method="POST" class="inline" id="hold-form">
-                        @csrf
-                        <input type="hidden" name="hold_reason" id="hold_reason_input">
-                        @if($purchaseOrder->is_hold)
-                            <button type="submit" class="px-4 py-2 bg-gray-600 text-white text-sm font-bold rounded-lg hover:bg-gray-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
-                                <i class="fas fa-play mr-2"></i> Gỡ Hold
+                @can('update', $purchaseOrder)
+                    @if($purchaseOrder->canSubmitApproval())
+                        <form action="{{ route('purchase-orders.submit-approval', $purchaseOrder) }}" method="POST" class="inline" id="submit-approval-form">
+                            @csrf
+                            <button type="submit" class="px-4 py-2 bg-orange-600 text-white text-sm font-bold rounded-lg hover:bg-orange-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
+                                <i class="fas fa-paper-plane mr-2"></i> Gửi yêu cầu duyệt
                             </button>
-                        @else
-                            <button type="button" onclick="const reason = prompt('Nhập lý do Hold đơn hàng:'); if(reason !== null) { document.getElementById('hold_reason_input').value = reason; document.getElementById('hold-form').submit(); }"
-                                class="px-4 py-2 bg-orange-500 text-white text-sm font-bold rounded-lg hover:bg-orange-600 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
-                                <i class="fas fa-pause mr-2"></i> Hold
-                            </button>
-                        @endif
-                    </form>
-                @endif
+                        </form>
+                    @endif
+                @endcan
 
-                @if($hasShippingItems && in_array($purchaseOrder->status, ['approved', 'shipping', 'partial_received']))
-                    <form action="{{ route('purchase-orders.confirm-received', $purchaseOrder) }}" method="POST" class="inline" id="confirm-received-form">
-                        @csrf
-                        <button type="submit" onclick="return confirm('Xác nhận nhận hàng cho tất cả sản phẩm đang ở trạng thái Đang về?')"
-                            class="px-4 py-2 bg-green-600 text-white text-sm font-bold rounded-lg hover:bg-green-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
-                            <i class="fas fa-box-open mr-2"></i> Xác nhận nhận hàng
-                        </button>
-                    </form>
-                @endif
+                @can('approve', $purchaseOrder)
+                    @if($purchaseOrder->canApproveOrReject())
+                        <form action="{{ route('purchase-orders.approve', $purchaseOrder) }}" method="POST" class="inline" id="approve-form">
+                            @csrf
+                            <button type="submit" class="approve-btn px-4 py-2 bg-green-600 text-white text-sm font-bold rounded-lg hover:bg-green-700 transition-all duration-200 transform hover:scale-105 hover:shadow-lg flex items-center shadow-sm">
+                                <i class="fas fa-check mr-2"></i> Xác nhận Đã đặt
+                            </button>
+                        </form>
+                        <form action="{{ route('purchase-orders.reject', $purchaseOrder) }}" method="POST" class="inline" id="reject-form">
+                            @csrf
+                            <button type="submit" class="px-4 py-2 bg-red-600 text-white text-sm font-bold rounded-lg hover:bg-red-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm" onclick="return confirm('Từ chối đơn hàng này?')">
+                                <i class="fas fa-times mr-2"></i> Từ chối
+                            </button>
+                        </form>
+                    @endif
+                @endcan
+
+                @can('update', $purchaseOrder)
+                    @if($purchaseOrder->canReturnToNeedsOrdering())
+                        <form action="{{ route('purchase-orders.return-to-needs-ordering', $purchaseOrder) }}" method="POST" class="inline" id="return-needs-ordering-form">
+                            @csrf
+                            <input type="hidden" name="reason" id="return_needs_ordering_reason">
+                            <button type="button"
+                                onclick="const r = prompt('Trả PO này về Gom đơn (Cần đặt hàng)?\nPO sẽ bị hủy, các sản phẩm quay lại danh sách Gom đơn để PO team gom lại. KHÔNG trả về Sales.\n\nNhập lý do (có thể bỏ trống):', 'Tick nhầm SO / tạo nhầm PO'); if (r !== null) { document.getElementById('return_needs_ordering_reason').value = r; document.getElementById('return-needs-ordering-form').submit(); }"
+                                class="px-4 py-2 bg-amber-500 text-white text-sm font-bold rounded-lg hover:bg-amber-600 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm"
+                                title="Dùng khi PO team tick nhầm SO / tạo nhầm PO">
+                                <i class="fas fa-undo-alt mr-2"></i> Trả về Gom đơn
+                            </button>
+                        </form>
+                    @endif
+
+                    @if($purchaseOrder->canShip())
+                        <form action="{{ route('purchase-orders.ship', $purchaseOrder) }}" method="POST" class="inline" id="ship-form">
+                            @csrf
+                            <button type="submit" class="px-4 py-2 bg-purple-600 text-white text-sm font-bold rounded-lg hover:bg-purple-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
+                                <i class="fas fa-truck-moving mr-2"></i> Chuyển sang Đang về
+                            </button>
+                        </form>
+                    @endif
+
+                    @if($purchaseOrder->canToggleHold())
+                        <form action="{{ route('purchase-orders.toggle-hold', $purchaseOrder) }}" method="POST" class="inline" id="hold-form">
+                            @csrf
+                            <input type="hidden" name="hold_reason" id="hold_reason_input">
+                            @if($purchaseOrder->is_hold)
+                                <button type="submit" class="px-4 py-2 bg-gray-600 text-white text-sm font-bold rounded-lg hover:bg-gray-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
+                                    <i class="fas fa-play mr-2"></i> Gỡ Hold
+                                </button>
+                            @else
+                                <button type="button" onclick="const reason = prompt('Nhập lý do Hold đơn hàng:'); if(reason !== null) { document.getElementById('hold_reason_input').value = reason; document.getElementById('hold-form').submit(); }"
+                                    class="px-4 py-2 bg-orange-500 text-white text-sm font-bold rounded-lg hover:bg-orange-600 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
+                                    <i class="fas fa-pause mr-2"></i> Hold
+                                </button>
+                            @endif
+                        </form>
+                    @endif
+
+                    @if($purchaseOrder->canConfirmReceived())
+                        <form action="{{ route('purchase-orders.confirm-received', $purchaseOrder) }}" method="POST" class="inline" id="confirm-received-form">
+                            @csrf
+                            <button type="submit" onclick="return confirm('Xác nhận nhận hàng cho tất cả sản phẩm đang ở trạng thái Đang về?')"
+                                class="px-4 py-2 bg-green-600 text-white text-sm font-bold rounded-lg hover:bg-green-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
+                                <i class="fas fa-box-open mr-2"></i> Xác nhận nhận hàng
+                            </button>
+                        </form>
+                    @endif
+
+                    @if($purchaseOrder->canReceiveAll())
+                        <form action="{{ route('purchase-orders.receive-all', $purchaseOrder) }}" method="POST" class="inline" id="receive-all-form">
+                            @csrf
+                            <button type="submit" onclick="return confirm('Xác nhận Đã về (Nhận hết tất cả sản phẩm còn lại của PO này)?')"
+                                class="px-4 py-2 bg-teal-600 text-white text-sm font-bold rounded-lg hover:bg-teal-700 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm">
+                                <i class="fas fa-check-double mr-2"></i> Xác nhận Đã về (Nhận hết)
+                            </button>
+                        </form>
+                    @endif
+                @endcan
 
                 <!-- 2. Nhóm tiện ích cơ bản (Utilities group) -->
                 <div class="h-6 w-[1px] bg-gray-200 mx-1 hidden sm:block"></div>
 
-                @if(!in_array($purchaseOrder->status, ['received', 'cancelled']))
-                    <a href="{{ route('purchase-orders.edit', $purchaseOrder) }}"
-                        class="px-3 py-2 bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 text-xs font-bold transition-all duration-200 flex items-center shadow-xs">
-                        <i class="fas fa-edit mr-1 text-gray-400"></i> Sửa
-                    </a>
-                @endif
+                @can('update', $purchaseOrder)
+                    @if($purchaseOrder->canEdit())
+                        <a href="{{ route('purchase-orders.edit', $purchaseOrder) }}"
+                            class="px-3 py-2 bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 text-xs font-bold transition-all duration-200 flex items-center shadow-xs">
+                            <i class="fas fa-edit mr-1 text-gray-400"></i> Sửa
+                        </a>
+                    @endif
+                @endcan
 
                 <a href="{{ route('purchase-orders.preview-html', $purchaseOrder) }}"
                     class="px-3 py-2 bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 text-xs font-bold transition-all duration-200 flex items-center shadow-xs"
@@ -163,20 +166,22 @@
                     <i class="fas fa-file-excel mr-1 text-emerald-600"></i> Xuất Excel
                 </a>
 
-                @if(!in_array($purchaseOrder->status, ['received', 'cancelled']))
-                    <button type="button" onclick="document.getElementById('import-serial-file').click()"
-                        class="px-3 py-2 bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 text-xs font-bold transition-all duration-200 flex items-center shadow-xs">
-                        <i class="fas fa-file-upload mr-1 text-purple-600"></i> Import Serial
-                    </button>
-                    <a href="{{ route('purchase-orders.import-serials-template') }}"
-                        class="px-3 py-2 bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 text-xs font-bold transition-all duration-200 flex items-center shadow-xs">
-                        <i class="fas fa-file-download mr-1 text-amber-500"></i> Tải mẫu Serial
-                    </a>
-                    <form id="import-serial-form" action="{{ route('purchase-orders.import-serials', $purchaseOrder) }}" method="POST" enctype="multipart/form-data" class="hidden">
-                        @csrf
-                        <input type="file" id="import-serial-file" name="serial_file" accept=".xlsx,.xls,.csv" onchange="this.form.submit()">
-                    </form>
-                @endif
+                @can('update', $purchaseOrder)
+                    @if($purchaseOrder->canEdit())
+                        <button type="button" onclick="document.getElementById('import-serial-file').click()"
+                            class="px-3 py-2 bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 text-xs font-bold transition-all duration-200 flex items-center shadow-xs">
+                            <i class="fas fa-file-upload mr-1 text-purple-600"></i> Import Serial
+                        </button>
+                        <a href="{{ route('purchase-orders.import-serials-template') }}"
+                            class="px-3 py-2 bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 text-xs font-bold transition-all duration-200 flex items-center shadow-xs">
+                            <i class="fas fa-file-download mr-1 text-amber-500"></i> Tải mẫu Serial
+                        </a>
+                        <form id="import-serial-form" action="{{ route('purchase-orders.import-serials', $purchaseOrder) }}" method="POST" enctype="multipart/form-data" class="hidden">
+                            @csrf
+                            <input type="file" id="import-serial-file" name="serial_file" accept=".xlsx,.xls,.csv" onchange="this.form.submit()">
+                        </form>
+                    @endif
+                @endcan
 
                 <a href="{{ route('suppliers.po-config', $purchaseOrder->supplier_id) }}"
                     class="p-2 bg-white text-gray-500 border border-gray-300 rounded-lg hover:bg-gray-50 transition-all duration-200 shadow-xs"
@@ -185,14 +190,18 @@
                 </a>
 
                 <!-- 3. Dropdown Thao tác nguy hiểm / Khác -->
-                @if(!in_array($purchaseOrder->status, ['received', 'cancelled']) || auth()->user()?->hasAnyRole(['super_admin', 'admin']))
+                @php
+                    $canCancelPo = $purchaseOrder->canBeCancelled() && auth()->user()->can('update', $purchaseOrder);
+                    $canDeletePo = auth()->user()->can('delete', $purchaseOrder);
+                @endphp
+                @if($canCancelPo || $canDeletePo)
                     <div class="relative inline-block text-left" id="more-actions-dropdown">
                         <button type="button" onclick="toggleMoreActionsDropdown()" class="p-2 bg-white text-gray-500 border border-gray-300 rounded-lg hover:bg-gray-50 transition-all duration-200 shadow-xs">
                             <i class="fas fa-ellipsis-v text-sm"></i>
                         </button>
                         <div id="more-actions-menu" class="hidden origin-top-right absolute right-0 mt-2 w-44 rounded-md shadow-lg bg-white ring-1 ring-black ring-opacity-5 z-50 border border-gray-150">
                             <div class="py-1" role="menu" aria-orientation="vertical">
-                                @if($purchaseOrder->canBeCancelled())
+                                @if($canCancelPo)
                                     <form action="{{ route('purchase-orders.cancel', $purchaseOrder) }}" method="POST" class="block" id="cancel-form">
                                         @csrf
                                         <input type="hidden" name="reason" value="">
@@ -202,8 +211,8 @@
                                         </button>
                                     </form>
                                 @endif
-                                
-                                @if(auth()->user()?->hasAnyRole(['super_admin', 'admin']))
+
+                                @if($canDeletePo)
                                     <form action="{{ route('purchase-orders.destroy', $purchaseOrder) }}" method="POST" class="block" id="destroy-form">
                                         @csrf
                                         @method('DELETE')
@@ -1512,57 +1521,70 @@ document.addEventListener('DOMContentLoaded', function() {
         </a>
 
         <div class="flex-1 flex items-center justify-end gap-2">
-            @if(!in_array($purchaseOrder->status, ['received', 'cancelled']))
-                <a href="{{ route('purchase-orders.edit', $purchaseOrder) }}"
-                    class="flex-1 max-w-[100px] text-center px-3 py-2 bg-yellow-500 hover:bg-yellow-600 text-white font-semibold rounded-xl text-xs transition-all shadow-sm">
-                    <i class="fas fa-edit mr-1"></i>Sửa
-                </a>
-            @endif
-            @if($purchaseOrder->status == 'draft')
-                <button type="button" onclick="document.getElementById('submit-approval-form')?.querySelector('button[type=submit]')?.click()"
-                    class="flex-1 px-4 py-2 bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white font-semibold rounded-xl text-xs transition-all shadow-md">
-                    <i class="fas fa-paper-plane mr-1"></i>Gửi duyệt
-                </button>
-            @endif
-
-            @if($purchaseOrder->status == 'pending_approval')
-                <button type="button" onclick="document.getElementById('reject-form')?.querySelector('button[type=submit]')?.click()"
-                    class="flex-1 max-w-[100px] px-3 py-2 bg-rose-50 border border-rose-200 text-rose-600 font-semibold rounded-xl text-xs transition-all hover:bg-rose-100">
-                    <i class="fas fa-times mr-1"></i>Từ chối
-                </button>
-                <button type="button" onclick="document.getElementById('approve-form')?.querySelector('button[type=submit]')?.click()"
-                    class="flex-1 px-4 py-2 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-semibold rounded-xl text-xs transition-all shadow-md">
-                    <i class="fas fa-check mr-1"></i>Xác nhận Đặt
-                </button>
-            @endif
-
-            @if($hasOrderedItems)
-                <button type="button" onclick="document.getElementById('ship-form')?.querySelector('button[type=submit]')?.click()"
-                    class="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-xl text-xs transition-all shadow-md">
-                    <i class="fas fa-truck-moving mr-1"></i>Đang về
-                </button>
-            @endif
-
-            @if(in_array($purchaseOrder->status, ['approved', 'shipping', 'partial_received']))
-                @if($purchaseOrder->is_hold)
-                    <button type="button" onclick="document.getElementById('hold-form')?.querySelector('button[type=submit]')?.click()"
-                        class="flex-1 px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white font-semibold rounded-xl text-xs transition-all">
-                        <i class="fas fa-play mr-1"></i>Gỡ Hold
-                    </button>
-                @else
-                    <button type="button" onclick="document.getElementById('hold-form')?.querySelector('button[type=button]')?.click()"
-                        class="flex-1 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-xl text-xs transition-all">
-                        <i class="fas fa-pause mr-1"></i>Hold
+            @can('update', $purchaseOrder)
+                @if($purchaseOrder->canEdit())
+                    <a href="{{ route('purchase-orders.edit', $purchaseOrder) }}"
+                        class="flex-1 max-w-[100px] text-center px-3 py-2 bg-yellow-500 hover:bg-yellow-600 text-white font-semibold rounded-xl text-xs transition-all shadow-sm">
+                        <i class="fas fa-edit mr-1"></i>Sửa
+                    </a>
+                @endif
+                @if($purchaseOrder->canSubmitApproval())
+                    <button type="button" onclick="document.getElementById('submit-approval-form')?.querySelector('button[type=submit]')?.click()"
+                        class="flex-1 px-4 py-2 bg-gradient-to-r from-orange-500 to-red-500 hover:from-orange-600 hover:to-red-600 text-white font-semibold rounded-xl text-xs transition-all shadow-md">
+                        <i class="fas fa-paper-plane mr-1"></i>Gửi duyệt
                     </button>
                 @endif
-            @endif
+            @endcan
 
-            @if($hasShippingItems && in_array($purchaseOrder->status, ['approved', 'shipping', 'partial_received']))
-                <button type="button" onclick="document.getElementById('confirm-received-form')?.querySelector('button[type=submit]')?.click()"
-                    class="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-xs transition-all">
-                    <i class="fas fa-box-open mr-1"></i>Nhận hàng
-                </button>
-            @endif
+            @can('approve', $purchaseOrder)
+                @if($purchaseOrder->canApproveOrReject())
+                    <button type="button" onclick="document.getElementById('reject-form')?.querySelector('button[type=submit]')?.click()"
+                        class="flex-1 max-w-[100px] px-3 py-2 bg-rose-50 border border-rose-200 text-rose-600 font-semibold rounded-xl text-xs transition-all hover:bg-rose-100">
+                        <i class="fas fa-times mr-1"></i>Từ chối
+                    </button>
+                    <button type="button" onclick="document.getElementById('approve-form')?.querySelector('button[type=submit]')?.click()"
+                        class="flex-1 px-4 py-2 bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white font-semibold rounded-xl text-xs transition-all shadow-md">
+                        <i class="fas fa-check mr-1"></i>Xác nhận Đặt
+                    </button>
+                @endif
+            @endcan
+
+            @can('update', $purchaseOrder)
+                @if($purchaseOrder->canShip())
+                    <button type="button" onclick="document.getElementById('ship-form')?.querySelector('button[type=submit]')?.click()"
+                        class="flex-1 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-xl text-xs transition-all shadow-md">
+                        <i class="fas fa-truck-moving mr-1"></i>Đang về
+                    </button>
+                @endif
+
+                @if($purchaseOrder->canToggleHold())
+                    @if($purchaseOrder->is_hold)
+                        <button type="button" onclick="document.getElementById('hold-form')?.querySelector('button[type=submit]')?.click()"
+                            class="flex-1 px-4 py-2 bg-gray-600 hover:bg-gray-700 text-white font-semibold rounded-xl text-xs transition-all">
+                            <i class="fas fa-play mr-1"></i>Gỡ Hold
+                        </button>
+                    @else
+                        <button type="button" onclick="document.getElementById('hold-form')?.querySelector('button[type=button]')?.click()"
+                            class="flex-1 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-xl text-xs transition-all">
+                            <i class="fas fa-pause mr-1"></i>Hold
+                        </button>
+                    @endif
+                @endif
+
+                @if($purchaseOrder->canConfirmReceived())
+                    <button type="button" onclick="document.getElementById('confirm-received-form')?.querySelector('button[type=submit]')?.click()"
+                        class="flex-1 px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl text-xs transition-all">
+                        <i class="fas fa-box-open mr-1"></i>Nhận hàng
+                    </button>
+                @endif
+
+                @if($purchaseOrder->canReceiveAll())
+                    <button type="button" onclick="document.getElementById('receive-all-form')?.querySelector('button[type=submit]')?.click()"
+                        class="flex-1 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl text-xs transition-all">
+                        <i class="fas fa-check-double mr-1"></i>Nhận hết
+                    </button>
+                @endif
+            @endcan
             
             <!-- More action trigger -->
             <button type="button" onclick="toggleMobileMoreMenu()"
@@ -1595,7 +1617,17 @@ document.addEventListener('DOMContentLoaded', function() {
                     <span class="text-[10px] font-semibold">Xuất Excel</span>
                 </a>
 
-                @if($purchaseOrder->canBeCancelled())
+                @can('update', $purchaseOrder)
+                    @if($purchaseOrder->canReturnToNeedsOrdering())
+                        <button type="button" onclick="toggleMobileMoreMenu(); document.getElementById('return-needs-ordering-form')?.querySelector('button')?.click()"
+                            class="flex flex-col items-center justify-center p-3 bg-amber-50 hover:bg-amber-100 rounded-2xl transition-colors text-amber-700">
+                            <i class="fas fa-undo-alt text-lg text-amber-500 mb-1"></i>
+                            <span class="text-[10px] font-semibold">Trả về Gom đơn</span>
+                        </button>
+                    @endif
+                @endcan
+
+                @if($canCancelPo)
                     <button type="button" onclick="toggleMobileMoreMenu(); document.getElementById('cancel-form')?.querySelector('button')?.click()"
                         class="flex flex-col items-center justify-center p-3 bg-gray-50 hover:bg-gray-100 rounded-2xl transition-colors text-gray-700">
                         <i class="fas fa-ban text-lg text-amber-500 mb-1"></i>
@@ -1603,7 +1635,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     </button>
                 @endif
 
-                @if(in_array($purchaseOrder->status, ['draft', 'cancelled']) && auth()->user()->can('delete', $purchaseOrder))
+                @if($canDeletePo)
                     <button type="button" onclick="toggleMobileMoreMenu(); document.getElementById('destroy-form')?.querySelector('button')?.click()"
                         class="flex flex-col items-center justify-center p-3 bg-red-50 hover:bg-red-100 rounded-2xl transition-colors text-red-700">
                         <i class="fas fa-trash text-lg text-red-500 mb-1"></i>

@@ -171,6 +171,69 @@ class PurchaseOrder extends Model
         return in_array($this->status, self::CANCELLABLE_STATUSES, true);
     }
 
+    public function canEdit(): bool
+    {
+        return !in_array($this->status, ['received', 'cancelled'], true);
+    }
+
+    public function canSubmitApproval(): bool
+    {
+        return $this->status === 'draft';
+    }
+
+    public function canApproveOrReject(): bool
+    {
+        return $this->status === 'pending_approval';
+    }
+
+    public function canReturnToNeedsOrdering(): bool
+    {
+        if (!in_array($this->status, ['draft', 'pending_approval', 'approved', 'sent', 'confirmed'], true)) {
+            return false;
+        }
+
+        if ($this->items->contains(fn ($i) => (float) $i->received_quantity > 0 || in_array($i->status, ['shipping', 'received'], true))) {
+            return false;
+        }
+
+        $hasImports = isset($this->imports_count)
+            ? $this->imports_count > 0
+            : ($this->relationLoaded('imports') ? $this->imports->isNotEmpty() : $this->imports()->exists());
+
+        if ($hasImports) {
+            return false;
+        }
+
+        return (float) $this->paid_amount <= 0;
+    }
+
+    public function canShip(): bool
+    {
+        return in_array($this->status, ['approved', 'shipping', 'partial_received'], true)
+            && $this->items->contains(fn ($i) => $i->status === 'ordered');
+    }
+
+    public function canConfirmReceived(): bool
+    {
+        return in_array($this->status, ['approved', 'shipping', 'partial_received'], true)
+            && $this->items->contains(fn ($i) => $i->status === 'shipping');
+    }
+
+    /**
+     * Hiện nút "Nhận hết" khi PO đang ở trạng thái Đang về / Về một phần và vẫn còn sản phẩm chưa nhận
+     * không nằm trong nhóm Đang về (tránh trùng chức năng với nút "Xác nhận nhận hàng" khi tất cả SP còn lại đã Đang về).
+     */
+    public function canReceiveAll(): bool
+    {
+        return in_array($this->status, ['shipping', 'partial_received'], true)
+            && $this->items->contains(fn ($i) => $i->remaining_quantity > 0 && $i->status !== 'shipping');
+    }
+
+    public function canToggleHold(): bool
+    {
+        return in_array($this->status, ['approved', 'shipping', 'partial_received'], true);
+    }
+
     /** Đuôi gắn vào mã PO đã hủy để mã gốc được dùng lại cho PO mới. */
     public const CANCELLED_CODE_SUFFIX = '-HUY';
 

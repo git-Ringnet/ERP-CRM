@@ -92,7 +92,7 @@ class PurchaseOrderController extends Controller
             'supplier', 'creator', 'currency', 'sale.user',
             'items.saleOrderRequestItem.saleOrderRequest.sale.user',
             'items.saleOrderRequestItem.saleItem:id,deal_item_type', // BS 13: cột Phân loại SP
-        ])->paginate(10)->withQueryString(); // giữ bộ lọc khi chuyển trang
+        ])->withCount('imports')->paginate(10)->withQueryString(); // giữ bộ lọc khi chuyển trang
         $suppliers = Supplier::orderBy('name')->get();
 
         // Thống kê - áp dụng cùng phân quyền và bộ lọc đang chọn (search / supplier)
