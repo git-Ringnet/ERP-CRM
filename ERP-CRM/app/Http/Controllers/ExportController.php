@@ -559,6 +559,17 @@ class ExportController extends Controller
         }
 
         try {
+            // Tự gán hàng / kho xuất cho dòng chưa có S/N trước khi kiểm tra tồn (như khi mở trang chi tiết phiếu).
+            // Duyệt thẳng từ danh sách mà chưa gán thì dòng rơi về kho đầu phiếu (VD license bị kiểm tra ở Kho dự án).
+            if ($export->reference_type === 'sale' && $export->reference_id) {
+                $saleForSync = \App\Models\Sale::find($export->reference_id);
+                if ($saleForSync) {
+                    app(\App\Services\SaleExportSyncService::class)->syncExportSerialsFromSale($saleForSync);
+                    $export->refresh();
+                    $export->unsetRelation('items');
+                }
+            }
+
             $this->transactionService->processExport([
                 'code' => $export->code,
                 'warehouse_id' => $export->warehouse_id,

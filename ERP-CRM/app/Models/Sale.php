@@ -2524,10 +2524,16 @@ class Sale extends Model
      */
     public function defaultExportWarehouseId($items = null): ?int
     {
-        $items = collect($items ?? $this->items);
-        $isLicense = fn ($i) => stripos($i->product?->code ?? '', 'FC-') === 0 || stripos($i->product?->code ?? '', 'license') !== false;
+        $items = collect($items ?? $this->items)->reject(fn ($i) => $i->is_service)->values();
 
-        if ($items->isNotEmpty() && $items->every($isLicense)) {
+        // Ưu tiên kho đang thực sự chứa hàng đã nhập cho đơn này (VD license FC2-… nhập vào Kho license
+        // nhưng đơn bị tính là đơn dự án): mọi dòng cùng một kho thì chọn kho đó.
+        $stockWarehouses = $items->map(fn ($i) => $this->stockWarehouseIdForProduct((int) $i->product_id));
+        if ($stockWarehouses->isNotEmpty() && $stockWarehouses->every(fn ($id) => $id !== null) && $stockWarehouses->unique()->count() === 1) {
+            return (int) $stockWarehouses->first();
+        }
+
+        if ($items->isNotEmpty() && $items->every(fn ($i) => SaleItem::looksLikeLicense($i))) {
             $code = 'WH_LICENSE';
         } elseif ($this->isProjectOrder()) {
             $code = 'WH_PROJECT';
@@ -2536,6 +2542,52 @@ class Sale extends Model
         }
 
         return Warehouse::where('code', $code)->value('id');
+    }
+
+    /**
+     * Kho có nhiều hàng còn tồn nhất của sản phẩm, trong số hàng nhập từ PO đặt cho đơn này. null = chưa có hàng.
+     */
+    public function stockWarehouseIdForProduct(int $productId): ?int
+    {
+        if ($productId <= 0) {
+            return null;
+        }
+
+        $saleId = $this->id;
+        $row = ProductItem::where('product_id', $productId)
+            ->where('status', ProductItem::STATUS_IN_STOCK)
+            ->whereHas('import.purchaseOrder.items', function ($q) use ($productId, $saleId) {
+                $q->where('product_id', $productId)
+                    ->whereHas('saleOrderRequestItem.saleOrderRequest', fn ($r) => $r->where('sale_id', $saleId));
+            })
+            ->selectRaw('warehouse_id, SUM(quantity) as qty')
+            ->groupBy('warehouse_id')
+            ->orderByDesc('qty')
+            ->first();
+
+        return $row?->warehouse_id ? (int) $row->warehouse_id : null;
+    }
+
+    /**
+     * Kho xuất cho một dòng phiếu xuất: giữ kho đã chọn nếu kho đó đủ hàng; nếu không, lấy kho đang chứa hàng
+     * nhập cho đơn, rồi tới kho còn nhiều hàng nhất. Tránh dòng license bị kiểm tra tồn ở Kho dự án.
+     */
+    public function exportWarehouseIdForProduct(int $productId, int $quantity, ?int $preferredWarehouseId): ?int
+    {
+        $inStock = fn () => ProductItem::where('product_id', $productId)->where('status', ProductItem::STATUS_IN_STOCK);
+
+        if ($preferredWarehouseId && $inStock()->where('warehouse_id', $preferredWarehouseId)->sum('quantity') >= $quantity) {
+            return (int) $preferredWarehouseId;
+        }
+
+        if ($saleWarehouseId = $this->stockWarehouseIdForProduct($productId)) {
+            return $saleWarehouseId;
+        }
+
+        $best = $inStock()->selectRaw('warehouse_id, SUM(quantity) as qty')
+            ->groupBy('warehouse_id')->orderByDesc('qty')->first();
+
+        return $best?->warehouse_id ? (int) $best->warehouse_id : ($preferredWarehouseId ?: null);
     }
 
     /**

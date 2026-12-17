@@ -7242,6 +7242,7 @@ class SaleController extends Controller
                 \App\Models\ExportItem::create([
                     'export_id' => $export->id,
                     'product_id' => $item['product_id'],
+                    'warehouse_id' => $request->warehouse_id, // Kho đã kiểm tra tồn ở trên
                     'quantity' => $item['quantity'],
                     'requested_quantity' => $item['quantity'],
                     'is_liquidation' => $item['is_liquidation'],

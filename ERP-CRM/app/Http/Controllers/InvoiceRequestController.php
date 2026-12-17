@@ -792,6 +792,8 @@ class InvoiceRequestController extends Controller
                     \App\Models\ExportItem::create([
                         'export_id' => $exportCreated->id,
                         'product_id' => $expItem['product_id'],
+                        // Kho riêng từng dòng: license nằm ở Kho license dù đầu phiếu là Kho dự án
+                        'warehouse_id' => $sale->exportWarehouseIdForProduct((int) $expItem['product_id'], (int) $expItem['quantity'], (int) $warehouseId),
                         'quantity' => $expItem['quantity'],
                         'unit_price' => $expItem['unit_price'],
                         'total' => $expItem['calculated_total'],
@@ -799,6 +801,9 @@ class InvoiceRequestController extends Controller
                 }
 
                 $invoiceRequest->update(['export_id' => $exportCreated->id]);
+
+                // Gán sẵn hàng (S/N / không serial) cho phiếu để kho duyệt được ngay, không cần mở trang chi tiết trước
+                app(\App\Services\SaleExportSyncService::class)->syncExportSerialsFromSale($sale);
             }
 
             // Update linked exports to pending if pending_invoice

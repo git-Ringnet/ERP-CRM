@@ -409,6 +409,37 @@ class SaleItem extends Model
     }
 
     /**
+     * Mã hàng license / gia hạn (FC-, FC1-…FC10-, LIC-, COTERM). Dùng chung khi nhập kho từ PO và chọn kho xuất.
+     */
+    public static function isLicenseProductCode(?string $code): bool
+    {
+        $code = strtoupper(trim((string) $code));
+
+        return $code !== '' && (
+            preg_match('/^FC\d*-/', $code) === 1
+            || str_contains($code, 'LIC')
+            || str_contains($code, 'COTERM')
+            || str_contains($code, 'CO-TERM')
+        );
+    }
+
+    /**
+     * Dòng bán là license: theo mã hàng, loại deal gia hạn license hoặc Type = License ở Yêu cầu đặt hàng.
+     */
+    public static function looksLikeLicense(self $item): bool
+    {
+        if (self::isLicenseProductCode($item->product?->code ?: $item->product_name)) {
+            return true;
+        }
+
+        if (str_starts_with((string) $item->deal_item_type, 'license_')) {
+            return true;
+        }
+
+        return $item->saleOrderRequestItems->contains(fn ($sori) => strtolower(trim((string) $sori->type)) === 'license');
+    }
+
+    /**
      * Determine if this SaleItem is classified as a Project item (Hàng dự án) vs Run-rate item (Hàng run-rate)
      */
     public function isProjectItem(): bool

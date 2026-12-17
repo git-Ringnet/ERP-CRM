@@ -388,7 +388,7 @@ class PurchaseImportSyncService
             return true;
         }
 
-        if (str_contains($productCode, 'LIC') || str_starts_with($productCode, 'FC-') || str_contains($category, 'LICENSE')) {
+        if (\App\Models\SaleItem::isLicenseProductCode($productCode) || str_contains($category, 'LICENSE')) {
             return true;
         }
 
