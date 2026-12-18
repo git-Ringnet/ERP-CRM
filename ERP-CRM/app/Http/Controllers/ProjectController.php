@@ -738,6 +738,7 @@ class ProjectController extends Controller
             'collaborate_pic_phone' => [$collabRequired, 'string', 'max:50'],
             'collaborate_pic_email' => [$collabRequired, 'string', 'email', 'max:255'],
             'end_date' => ['required', 'date'],
+            'vendor_quote_valid_until' => ['nullable', 'date'],
             'bom_file' => ['nullable', 'array'],
             'bom_file.*' => ['file', 'mimes:xlsx,xls,pdf,doc,docx', 'max:10240'],
             'bom_data' => ['nullable', 'string'],
@@ -2006,6 +2007,7 @@ class ProjectController extends Controller
             'collaborate_pic_phone' => [$collabRequired, 'string', 'max:50'],
             'collaborate_pic_email' => [$collabRequired, 'string', 'email', 'max:255'],
             'end_date' => ['required', 'date'],
+            'vendor_quote_valid_until' => ['nullable', 'date'],
             'bom_file' => ['nullable', 'array'],
             'bom_file.*' => ['file', 'mimes:xlsx,xls,pdf,doc,docx', 'max:10240'],
             'keep_bom_files' => ['nullable', 'array'],
@@ -2072,6 +2074,20 @@ class ProjectController extends Controller
         $supplier = Supplier::find($validated['vendor_id']);
         $assignedTeam = $supplier ? $supplier->assigned_team : ($project->assigned_team ?? 'pm_team');
         $isFtn = ($assignedTeam === 'po_team') || ($supplier && stripos($supplier->name, 'Fortinet') !== false);
+
+        // Đồng bộ Expired date (vendor_quote_valid_until) khi sửa trực tiếp hoặc khi gia hạn end_date mới hơn Expired date cũ
+        $newEndDateCarbon = Carbon::parse($validated['end_date']);
+        $explicitExpiry = !empty($validated['vendor_quote_valid_until'])
+            ? Carbon::parse($validated['vendor_quote_valid_until'])->format('Y-m-d')
+            : null;
+        $oldExpiry = $project->vendor_quote_valid_until?->format('Y-m-d');
+        if ($explicitExpiry !== null && $explicitExpiry !== $oldExpiry) {
+            $validated['vendor_quote_valid_until'] = $explicitExpiry;
+        } elseif ($isFtn && $project->vendor_quote_valid_until && $newEndDateCarbon->gt($project->vendor_quote_valid_until)) {
+            $validated['vendor_quote_valid_until'] = $validated['end_date'];
+        } else {
+            unset($validated['vendor_quote_valid_until']);
+        }
 
         if ($isFtn && (!$request->filled('net_to_tech_horizon') || (float)$request->input('net_to_tech_horizon') <= 0)) {
             return back()->withInput()->withErrors([
@@ -2711,7 +2727,10 @@ class ProjectController extends Controller
         }
 
         $token = bin2hex(random_bytes(12));
-        session()->put("ftn_import_preview_{$token}", $result['valid']);
+        session()->put("ftn_import_preview_{$token}", [
+            'valid' => $result['valid'],
+            'new_projects' => $result['new_projects'] ?? [],
+        ]);
 
         // Chỉ đối chiếu các dự án người dùng được xem
         $visibleIds = Project::forUser(Auth::user())->pluck('id')->flip();
@@ -2724,6 +2743,7 @@ class ProjectController extends Controller
             'file_name' => mb_substr($request->file('ftn_file')->getClientOriginalName(), 0, 255),
             'summary' => $result['summary'],
             'valid' => $result['valid'],
+            'new_projects' => $result['new_projects'] ?? [],
             'invalid' => $result['invalid'],
             'missing' => $missing,
         ]);
@@ -2732,6 +2752,7 @@ class ProjectController extends Controller
             'ok' => true,
             'token' => $token,
             'valid' => $result['valid'],
+            'new_projects' => $result['new_projects'] ?? [],
             'invalid' => $result['invalid'],
             'summary' => $result['summary'],
             'report_url' => route('projects.ftn-import.report', $token),
@@ -2762,32 +2783,37 @@ class ProjectController extends Controller
     {
         $token = (string) $request->input('token', '');
         $sessionKey = "ftn_import_preview_{$token}";
-        $validRows = session()->pull($sessionKey, []);
+        $payload = session()->pull($sessionKey, []);
+        $validRows = is_array($payload) && array_key_exists('valid', $payload) ? ($payload['valid'] ?? []) : (is_array($payload) ? $payload : []);
+        $newRows = is_array($payload) && array_key_exists('new_projects', $payload) ? ($payload['new_projects'] ?? []) : [];
 
-        if (empty($validRows)) {
+        if (empty($validRows) && empty($newRows)) {
             return response()->json([
                 'ok' => false,
-                'error' => 'Không có dữ liệu hợp lệ để cập nhật hoặc phiên xem trước đã hết hạn.',
+                'error' => 'Không có dữ liệu hợp lệ để cập nhật/tạo mới hoặc phiên xem trước đã hết hạn.',
             ], 422);
         }
 
         $report = session('ftn_import_report');
         $hasReport = $report && ($report['token'] ?? null) === $token;
 
-        // Cập nhật dự án và ghi lịch sử import trong cùng transaction
-        $updatedCount = DB::transaction(function () use ($service, $validRows, $report, $hasReport) {
-            $count = $service->applyUpdates($validRows);
-            $total = $hasReport ? $report['summary']['total_rows'] : count($validRows);
+        // Cập nhật dự án cũ, tạo dự án mới và ghi lịch sử import trong cùng transaction
+        $resultCounts = DB::transaction(function () use ($service, $validRows, $newRows, $report, $hasReport) {
+            $updatedCount = $service->applyUpdates($validRows);
+            $createdCount = $service->applyCreates($newRows);
+            $processed = $updatedCount + $createdCount;
+            $total = $hasReport ? $report['summary']['total_rows'] : (count($validRows) + count($newRows));
             $fileName = $hasReport ? $report['file_name'] : '(không rõ)';
 
             \App\Models\FtnImport::create([
                 'user_id' => Auth::id(),
                 'user_name' => Auth::user()->name,
                 'file_name' => $fileName,
-                'updated_rows' => $count,
+                'updated_rows' => $processed,
                 'summary' => $hasReport ? $report['summary'] : ['total_rows' => $total],
                 'report' => [
                     'valid' => $validRows,
+                    'new_projects' => $newRows,
                     'invalid' => $hasReport ? $report['invalid'] : [],
                     'missing' => $hasReport ? $report['missing'] : [],
                 ],
@@ -2797,16 +2823,25 @@ class ProjectController extends Controller
                 'updated',
                 null,
                 null,
-                "Import file FTN \"{$fileName}\": cập nhật {$count} dòng, bỏ qua " . ($total - $count) . " dòng (tổng {$total} dòng)"
+                "Import file FTN \"{$fileName}\": cập nhật {$updatedCount} dự án, tạo mới {$createdCount} dự án, bỏ qua " . max(0, $total - $processed) . " dòng (tổng {$total} dòng)"
             );
 
-            return $count;
+            return ['updated' => $updatedCount, 'created' => $createdCount];
         });
+
+        $parts = [];
+        if ($resultCounts['updated'] > 0) {
+            $parts[] = "cập nhật {$resultCounts['updated']} dự án";
+        }
+        if ($resultCounts['created'] > 0) {
+            $parts[] = "tạo mới {$resultCounts['created']} dự án";
+        }
 
         return response()->json([
             'ok' => true,
-            'updated_count' => $updatedCount,
-            'message' => "Đã cập nhật thành công {$updatedCount} dự án từ file FTN.",
+            'updated_count' => $resultCounts['updated'],
+            'created_count' => $resultCounts['created'],
+            'message' => 'Đã ' . ($parts ? implode(' và ', $parts) : 'xử lý 0 dự án') . ' từ file FTN.',
         ]);
     }
 
@@ -2890,7 +2925,11 @@ class ProjectController extends Controller
                     'missed_update_count' => 0, // Đã cập nhật trong tháng: reset bộ đếm bỏ lỡ
                 ];
                 if (!empty($row['end_date'])) {
-                    $updateData['end_date'] = Carbon::parse($row['end_date'])->format('Y-m-d');
+                    $newEndDate = Carbon::parse($row['end_date'])->format('Y-m-d');
+                    $updateData['end_date'] = $newEndDate;
+                    if ($project->isFtnProject() && $project->vendor_quote_valid_until && Carbon::parse($newEndDate)->gt($project->vendor_quote_valid_until)) {
+                        $updateData['vendor_quote_valid_until'] = $newEndDate;
+                    }
                 }
 
                 $old = $project->getAttributes();

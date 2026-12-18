@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\ExportItem;
+use App\Models\ImportItem;
 use App\Models\InvoiceRequest;
 use App\Models\PurchaseOrder;
 use Illuminate\Support\Carbon;
@@ -60,6 +61,7 @@ class PurchaseOrderLedgerExport
     {
         $orders = $this->orders();
         $exported = $this->exportedQuantities($orders);
+        $imported = $this->importedQuantities($orders);
         $invoicedSaleIds = $this->invoicedSaleIds($orders);
 
         $book = new Spreadsheet();
@@ -72,13 +74,13 @@ class PurchaseOrderLedgerExport
             $vendor = $pos->first()->supplier->name ?? 'Khác';
             $sheet = $book->createSheet();
             $sheet->setTitle($this->sheetTitle($vendor, $usedTitles));
-            $this->fillVendorSheet($sheet, $vendor, $pos, $exported, $invoicedSaleIds);
+            $this->fillVendorSheet($sheet, $vendor, $pos, $exported, $imported, $invoicedSaleIds);
         }
 
         if ($bySupplier->isEmpty()) {
             $sheet = $book->createSheet();
             $sheet->setTitle('P.O');
-            $this->fillVendorSheet($sheet, 'CÁC HÃNG', collect(), $exported, $invoicedSaleIds);
+            $this->fillVendorSheet($sheet, 'CÁC HÃNG', collect(), $exported, $imported, $invoicedSaleIds);
         }
 
         $this->fillNoteSheet($book->createSheet(), $orders);
@@ -98,10 +100,12 @@ class PurchaseOrderLedgerExport
             ->when(!empty($productIds), fn ($q) => $q->whereHas('items', fn ($i) => $i->whereIn('product_id', $productIds)))
             ->with([
                 'supplier', 'currency', 'creator',
+                'sale.customer', 'sale.user', 'sale.endUserRecord',
                 'items' => fn ($q) => $q->when(!empty($productIds), fn ($i) => $i->whereIn('product_id', $productIds))->orderBy('id'),
                 'items.product',
                 'items.saleOrderRequestItem.saleOrderRequest.sale.customer',
                 'items.saleOrderRequestItem.saleOrderRequest.sale.user',
+                'items.saleOrderRequestItem.saleOrderRequest.sale.endUserRecord',
                 'items.saleOrderRequestItem.saleOrderRequest.creator',
                 'items.saleOrderRequestItem.saleOrderRequest.representativeUser',
             ])
@@ -115,8 +119,7 @@ class PurchaseOrderLedgerExport
      */
     private function exportedQuantities(Collection $orders): array
     {
-        $saleIds = $orders->flatMap(fn ($po) => $po->items->map(fn ($i) => $i->saleOrderRequestItem?->saleOrderRequest?->sale_id))
-            ->filter()->unique()->values();
+        $saleIds = $this->saleIds($orders);
         if ($saleIds->isEmpty()) {
             return [];
         }
@@ -138,17 +141,57 @@ class PurchaseOrderLedgerExport
         return $result;
     }
 
+    /**
+     * SO của dòng PO: lấy qua yêu cầu đặt hàng, nếu PO tạo thẳng từ SO thì lấy SO gắn trên PO.
+     */
+    private function saleOf(PurchaseOrder $po, $item)
+    {
+        return $item->saleOrderRequestItem?->saleOrderRequest?->sale ?? $po->sale;
+    }
+
+    private function saleIds(Collection $orders): Collection
+    {
+        return $orders->flatMap(fn ($po) => $po->items->map(fn ($i) => $this->saleOf($po, $i)?->id))
+            ->filter()->unique()->values();
+    }
+
+    /**
+     * Số lượng Kho đã duyệt nhập theo [po_id][product_id] (phiếu nhập tự sinh từ PO, trạng thái Hoàn thành).
+     */
+    private function importedQuantities(Collection $orders): array
+    {
+        $poIds = $orders->pluck('id')->filter()->values();
+        if ($poIds->isEmpty()) {
+            return [];
+        }
+
+        $rows = ImportItem::query()
+            ->join('imports', 'imports.id', '=', 'import_items.import_id')
+            ->where('imports.reference_type', 'purchase_order')
+            ->whereIn('imports.reference_id', $poIds)
+            ->where('imports.status', 'completed')
+            ->groupBy('imports.reference_id', 'import_items.product_id')
+            ->selectRaw('imports.reference_id as po_id, import_items.product_id, SUM(import_items.quantity) as qty')
+            ->get();
+
+        $result = [];
+        foreach ($rows as $row) {
+            $result[$row->po_id][$row->product_id] = (float) $row->qty;
+        }
+
+        return $result;
+    }
+
     private function invoicedSaleIds(Collection $orders): array
     {
-        $saleIds = $orders->flatMap(fn ($po) => $po->items->map(fn ($i) => $i->saleOrderRequestItem?->saleOrderRequest?->sale_id))
-            ->filter()->unique()->values();
+        $saleIds = $this->saleIds($orders);
 
         return $saleIds->isEmpty() ? [] : InvoiceRequest::whereIn('sale_id', $saleIds)
             ->where('status', 'official_issued')
             ->pluck('sale_id')->unique()->flip()->all();
     }
 
-    private function fillVendorSheet(Worksheet $sheet, string $vendor, Collection $pos, array &$exported, array $invoicedSaleIds): void
+    private function fillVendorSheet(Worksheet $sheet, string $vendor, Collection $pos, array &$exported, array &$imported, array $invoicedSaleIds): void
     {
         $sheet->setShowGridlines(false);
         $sheet->getColumnDimension('A')->setWidth(2.2);
@@ -194,7 +237,7 @@ class PurchaseOrderLedgerExport
             foreach ($po->items as $item) {
                 $sori = $item->saleOrderRequestItem;
                 $sor = $sori?->saleOrderRequest;
-                $sale = $sor?->sale;
+                $sale = $this->saleOf($po, $item);
                 $qty = (float) $item->quantity;
                 $qty = floor($qty) == $qty ? (int) $qty : $qty;
 
@@ -204,12 +247,27 @@ class PurchaseOrderLedgerExport
                     $exported[$sale->id][$item->product_id] -= $exportedQty;
                 }
 
+                // Hàng đã nhập kho: tính theo phiếu nhập Kho đã duyệt (mọi loại hàng, không chỉ HW).
+                // PO đã bấm nhận nhưng Kho chưa duyệt phiếu nhập thì ghi "Chờ nhập kho".
+                $stocked = 0;
+                if ($item->product_id && !empty($imported[$po->id][$item->product_id])) {
+                    $stocked = min($qty, $imported[$po->id][$item->product_id]);
+                    $imported[$po->id][$item->product_id] -= $stocked;
+                }
                 $received = (float) $item->received_quantity;
-                $receivedMark = $received >= $qty && $qty > 0 ? '✓' : ($received > 0 ? $this->num($received) . '/' . $this->num($qty) : '');
+                if ($stocked >= $qty && $qty > 0) {
+                    $receivedMark = '✓';
+                } elseif ($stocked > 0) {
+                    $receivedMark = $this->num($stocked) . '/' . $this->num($qty);
+                } elseif ($received > 0) {
+                    $receivedMark = 'Chờ nhập kho';
+                } else {
+                    $receivedMark = '';
+                }
 
                 $goods = $item->product_name ?: ($sori?->part_number ?: ($item->product->code ?? ''));
                 $partner = $sori?->si_name ?: ($sale?->si_name_en ?: null);
-                $endUser = $sori?->eu_name_mst ?: ($sale?->eu_name ?: null);
+                $endUser = $sori?->eu_name_mst ?: ($sale?->eu_name ?: ($sale?->endUserRecord?->name ?: null));
                 $requester = $sor?->representative_name ?: ($sor?->representativeUser?->name ?: ($sor?->creator?->name ?: $sale?->user?->name));
 
                 $values = [
@@ -288,7 +346,7 @@ class PurchaseOrderLedgerExport
             foreach ($po->items as $item) {
                 $sori = $item->saleOrderRequestItem;
                 $sor = $sori?->saleOrderRequest;
-                $soCode = $sor?->sale?->code ?: $sor?->code;
+                $soCode = $sor?->sale?->code ?: ($sor?->code ?: $po->sale?->code);
                 if ($soCode) {
                     $soCodes->push($soCode);
                 }
@@ -332,8 +390,10 @@ class PurchaseOrderLedgerExport
     private function shortNote(string $goods, ?string $partner, ?string $endUser, ?string $requester): string
     {
         $term = null;
-        if (preg_match('/(\d+)\s*(?:YEARS?|NĂM|Y)\b/iu', $goods, $m)) {
+        if (preg_match('/\b(\d+)\s*(?:YEARS?|YRS?|NĂM|Y)\b/iu', $goods, $m)) {
             $term = $m[1] . 'y';
+        } elseif (preg_match('/\b(12|24|36|48|60)\s*(?:MONTHS?|THÁNG|M)\b/iu', $goods, $m)) {
+            $term = ((int) $m[1] / 12) . 'y';
         } elseif (preg_match('/-\s*(12|24|36|48|60)$/', trim($goods), $m)) {
             $term = ((int) $m[1] / 12) . 'y';
         }

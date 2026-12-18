@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Notification;
 use App\Models\Project;
+use App\Models\Supplier;
+use App\Models\User;
 use Carbon\Carbon;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -62,10 +64,17 @@ class FtnDealRegImportService
             $sheetsToScan[$active->getTitle() ?: 'Sheet1'] = $active;
         }
 
-        // Preload projects once for fast in-memory matching across thousands of rows
+        // Preload projects and Sales users once for fast in-memory matching
         // FTN import must only ever match Fortinet projects. Eager-loading the
         // vendor also avoids a query for every row checked below.
         $projects = Project::with(['vendor', 'manager:id,email', 'secondaryManager:id,email'])->get();
+        $usersByEmail = [];
+        foreach (User::select('id', 'name', 'email')->whereNotNull('email')->get() as $u) {
+            $em = mb_strtolower(trim((string) $u->email));
+            if ($em !== '') {
+                $usersByEmail[$em] = $u;
+            }
+        }
         $byCode = [];
         $byDealId = [];
         $byName = [];
@@ -95,6 +104,7 @@ class FtnDealRegImportService
         }
 
         $valid = [];
+        $newProjects = [];
         $invalid = [];
         $matchedAnyHeader = false;
         $matchedIds = [];
@@ -177,8 +187,15 @@ class FtnDealRegImportService
                 $timestamp = isset($colMap['timestamp']) ? $this->parseTimestamp($row[$colMap['timestamp']] ?? null) : null;
 
                 $endUser = isset($colMap['end_user']) ? trim((string) ($row[$colMap['end_user']] ?? '')) : '';
+                $euVi = isset($colMap['eu_name_vi']) ? trim((string) ($row[$colMap['eu_name_vi']] ?? '')) : $endUser;
+                $euEn = isset($colMap['eu_name_en']) ? trim((string) ($row[$colMap['eu_name_en']] ?? '')) : '';
+                $euAbbr = isset($colMap['eu_name_abbr']) ? trim((string) ($row[$colMap['eu_name_abbr']] ?? '')) : '';
+                if ($endUser === '') {
+                    $endUser = $euVi !== '' ? $euVi : $euEn;
+                }
+                $rawTaxCode = isset($colMap['tax_code']) ? trim((string) ($row[$colMap['tax_code']] ?? '')) : '';
 
-                $identifierLabel = $projectCode ?: ($dealId ?: ($projectName ?: ($taxCode ?: '(Trống)')));
+                $identifierLabel = $projectCode ?: ($dealId ?: ($projectName ?: ($endUser ?: ($taxCode ?: '(Trống)'))));
 
                 $project = $this->matchProjectInMemory(
                     $projectCode,
@@ -196,20 +213,132 @@ class FtnDealRegImportService
                     $candidates = $this->ambiguousCandidates($projectCode, $dealId, $projectName, $taxCode, $byCode, $byDealId, $byName, $byMst);
                     $sameAm = array_filter($candidates, $amMatches);
                     $codes = fn (array $list) => implode(', ', array_slice(array_map(fn (Project $p) => $p->code, $list), 0, 10)) . (count($list) > 10 ? '...' : '');
-                    [$type, $reason] = match (true) {
-                        count($sameAm) > 1 => ['ambiguous', 'Khớp với nhiều dự án: ' . $codes($sameAm)],
-                        $candidates !== [] => ['am_mismatch', 'Khớp End User với dự án ' . $codes($candidates)
-                            . ' nhưng AM khác (file: ' . $amLabel . '; ERP: '
-                            . (implode(', ', array_unique(array_merge(...array_map(fn (Project $p) => $this->projectAmEmails($p), array_slice($candidates, 0, 3))))) ?: 'trống') . ')'],
-                        default => ['unmatched', 'Không tìm thấy dự án trong hệ thống'],
-                    };
-                    $invalid[] = [
-                        'type' => $type,
+                    if (count($sameAm) > 1) {
+                        $invalid[] = [
+                            'type' => 'ambiguous',
+                            'tab' => $tabLabel,
+                            'row' => $excelRowNum,
+                            'identifier' => $identifierLabel,
+                            'end_user' => $endUser,
+                            'reason' => 'Khớp với nhiều dự án: ' . $codes($sameAm),
+                        ];
+                        continue;
+                    }
+                    if ($candidates !== []) {
+                        $invalid[] = [
+                            'type' => 'am_mismatch',
+                            'tab' => $tabLabel,
+                            'row' => $excelRowNum,
+                            'identifier' => $identifierLabel,
+                            'end_user' => $endUser,
+                            'reason' => 'Khớp End User với dự án ' . $codes($candidates)
+                                . ' nhưng AM khác (file: ' . $amLabel . '; ERP: '
+                                . (implode(', ', array_unique(array_merge(...array_map(fn (Project $p) => $this->projectAmEmails($p), array_slice($candidates, 0, 3))))) ?: 'trống') . ')',
+                        ];
+                        continue;
+                    }
+
+                    // SAL-PRJ-040..043: Dự án chưa có trên hệ thống -> kiểm tra điều kiện tạo mới
+                    if ($euVi === '' && $euEn === '') {
+                        $invalid[] = [
+                            'type' => 'new_missing_eu',
+                            'tab' => $tabLabel,
+                            'row' => $excelRowNum,
+                            'identifier' => $identifierLabel,
+                            'end_user' => '',
+                            'reason' => 'Dự án mới thiếu End User nên không tạo được dự án',
+                        ];
+                        continue;
+                    }
+                    if ($rawTaxCode === '' || $taxCode === '') {
+                        $invalid[] = [
+                            'type' => 'new_missing_tax',
+                            'tab' => $tabLabel,
+                            'row' => $excelRowNum,
+                            'identifier' => $identifierLabel,
+                            'end_user' => $endUser,
+                            'reason' => 'Dự án mới thiếu Tax Code (MST) nên không tạo được dự án',
+                        ];
+                        continue;
+                    }
+                    $salesUser = null;
+                    foreach ($amEmails as $em) {
+                        if (isset($usersByEmail[$em])) {
+                            $salesUser = $usersByEmail[$em];
+                            break;
+                        }
+                    }
+                    if (!$salesUser) {
+                        $invalid[] = [
+                            'type' => 'new_no_sales',
+                            'tab' => $tabLabel,
+                            'row' => $excelRowNum,
+                            'identifier' => $identifierLabel,
+                            'end_user' => $endUser,
+                            'reason' => 'Không tìm thấy tài khoản Sales trên hệ thống khớp với AM (' . $amLabel . ')',
+                        ];
+                        continue;
+                    }
+                    $expiredDate = $this->parseExcelDate($rawExpired);
+                    if ($expiredDate === null && !$isRejectTab) {
+                        $invalid[] = [
+                            'type' => 'bad_date',
+                            'tab' => $tabLabel,
+                            'row' => $excelRowNum,
+                            'identifier' => $identifierLabel,
+                            'end_user' => $endUser,
+                            'reason' => 'Thiếu hoặc sai định dạng Expired date',
+                        ];
+                        continue;
+                    }
+
+                    $mappedRegStatus = $this->resolveRegistrationStatus($tabLabel, $approvalStatus, $stage) ?? 'update_status';
+                    $displayNewStatus = $isExpiredTab
+                        ? 'Expired'
+                        : ($isRejectTab ? 'Reject' : ($approvalStatus !== '' ? $approvalStatus : ($stage !== '' ? $stage : $tabLabel)));
+
+                    $amRaw = isset($colMap['distributor_am_raw']) ? trim((string) ($row[$colMap['distributor_am_raw']] ?? '')) : '';
+                    $netRaw = isset($colMap['net_value']) ? $row[$colMap['net_value']] : null;
+                    $netVal = is_numeric($netRaw) ? (float) $netRaw : (float) preg_replace('/[^\d.]/', '', (string) $netRaw);
+                    $estCloseDate = isset($colMap['est_close_date']) ? $this->parseExcelDate($row[$colMap['est_close_date']] ?? null) : null;
+                    $dealTypeRaw = isset($colMap['deal_type']) ? mb_strtolower(trim((string) ($row[$colMap['deal_type']] ?? ''))) : '';
+                    $dealType = str_contains($dealTypeRaw, 'trade') ? 'trade_up' : ($dealTypeRaw !== '' ? 'new_buy' : null);
+
+                    $dedupeKey = ($taxCode !== '' ? $taxCode : mb_strtolower($endUser)) . '|' . $salesUser->id . '|' . mb_strtolower($projectName);
+
+                    $newProjects[] = [
+                        'dedupe_key' => $dedupeKey,
                         'tab' => $tabLabel,
                         'row' => $excelRowNum,
-                        'identifier' => $identifierLabel,
+                        'ftn_project_code' => $projectCode ?: $dealId,
+                        'project_name' => $projectName !== '' ? $projectName : ($euVi !== '' ? $euVi : $euEn),
                         'end_user' => $endUser,
-                        'reason' => $reason,
+                        'eu_name_vi' => $euVi !== '' ? $euVi : $euEn,
+                        'eu_name_en' => $euEn,
+                        'eu_name_abbr' => $euAbbr,
+                        'tax_code' => $rawTaxCode,
+                        'address' => isset($colMap['address']) ? trim((string) ($row[$colMap['address']] ?? '')) : '',
+                        'province' => isset($colMap['province']) ? trim((string) ($row[$colMap['province']] ?? '')) : '',
+                        'work_with' => isset($colMap['work_with']) ? trim((string) ($row[$colMap['work_with']] ?? '')) : '',
+                        'si_company' => isset($colMap['si_company']) ? trim((string) ($row[$colMap['si_company']] ?? '')) : '',
+                        'si_pic_name' => isset($colMap['si_pic_name']) ? trim((string) ($row[$colMap['si_pic_name']] ?? '')) : '',
+                        'si_pic_title' => isset($colMap['si_pic_title']) ? trim((string) ($row[$colMap['si_pic_title']] ?? '')) : '',
+                        'si_pic_phone' => isset($colMap['si_pic_phone']) ? trim((string) ($row[$colMap['si_pic_phone']] ?? '')) : '',
+                        'si_pic_email' => isset($colMap['si_pic_email']) ? trim((string) ($row[$colMap['si_pic_email']] ?? '')) : '',
+                        'sales_user_id' => $salesUser->id,
+                        'sales_name' => $salesUser->name,
+                        'sales_email' => $salesUser->email,
+                        'distributor_am' => $amRaw !== '' ? $amRaw : $amLabel,
+                        'new_status' => $displayNewStatus,
+                        'mapped_registration_status' => $mappedRegStatus,
+                        'new_expired_date' => $expiredDate?->format('Y-m-d'),
+                        'new_expired_date_display' => $expiredDate ? $expiredDate->format('d/m/Y') : '-',
+                        'new_next_step' => $nextStep,
+                        'note' => $note,
+                        'net_value' => $netVal > 0 ? $netVal : null,
+                        'est_close_date' => $estCloseDate?->format('Y-m-d'),
+                        'deal_type' => $dealType,
+                        'timestamp' => $timestamp?->format('Y-m-d H:i:s'),
                     ];
                     continue;
                 }
@@ -300,11 +429,17 @@ class FtnDealRegImportService
         [$valid, $olderRows] = $this->keepLatestRowPerProject($valid);
         array_push($invalid, ...$olderRows);
 
+        if (!empty($newProjects)) {
+            [$newProjects, $olderNewRows] = $this->keepLatestNewRows($newProjects);
+            array_push($invalid, ...$olderNewRows);
+        }
+
         if (!$matchedAnyHeader) {
             return [
                 'ok' => false,
                 'error' => 'File không đúng mẫu sheet FTN (thiếu cột bắt buộc: Project Code/Mã dự án, Approval Status/Tình trạng, Expired date, Next Step History). Không có dữ liệu nào được cập nhật.',
                 'valid' => [],
+                'new_projects' => [],
                 'invalid' => [],
             ];
         }
@@ -328,14 +463,16 @@ class FtnDealRegImportService
         return [
             'ok' => true,
             'valid' => $valid,
+            'new_projects' => $newProjects,
             'invalid' => $invalid,
             'missing' => $missing,
             'summary' => [
-                'total_rows' => count($valid) + count($invalid),
+                'total_rows' => count($valid) + count($newProjects) + count($invalid),
                 'valid_rows' => count($valid),
                 'valid_projects' => count($valid),
+                'new_projects' => count($newProjects),
                 'duplicated_projects' => count(array_filter($rowsPerProject, fn ($n) => $n > 1)),
-                'unmatched' => $byType['unmatched'] ?? 0,
+                'unmatched' => ($byType['unmatched'] ?? 0) + ($byType['new_missing_eu'] ?? 0) + ($byType['new_missing_tax'] ?? 0) + ($byType['new_no_sales'] ?? 0),
                 'ambiguous' => $byType['ambiguous'] ?? 0,
                 'am_mismatch' => ($byType['am_mismatch'] ?? 0) + ($byType['no_am'] ?? 0),
                 'protected' => $byType['protected'] ?? 0,
@@ -446,6 +583,162 @@ class FtnDealRegImportService
     }
 
     /**
+     * SAL-PRJ-041, 043: Tạo dự án mới từ các dòng chưa có trên hệ thống trong file FTN.
+     */
+    public function applyCreates(array $newRows): int
+    {
+        if (empty($newRows)) {
+            return 0;
+        }
+
+        $ftnVendor = Supplier::where('name', 'like', '%Fortinet%')
+            ->orWhere('code', 'like', '%FTN%')
+            ->first();
+
+        $createdCount = 0;
+        foreach ($newRows as $row) {
+            $tab = $row['tab'] ?? 'FTN';
+            $regStatus = $row['mapped_registration_status'] ?: 'update_status';
+            $projectStatus = match ($regStatus) {
+                'closed_won' => 'completed',
+                'closed_lost', 'cancelled' => 'cancelled',
+                default => 'in_progress',
+            };
+
+            $workWith = mb_strtolower((string) ($row['work_with'] ?? ''));
+            $hasSi = !empty($row['si_company']) && ($workWith === '' || str_contains($workWith, 'si'));
+            $nextStep = trim((string) ($row['new_next_step'] ?? ''));
+            $startDate = now()->toDateString();
+            $endDate = $row['est_close_date']
+                ?: ($row['new_expired_date'] ?: now()->addMonths(3)->toDateString());
+
+            $project = Project::create([
+                'code' => $this->generateNextProjectCode(),
+                'name' => $row['project_name'],
+                'name_en' => $row['eu_name_en'] ?: null,
+                'customer_name' => $row['eu_name_vi'],
+                'address' => $row['address'] ?: null,
+                'note' => $row['note'] ?: null,
+                'start_date' => $startDate,
+                'end_date' => $endDate,
+                'status' => $projectStatus,
+                'manager_id' => $row['sales_user_id'],
+                'vendor_id' => $ftnVendor?->id,
+                'distributor_am' => $row['distributor_am'] ?: null,
+                'assigned_team' => 'po_team',
+                'eu_name_vi' => $row['eu_name_vi'],
+                'eu_name_en' => $row['eu_name_en'] ?: null,
+                'eu_name_abbr' => $row['eu_name_abbr'] ?: null,
+                'eu_tax_code' => $row['tax_code'],
+                'eu_province' => $row['province'] ?: null,
+                'collaborate_type' => $hasSi ? 'partner' : 'end_user',
+                'collaborate_company' => $hasSi ? $row['si_company'] : $row['eu_name_vi'],
+                'collaborate_tax_code' => $hasSi ? null : $row['tax_code'],
+                'collaborate_pic_name' => $row['si_pic_name'] ?: null,
+                'collaborate_pic_title' => $row['si_pic_title'] ?: null,
+                'collaborate_pic_phone' => $row['si_pic_phone'] ?: null,
+                'collaborate_pic_email' => $row['si_pic_email'] ?: null,
+                'net_to_tech_horizon' => $row['net_value'],
+                'deal_type' => $row['deal_type'],
+                'intake_status' => 'registered',
+                'submitted_at' => $row['timestamp'] ?: now(),
+                'registration_status' => $regStatus,
+                'ftn_status' => "[{$tab}] " . ($row['new_status'] ?? $tab),
+                'vendor_deal_id' => !empty($row['ftn_project_code']) ? $row['ftn_project_code'] : null,
+                'vendor_quote_valid_until' => $row['new_expired_date'] ?: null,
+                'next_step' => $nextStep !== '' ? $nextStep : null,
+                'last_next_step_updated_at' => $nextStep !== '' ? $this->latestNextStepTime(preg_split('/\r\n|\r|\n/', $nextStep) ?: []) : null,
+            ]);
+
+            $createdCount++;
+
+            if (!empty($row['sales_user_id'])) {
+                $color = match (mb_strtolower($tab)) {
+                    'expired' => 'orange',
+                    'reject' => 'red',
+                    default => 'green',
+                };
+                Notification::create([
+                    'user_id' => $row['sales_user_id'],
+                    'type' => 'project_ftn_update',
+                    'title' => "Tạo ĐKDA mới từ file FTN ({$tab})",
+                    'message' => "Dự án {$project->code} ({$project->name}) được tạo mới từ tab {$tab} của file FTN và gán cho bạn.",
+                    'link' => route('projects.show', $project->id),
+                    'icon' => 'file-excel',
+                    'color' => $color,
+                    'is_read' => false,
+                ]);
+            }
+        }
+
+        return $createdCount;
+    }
+
+    private function generateNextProjectCode(): string
+    {
+        $prefix = 'DA-';
+        $codes = Project::where('code', 'like', $prefix . '%')->pluck('code');
+        $maxNumber = 0;
+        foreach ($codes as $code) {
+            $numPart = substr($code, strlen($prefix));
+            if (is_numeric($numPart)) {
+                $maxNumber = max($maxNumber, (int) $numPart);
+            }
+        }
+
+        $newNumber = $maxNumber + 1;
+        $candidate = $prefix . str_pad($newNumber, 4, '0', STR_PAD_LEFT);
+        while (Project::where('code', $candidate)->exists()) {
+            $newNumber++;
+            $candidate = $prefix . str_pad($newNumber, 4, '0', STR_PAD_LEFT);
+        }
+
+        return $candidate;
+    }
+
+    /**
+     * Khử trùng lặp các dòng tạo dự án mới trong cùng file (lấy dòng Timestamp mới nhất).
+     *
+     * @return array{0: array, 1: array}
+     */
+    private function keepLatestNewRows(array $rows): array
+    {
+        $winner = [];
+        foreach ($rows as $i => $row) {
+            $key = $row['dedupe_key'];
+            $current = $winner[$key] ?? null;
+            if ($current === null || strcmp((string) $row['timestamp'], (string) $rows[$current]['timestamp']) >= 0) {
+                $winner[$key] = $i;
+            }
+        }
+
+        $kept = [];
+        $older = [];
+        foreach ($rows as $i => $row) {
+            if ($winner[$row['dedupe_key']] === $i) {
+                $kept[] = $row;
+                continue;
+            }
+            $latest = $rows[$winner[$row['dedupe_key']]];
+            $older[] = [
+                'type' => 'older',
+                'tab' => $row['tab'],
+                'row' => $row['row'],
+                'identifier' => $row['project_name'],
+                'end_user' => $row['end_user'],
+                'reason' => sprintf(
+                    'Dự án mới có dòng mới hơn: [%s] dòng %d (%s); dòng này không dùng',
+                    $latest['tab'],
+                    $latest['row'],
+                    $latest['new_status']
+                ),
+            ];
+        }
+
+        return [$kept, $older];
+    }
+
+    /**
      * Các dòng Next step trong file chưa có trong nội dung đang lưu (so từng dòng, bỏ qua khoảng trắng,
      * hoa thường và nhãn "[FTN dd/mm/yyyy]" hệ thống tự thêm khi nối).
      *
@@ -509,6 +802,9 @@ class FtnDealRegImportService
             // Các cột AM: Distributor AM, AM_VN, AM_TH, AM_VSS, Distributor AM_TechHorizon... (không lấy Fortinet AM)
             if (str_starts_with($hNorm, 'distributor am') || preg_match('/^am( |$)/', $hNorm)) {
                 $map['am'][] = $idx;
+                if ($hNorm === 'distributor am' && !isset($map['distributor_am_raw'])) {
+                    $map['distributor_am_raw'] = $idx;
+                }
                 continue;
             }
             if (!isset($map['timestamp']) && $hNorm === 'timestamp') {
@@ -519,10 +815,39 @@ class FtnDealRegImportService
                 $map['project_code'] = $idx;
             } elseif (!isset($map['project_name']) && ($hNorm === 'project name' || str_contains($hNorm, 'tên dự án') || str_contains($hNorm, 'ten du an'))) {
                 $map['project_name'] = $idx;
+            } elseif (!isset($map['eu_name_vi']) && str_contains($hNorm, 'end user') && str_contains($hNorm, 'vietnamese')) {
+                $map['eu_name_vi'] = $idx;
+                $map['end_user'] = $map['end_user'] ?? $idx;
+            } elseif (!isset($map['eu_name_en']) && str_contains($hNorm, 'end user') && str_contains($hNorm, 'english')) {
+                $map['eu_name_en'] = $idx;
+            } elseif (!isset($map['eu_name_abbr']) && str_contains($hNorm, 'end user') && str_contains($hNorm, 'abbreviated')) {
+                $map['eu_name_abbr'] = $idx;
             } elseif (!isset($map['end_user']) && (str_contains($hNorm, 'end user') || str_contains($hNorm, 'khách hàng'))) {
                 $map['end_user'] = $idx;
             } elseif (!isset($map['tax_code']) && (str_contains($hNorm, 'tax code') || str_contains($hNorm, 'mst') || str_contains($hNorm, 'mã số thuế'))) {
                 $map['tax_code'] = $idx;
+            } elseif (!isset($map['address']) && $hNorm === 'address') {
+                $map['address'] = $idx;
+            } elseif (!isset($map['province']) && $hNorm === 'province') {
+                $map['province'] = $idx;
+            } elseif (!isset($map['work_with']) && str_contains($hNorm, 'work with')) {
+                $map['work_with'] = $idx;
+            } elseif (!isset($map['si_company']) && (str_contains($hNorm, 'si/eu company') || str_contains($hNorm, 'si/eu_company'))) {
+                $map['si_company'] = $idx;
+            } elseif (!isset($map['si_pic_name']) && (str_contains($hNorm, 'si/eu pic name') || str_contains($hNorm, 'si/eu_pic name'))) {
+                $map['si_pic_name'] = $idx;
+            } elseif (!isset($map['si_pic_title']) && (str_contains($hNorm, 'si/eu pic job') || str_contains($hNorm, 'si/eu_pic job'))) {
+                $map['si_pic_title'] = $idx;
+            } elseif (!isset($map['si_pic_phone']) && (str_contains($hNorm, 'si/eu pic phone') || str_contains($hNorm, 'si/eu_pic phone'))) {
+                $map['si_pic_phone'] = $idx;
+            } elseif (!isset($map['si_pic_email']) && (str_contains($hNorm, 'si/eu pic email') || str_contains($hNorm, 'si/eu_pic email'))) {
+                $map['si_pic_email'] = $idx;
+            } elseif (!isset($map['net_value']) && (str_contains($hNorm, 'estimated value') || str_contains($hNorm, 'net to fortinet'))) {
+                $map['net_value'] = $idx;
+            } elseif (!isset($map['est_close_date']) && str_contains($hNorm, 'estimated close date')) {
+                $map['est_close_date'] = $idx;
+            } elseif (!isset($map['deal_type']) && str_contains($hNorm, 'deal type')) {
+                $map['deal_type'] = $idx;
             } elseif (!isset($map['status']) && (str_contains($hNorm, 'approval status') || str_contains($hNorm, 'tình trạng') || str_contains($hNorm, 'trạng thái') || $hNorm === 'status' || str_contains($hNorm, 'registration status'))) {
                 $map['status'] = $idx;
             } elseif (!isset($map['stage']) && $hNorm === 'stage') {

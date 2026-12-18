@@ -764,6 +764,19 @@
                         </div>
                         
                         @error('end_date') <p class="text-red-500 text-xs mt-2">{{ $message }}</p> @enderror
+
+                        @if($project->isFtnProject() || $project->vendor_quote_valid_until)
+                            <div class="mt-4 pt-3 border-t border-gray-100">
+                                <label for="vendor_quote_valid_until" class="block text-xs font-semibold text-gray-700 mb-1.5">
+                                    Expired date (Hãng / FTN)
+                                </label>
+                                <input type="date" name="vendor_quote_valid_until" id="vendor_quote_valid_until"
+                                    value="{{ old('vendor_quote_valid_until', $project->vendor_quote_valid_until ? $project->vendor_quote_valid_until->format('Y-m-d') : '') }}"
+                                    class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary @error('vendor_quote_valid_until') border-red-500 @enderror">
+                                <p class="text-[11px] text-gray-500 mt-1">Nếu giữ nguyên Expired date cũ khi gia hạn Estimated Close Date ra sau, hệ thống sẽ tự cập nhật theo hạn mới.</p>
+                                @error('vendor_quote_valid_until') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                            </div>
+                        @endif
                     </div>
 
                     <!-- Removed Stage and Budget -->

@@ -31,6 +31,10 @@ class FtnImportReportExport implements WithMultipleSheets
                 fn ($r) => [$r['tab'], $r['row'], $r['ftn_project_code'], $r['end_user'] ?? '', $r['project_code'], $r['project_name'], $r['new_status'], $r['new_expired_date_display']],
                 $this->report['valid']
             )),
+            $this->sheet('Dự án sẽ tạo mới', ['Tab', 'Dòng trong file', 'End User', 'MST', 'Tên dự án', 'Sales phụ trách', 'Tình trạng', 'Expired date'], array_map(
+                fn ($r) => [$r['tab'], $r['row'], $r['end_user'] ?? '', $r['tax_code'] ?? '', $r['project_name'] ?? '', $r['sales_name'] ?? '', $r['new_status'] ?? '', $r['new_expired_date_display'] ?? '-'],
+                $this->report['new_projects'] ?? []
+            )),
             $this->sheet('Không khớp dòng nào', ['Mã dự án', 'Tên dự án', 'End User', 'MST', 'Trạng thái ĐKDA'], array_map(
                 fn ($p) => [$p['code'], $p['name'], $p['end_user'], $p['tax_code'], $p['status']],
                 $this->report['missing']

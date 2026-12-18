@@ -775,8 +775,28 @@
                     <h4 class="text-xs font-bold uppercase text-amber-700">Dòng không khớp / thiếu thông tin (sẽ bỏ qua):</h4>
                     <div id="ftnImportInvalidList" class="text-xs bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-1 max-h-36 overflow-y-auto"></div>
                 </div>
+                <div id="ftnImportNewWrap" class="hidden space-y-2">
+                    <h4 class="text-xs font-bold uppercase text-indigo-700">Dự án mới sẽ tạo từ file (<span id="ftnNewCount">0</span>):</h4>
+                    <div class="overflow-x-auto border border-indigo-200 rounded-lg max-h-56 overflow-y-auto">
+                        <table class="w-full text-xs text-left">
+                            <thead class="bg-indigo-50 border-b border-indigo-100">
+                                <tr>
+                                    <th class="px-3 py-2">Tab</th>
+                                    <th class="px-3 py-2">Dòng</th>
+                                    <th class="px-3 py-2">End User / MST</th>
+                                    <th class="px-3 py-2">Tên dự án</th>
+                                    <th class="px-3 py-2">Sales phụ trách</th>
+                                    <th class="px-3 py-2">Tình trạng</th>
+                                    <th class="px-3 py-2">Expired date</th>
+                                    <th class="px-3 py-2">Next step</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ftnImportNewBody" class="divide-y"></tbody>
+                        </table>
+                    </div>
+                </div>
                 <div id="ftnImportValidWrap" class="hidden space-y-2">
-                    <h4 class="text-xs font-bold uppercase text-emerald-700">Dự án hợp lệ sẽ cập nhật (<span id="ftnValidCount">0</span>):</h4>
+                    <h4 class="text-xs font-bold uppercase text-emerald-700">Dự án cũ hợp lệ sẽ cập nhật (<span id="ftnValidCount">0</span>):</h4>
                     <div class="overflow-x-auto border border-gray-200 rounded-lg max-h-64 overflow-y-auto">
                         <table class="w-full text-xs text-left">
                             <thead class="bg-gray-50 border-b">
@@ -820,11 +840,13 @@
             const fileInput = document.getElementById('ftnImportFile');
             const errBox = document.getElementById('ftnImportError');
             const validWrap = document.getElementById('ftnImportValidWrap');
+            const newWrap = document.getElementById('ftnImportNewWrap');
             const invalidWrap = document.getElementById('ftnImportInvalidWrap');
             const confirmBtn = document.getElementById('ftnConfirmBtn');
             errBox.classList.add('hidden');
             document.getElementById('ftnImportSummary').classList.add('hidden');
             validWrap.classList.add('hidden');
+            newWrap.classList.add('hidden');
             invalidWrap.classList.add('hidden');
             confirmBtn.disabled = true;
             ftnPreviewToken = '';
@@ -861,9 +883,10 @@
                 const line = (label, n, note = '') => n ? `<div>• ${label}: <strong>${n}</strong>${note}</div>` : '';
                 document.getElementById('ftnImportSummary').innerHTML =
                     `<div class="flex flex-wrap items-start justify-between gap-3"><div class="space-y-1">
-                        <div class="font-bold">File có ${s.total_rows} dòng: ${s.valid_rows} dòng sẽ cập nhật, ${s.total_rows - s.valid_rows} dòng bỏ qua</div>`
-                    + line('Dự án sẽ cập nhật', s.valid_projects, s.duplicated_projects ? ` (${s.duplicated_projects} dự án có nhiều dòng, lấy dòng có Timestamp mới nhất)` : '')
-                    + line('Không tìm thấy dự án', s.unmatched)
+                        <div class="font-bold">File có ${s.total_rows} dòng: ${s.valid_rows} dòng cập nhật dự án cũ, ${s.new_projects || 0} dòng tạo dự án mới, ${s.total_rows - s.valid_rows - (s.new_projects || 0)} dòng bỏ qua</div>`
+                    + line('Dự án cũ sẽ cập nhật', s.valid_projects, s.duplicated_projects ? ` (${s.duplicated_projects} dự án có nhiều dòng, lấy dòng có Timestamp mới nhất)` : '')
+                    + line('Dự án mới sẽ tạo', s.new_projects)
+                    + line('Không tạo/tìm được dự án (thiếu EU, thiếu MST, không khớp Sales)', s.unmatched)
                     + line('Khớp với nhiều dự án', s.ambiguous)
                     + line('AM trong file không khớp Sales / AM của dự án', s.am_mismatch)
                     + line('Giữ nguyên vì đã kết thúc / chưa tiếp nhận', s.protected)
@@ -880,7 +903,25 @@
                     .join('');
                 invalidWrap.classList.remove('hidden');
             }
-            if (data.valid && data.valid.length) {
+            const hasNew = Array.isArray(data.new_projects) && data.new_projects.length > 0;
+            const hasValid = Array.isArray(data.valid) && data.valid.length > 0;
+            if (hasNew) {
+                document.getElementById('ftnNewCount').textContent = data.new_projects.length;
+                document.getElementById('ftnImportNewBody').innerHTML = data.new_projects
+                    .map(r => `<tr>
+                        <td class="px-3 py-2"><span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">${esc(r.tab || '-')}</span></td>
+                        <td class="px-3 py-2">${r.row}</td>
+                        <td class="px-3 py-2"><div class="font-medium">${esc(r.end_user)}</div><div class="text-[11px] text-gray-500">MST: ${esc(r.tax_code)}</div></td>
+                        <td class="px-3 py-2 font-medium">${esc(r.project_name)}</td>
+                        <td class="px-3 py-2">${esc(r.sales_name)} <span class="text-[11px] text-gray-500">(${esc(r.sales_email)})</span></td>
+                        <td class="px-3 py-2"><strong class="text-indigo-700">${esc(r.new_status)}</strong></td>
+                        <td class="px-3 py-2"><strong class="text-emerald-700">${r.new_expired_date_display}</strong></td>
+                        <td class="px-3 py-2">${esc(r.new_next_step || '-')}</td>
+                    </tr>`)
+                    .join('');
+                newWrap.classList.remove('hidden');
+            }
+            if (hasValid) {
                 document.getElementById('ftnValidCount').textContent = data.valid.length;
                 document.getElementById('ftnImportValidBody').innerHTML = data.valid
                     .map(r => `<tr>
@@ -893,9 +934,11 @@
                     </tr>`)
                     .join('');
                 validWrap.classList.remove('hidden');
+            }
+            if (hasNew || hasValid) {
                 confirmBtn.disabled = false;
             } else {
-                errBox.textContent = 'Không có dòng dự án hợp lệ nào để cập nhật.';
+                errBox.textContent = 'Không có dòng dự án hợp lệ nào để cập nhật hoặc tạo mới.';
                 errBox.classList.remove('hidden');
             }
         }
