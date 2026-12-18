@@ -19,6 +19,8 @@
             </nav>
         </div>
 
+        @include('exchange-rates.partials.periods')
+
         {{-- Header Actions --}}
         <div class="bg-white rounded-lg shadow-sm p-4">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

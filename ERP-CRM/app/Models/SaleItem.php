@@ -110,6 +110,7 @@ class SaleItem extends Model
         'is_liquidation',
         'usd_price',
         'exchange_rate',
+        'config_exchange_rate',
         'discount_rate',
         'import_cost_rate',
         'estimated_cost_usd',
@@ -149,6 +150,7 @@ class SaleItem extends Model
         'is_liquidation' => 'boolean',
         'usd_price' => 'decimal:2',
         'exchange_rate' => 'decimal:2',
+        'config_exchange_rate' => 'decimal:2',
         'discount_rate' => 'decimal:2',
         'import_cost_rate' => 'decimal:2',
         'estimated_cost_usd' => 'decimal:2',
@@ -295,6 +297,38 @@ class SaleItem extends Model
                 $item->product_id = Product::resolveFromText($item->product_name)?->id;
             }
         });
+
+        // Dòng mới chưa có giá USD / tỷ giá: điền tỷ giá cấu hình theo ngày đơn và chụp lại làm tỷ giá chuẩn
+        static::creating(function (SaleItem $item) {
+            if ($item->config_exchange_rate === null && $item->isRateUntouched() && $item->sale) {
+                $rate = $item->sale->pnlConfigRate();
+                if ($rate) {
+                    $item->exchange_rate = $rate;
+                    $item->config_exchange_rate = $rate;
+                }
+            }
+        });
+    }
+
+    /**
+     * Dòng chưa từng điền P&L. Tỷ giá 1 kèm giá > 0 là dòng Sales cố ý nhập giá VND nên không tính.
+     */
+    public function isRateUntouched(): bool
+    {
+        return (float) $this->exchange_rate <= 1 && (float) $this->usd_price <= 0;
+    }
+
+    /**
+     * Tỷ giá chuẩn để đối chiếu: tỷ giá chụp lúc tạo đơn; đơn cũ chưa chụp thì lấy chính tỷ giá đang lưu;
+     * dòng chưa điền P&L thì lấy tỷ giá cấu hình theo ngày đơn.
+     */
+    public function referenceExchangeRate(?float $configRate): ?float
+    {
+        if ($this->config_exchange_rate !== null) {
+            return (float) $this->config_exchange_rate;
+        }
+
+        return $this->isRateUntouched() ? $configRate : (float) $this->exchange_rate;
     }
 
     /**

@@ -1411,6 +1411,18 @@ class Sale extends Model
     public const PNL_NOT_APPROVED_PAYMENT_MESSAGE = 'Đơn hàng chưa được duyệt P&L, chưa thể xác nhận UNC / duyệt ngoại lệ thanh toán.';
 
     /**
+     * Tỷ giá USD cấu hình cho P&L theo ngày đơn. Đơn bán bằng ngoại tệ giữ cách tính cũ nên trả về null.
+     */
+    public function pnlConfigRate(): ?float
+    {
+        if ($this->currency && !$this->currency->is_base) {
+            return null;
+        }
+
+        return ExchangeRatePeriod::pnlRateFor($this->date);
+    }
+
+    /**
      * Check if P&L is editable
      */
     public function isPlEditable(): bool

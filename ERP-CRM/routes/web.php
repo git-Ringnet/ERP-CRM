@@ -710,6 +710,11 @@ Route::middleware(['auth'])->group(function () {
     Route::put('/exchange-rates/{exchangeRate}', [\App\Http\Controllers\ExchangeRateController::class, 'update'])->name('exchange-rates.update');
     Route::post('/exchange-rates/fetch-today', [\App\Http\Controllers\ExchangeRateController::class, 'fetchToday'])->name('exchange-rates.fetch-today');
 
+    // Tỷ giá cấu hình theo tuần / khoảng thời gian (điền vào P&L)
+    Route::post('/exchange-rate-periods', [\App\Http\Controllers\ExchangeRateController::class, 'storePeriod'])->name('exchange-rate-periods.store');
+    Route::put('/exchange-rate-periods/{period}', [\App\Http\Controllers\ExchangeRateController::class, 'updatePeriod'])->name('exchange-rate-periods.update');
+    Route::delete('/exchange-rate-periods/{period}', [\App\Http\Controllers\ExchangeRateController::class, 'destroyPeriod'])->name('exchange-rate-periods.destroy');
+
     // API: Lấy tỷ giá cho AJAX (dùng trong form tạo đơn hàng)
     Route::get('/api/exchange-rate', [\App\Http\Controllers\ExchangeRateController::class, 'getRate'])->name('api.exchange-rate');
 

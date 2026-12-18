@@ -228,6 +228,10 @@
 
     $hasLowMarginWarning = ($marginThreshold !== null) && ($saleMarginPercent < $marginThreshold);
 
+    // Tỷ giá cấu hình theo ngày đơn; dòng đã lưu thì giữ tỷ giá của dòng
+    $pnlConfigRate = $sale->pnlConfigRate();
+    $orderReferenceRate = $sale->items->map(fn ($it) => $it->referenceExchangeRate($pnlConfigRate))->filter(fn ($r) => $r > 1)->first();
+
     // 3. Check Minimum Price compliance for Runrate without CQ (runrate_no_cq)
     $itemsBelowMinPrice = collect();
     $currentExchangeRate = (float) ($sale->exchange_rate ?: 25400);
@@ -703,6 +707,12 @@
             disc: data.discount_rate,
             imp_r: data.import_cost_rate,
             rate: data.exchange_rate,
+            ref_rate: data.ref_rate ?? null,
+            // Tỷ giá điền khác tỷ giá chuẩn của đơn (chỉ xét dòng có giá USD, vì dòng nhập tay VND không dùng tỷ giá)
+            get rateMismatch() {
+                return this.ref_rate !== null && !this.isManualCost
+                    && Math.abs((parseFloat(this.rate) || 0) - this.ref_rate) >= 0.01;
+            },
             cost_price: data.cost_price,
             cost_total: data.cost_total,
             // Giá vốn VND nhập thủ công: dùng khi dòng không có giá USD (không lấy từ bảng giá)
@@ -1705,13 +1715,16 @@
                 <span class="text-xs font-bold text-gray-700 uppercase tracking-wide">
                     <i class="fas fa-dollar-sign text-emerald-600 mr-1"></i> Tỷ giá:
                 </span>
-                <input type="number" id="pnl_global_exchange_rate" value="{{ $sale->exchange_rate ?: 25400 }}" step="any" min="0" placeholder="VD: 25400"
+                <input type="number" id="pnl_global_exchange_rate" value="{{ $orderReferenceRate ?: ($sale->exchange_rate ?: 25400) }}" step="any" min="0" placeholder="VD: 25400"
                        class="text-xs border border-gray-300 rounded-lg px-3 py-1.5 w-24 text-right font-semibold focus:ring-1 focus:ring-emerald-500 bg-white">
                 <button type="button" onclick="applyGlobalExchangeRatePnL()"
                         class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
                         title="Đồng bộ tỷ giá này cho tất cả sản phẩm trong bảng P&L">
                     <i class="fas fa-sync-alt"></i> Đồng bộ
                 </button>
+                @if($orderReferenceRate)
+                    <span class="text-[11px] text-gray-500">Tỷ giá chuẩn của đơn: <strong>{{ number_format($orderReferenceRate, 2) }}</strong></span>
+                @endif
             </div>
         </div>
         <div class="text-[11px] text-gray-500 italic">
@@ -2070,7 +2083,8 @@
                                 usd_price: {{ (float)$item->usd_price > 0 ? $item->usd_price : (($ftnPriceService->isFortinetSupplier($item->supplier_id) && isset($ftnPriceRefs[$item->id])) ? $ftnPriceRefs[$item->id]['price'] : $plPrice) }},
                                 discount_rate: {{ $item->discount_rate ?? 0 }},
                                 import_cost_rate: {{ $item->import_cost_rate ?? 0 }},
-                                exchange_rate: {{ $item->exchange_rate ?: ($sale->exchange_rate ?: 1) }},
+                                exchange_rate: {{ ($pnlEditable && $pnlConfigRate && $item->config_exchange_rate === null && $item->isRateUntouched()) ? $pnlConfigRate : ($item->exchange_rate ?: ($sale->exchange_rate ?: 1)) }},
+                                ref_rate: {{ $item->referenceExchangeRate($pnlConfigRate) ?? 'null' }},
                                 cost_price: {{ $item->cost_price ?: 0 }},
                                 cost_total: {{ $item->cost_total ?: 0 }},
                                 revenue_total: {{ $item->total }},
@@ -2287,6 +2301,11 @@
                                     x-model="rate" @input="calculate()"
                                     class="w-full text-xs p-1 border-gray-300 rounded text-right {{ !$pnlEditable ? 'bg-gray-100' : '' }}"
                                     {{ !$pnlEditable ? 'disabled' : '' }}>
+                                <template x-if="rateMismatch">
+                                    <span class="block mt-0.5 px-1 bg-amber-100 text-amber-800 border border-amber-300 rounded text-[9px] font-bold text-right"
+                                        title="Vẫn lưu được, hệ thống sẽ báo Kế toán"
+                                        x-text="'⚠️ Khác tỷ giá chuẩn ' + formatNumber(ref_rate, 2)"></span>
+                                </template>
                             </td>
 
                             <!-- Giá đầu vào: tính từ USD, hoặc nhập tay VND khi không có giá USD -->

@@ -1621,6 +1621,7 @@ class SaleController extends Controller
                     'cost_price' => $oldItem->cost_price,
                     'usd_price' => $oldItem->usd_price,
                     'exchange_rate' => $oldItem->exchange_rate,
+                    'config_exchange_rate' => $oldItem->config_exchange_rate,
                     'discount_rate' => $oldItem->discount_rate,
                     'import_cost_rate' => $oldItem->import_cost_rate,
                     'estimated_cost_usd' => $oldItem->estimated_cost_usd,
@@ -1820,6 +1821,7 @@ class SaleController extends Controller
                     // Khôi phục & Cập nhật dữ liệu P&L
                     'usd_price' => $getVal('usd_price', 'usd_price', 0),
                     'exchange_rate' => $getVal('exchange_rate', 'exchange_rate', ($exchangeRate ?: 1)),
+                    'config_exchange_rate' => $oldPnl['config_exchange_rate'] ?? null,
                     'discount_rate' => $getVal('discount_rate', 'discount_rate', 0),
                     'import_cost_rate' => $getVal('import_cost_rate', 'import_cost_rate', 0),
                     'estimated_cost_usd' => $oldPnl['estimated_cost_usd'] ?? 0,
@@ -2912,6 +2914,9 @@ class SaleController extends Controller
                 $sale->bank_guarantee_note = $sale->has_bank_guarantee ? ($validated['bank_guarantee_note'] ?? null) : null;
             }
 
+            $pnlConfigRate = $sale->pnlConfigRate();
+            $rateDeviations = [];
+
             foreach ($validated['items'] as $itemData) {
                 $item = SaleItem::where('id', $itemData['id'])->where('sale_id', $sale->id)->firstOrFail();
 
@@ -3012,8 +3017,21 @@ class SaleController extends Controller
                     $itemData['product_name'] = $newName;
                 }
 
+                // Chụp tỷ giá chuẩn của dòng; điền khác thì vẫn lưu nhưng báo Kế toán (mỗi lần đổi báo 1 lần)
+                $referenceRate = $item->referenceExchangeRate($pnlConfigRate);
+                $itemData['config_exchange_rate'] = $referenceRate;
+                $newRate = round((float) $itemData['exchange_rate'], 2);
+                $alreadyReported = (float) $item->usd_price > 0 && abs($newRate - (float) $item->exchange_rate) < 0.01;
+                if ($referenceRate && (float) $itemData['usd_price'] > 0
+                    && abs($newRate - $referenceRate) >= 0.01 && !$alreadyReported) {
+                    $rateDeviations[] = ($item->product->code ?? $item->product_name) . ': '
+                        . number_format($newRate, 2) . ' (chuẩn ' . number_format($referenceRate, 2) . ')';
+                }
+
                 $item->update($itemData);
             }
+
+            $this->notifyAccountantsOfRateDeviation($sale, $rateDeviations);
 
             // Xử lý upload file đính kèm P&L
             $this->handlePnlAttachmentsUpload($request, $sale);
@@ -3266,6 +3284,36 @@ class SaleController extends Controller
                 'trace' => $e->getTraceAsString(),
             ]);
             return back()->with('error', 'Lỗi khi cập nhật P&L: ' . $e->getMessage())->withFragment('pnl');
+        }
+    }
+
+    /**
+     * Báo Kế toán khi tỷ giá điền trên P&L khác tỷ giá chuẩn của đơn.
+     */
+    private function notifyAccountantsOfRateDeviation(Sale $sale, array $deviations): void
+    {
+        if (empty($deviations)) {
+            return;
+        }
+
+        $lines = implode('; ', array_slice($deviations, 0, 3));
+        if (count($deviations) > 3) {
+            $lines .= '; và ' . (count($deviations) - 3) . ' dòng khác';
+        }
+
+        $accountants = User::whereHas('roles', fn ($q) => $q->where('slug', 'accountant'))
+            ->where('id', '!=', auth()->id())
+            ->get();
+        foreach ($accountants as $accountant) {
+            Notification::create([
+                'user_id' => $accountant->id,
+                'type'    => 'pnl_rate_deviation',
+                'title'   => 'Tỷ giá P&L khác tỷ giá cấu hình',
+                'message' => (auth()->user()->name ?? 'Sales') . " điền tỷ giá khác trên P&L đơn {$sale->code}: {$lines}.",
+                'link'    => route('sales.show', $sale->id) . '#pnl',
+                'icon'    => 'fas fa-exclamation-triangle',
+                'color'   => 'orange',
+            ]);
         }
     }
 
