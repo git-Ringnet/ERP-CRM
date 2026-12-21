@@ -269,6 +269,47 @@ class ProductItem extends Model
     }
 
     /**
+     * Điều kiện SQL "thiết bị nhập từ PO đặt cho đơn bán thỏa $saleSql" (đơn bán: src_s, yêu cầu đặt hàng: src_sor).
+     * Đi qua yêu cầu đặt hàng của đúng dòng PO đã nhận thiết bị; PO cũ gắn thẳng đơn bán thì dùng đơn đó.
+     */
+    private static function orderedForSql(string $table, string $requestSql, string $directSql): string
+    {
+        $match = str_replace(['product_items.', 'cq_poi.'], [$table . '.', 'src_poi.'], self::PO_ITEM_MATCH_SQL);
+
+        return "(EXISTS (SELECT 1 FROM imports src_i
+                JOIN purchase_order_items src_poi ON src_poi.purchase_order_id = src_i.reference_id
+                JOIN sale_order_request_items src_sori ON src_sori.id = src_poi.sale_order_request_item_id
+                JOIN sale_order_requests src_sor ON src_sor.id = src_sori.sale_order_request_id
+                JOIN sales src_s ON src_s.id = src_sor.sale_id
+                WHERE src_i.id = {$table}.import_id AND src_i.reference_type = 'purchase_order' AND {$requestSql} AND {$match})
+            OR EXISTS (SELECT 1 FROM imports src_i
+                JOIN purchase_orders src_po ON src_po.id = src_i.reference_id
+                JOIN sales src_s ON src_s.id = src_po.sale_id
+                WHERE src_i.id = {$table}.import_id AND src_i.reference_type = 'purchase_order' AND {$directSql}))";
+    }
+
+    /**
+     * Hàng của một Sales: đặt cho đơn của Sales đó (người tạo yêu cầu đặt hàng / phụ trách đơn) hoặc Sales đang giữ.
+     *
+     * @return array{0: string, 1: array} SQL và tham số, dùng cho whereRaw
+     */
+    public static function salesFilterSql(int $userId, string $table = 'product_items'): array
+    {
+        $ordered = self::orderedForSql($table, '(src_sor.created_by = ? OR src_s.user_id = ?)', 'src_s.user_id = ?');
+
+        // Người giữ được lưu theo tên
+        return ["({$table}.borrower = (SELECT name FROM users WHERE id = ?) OR {$ordered})", [$userId, $userId, $userId, $userId]];
+    }
+
+    /**
+     * Hàng đặt cho một dự án. Trả về SQL và tham số như salesFilterSql.
+     */
+    public static function projectFilterSql(int $projectId, string $table = 'product_items'): array
+    {
+        return [self::orderedForSql($table, 'src_s.project_id = ?', 'src_s.project_id = ?'), [$projectId, $projectId]];
+    }
+
+    /**
      * Thiết bị khoá CQ (cho bất kỳ đơn nào, hoặc cho đúng $saleId).
      */
     public function scopeCqLocked($query, ?int $saleId = null)

@@ -9,6 +9,8 @@ use App\Models\PurchaseOrder;
 use App\Models\Currency;
 use App\Models\InventoryCustomColumn;
 use App\Services\InventoryService;
+use App\Services\InventoryStockFilter;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -34,174 +36,53 @@ class InventoryController extends Controller
             $currentUser->department === 'Warehouse'
         );
 
+        // Gom theo Số PO: Số PO sửa riêng của thiết bị -> Số PO trên phiếu nhập (quản trị viên có thể sửa) -> PO liên kết -> từng phiếu nhập
+        $poKeySql = "COALESCE(NULLIF(UPPER(TRIM(product_items.po_code)), ''), NULLIF(UPPER(TRIM(inventory_imports.po_code)), ''), UPPER(TRIM(inventory_pos.code)), CONCAT('IMP-', product_items.import_id))";
+
         // --- 1. Query Detail Lists for the 3 new tabs (Stocking, Project, R & NFR) ---
-        $itemsBaseQuery = ProductItem::with([
-            'product', 
-            'warehouse', 
-            'import.supplier',
-            'import.items',
-            'import.purchaseOrder.supplier',
-            'import.purchaseOrder.currency',
-            'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.creator', 
-            'import.purchaseOrder.sale.project'
-        ])
-        ->leftJoin('imports as inventory_imports', 'product_items.import_id', '=', 'inventory_imports.id')
-        ->leftJoin('purchase_orders as inventory_pos', function ($join) {
-            $join->on('inventory_pos.id', '=', 'inventory_imports.reference_id')
-                ->where('inventory_imports.reference_type', '=', 'purchase_order');
-        })
-        ->select(
-            'product_items.product_id',
-            // Several inbound batches belonging to the same PO are one
-            // operational stock row.  Keep one representative import only
-            // for loading the PO/vendor relations shown by the table.
-            DB::raw('MAX(product_items.import_id) as import_id'),
-            'product_items.warehouse_id',
-            DB::raw('SUM(product_items.quantity) as quantity'),
-            DB::raw('MAX(product_items.cost_usd) as cost_usd'),
-            DB::raw('GROUP_CONCAT(product_items.sku ORDER BY product_items.sku SEPARATOR ", ") as sku'),
-            DB::raw('GROUP_CONCAT(product_items.id) as item_ids'),
-            // id::S/N từng thiết bị, cho popup sửa Số PO riêng từng S/N
-            DB::raw("GROUP_CONCAT(CONCAT(product_items.id, '::', product_items.sku) ORDER BY product_items.sku SEPARATOR '||') as item_serial_pairs"),
-            // Mọi thiết bị trong dòng có cùng Số PO hiển thị (là khoá gom), lấy để accessor purchase_order_code dùng
-            DB::raw('MAX(product_items.po_code) as po_code'),
-            // One operational row per product / inbound lot / warehouse. The
-            // borrower is deliberately aggregated instead of becoming part of
-            // the grouping key, otherwise one PO is fragmented into many rows.
-            DB::raw("GROUP_CONCAT(CONCAT(COALESCE(NULLIF(product_items.borrower, ''), '__unallocated__'), '||', product_items.quantity) SEPARATOR ',') as borrower_allocations"),
-            DB::raw('MAX(product_items.comments) as comments'),
-            DB::raw('MAX(product_items.custom_fields) as custom_fields'),
-            DB::raw('MAX(product_items.updated_at) as updated_at')
-        )
+        // Chỉ gồm bảng, bộ lọc và khoá gom. Cột nặng (S/N, ghi chú) chỉ đọc cho các dòng của trang đang xem,
+        // xem stockGroups() và stockGroupPage().
+        $itemsBaseQuery = InventoryStockFilter::joinSources(ProductItem::query())
         ->where('product_items.status', ProductItem::STATUS_IN_STOCK)
         ->groupBy(
             'product_items.product_id',
             'product_items.warehouse_id',
-            // Gom theo Số PO: Số PO sửa riêng của thiết bị -> Số PO trên phiếu nhập (quản trị viên có thể sửa) -> PO liên kết -> từng phiếu nhập
-            DB::raw("COALESCE(NULLIF(UPPER(TRIM(product_items.po_code)), ''), NULLIF(UPPER(TRIM(inventory_imports.po_code)), ''), UPPER(TRIM(inventory_pos.code)), CONCAT('IMP-', product_items.import_id))")
+            DB::raw($poKeySql)
         );
 
-        // Filter by warehouse for detail lists
-        if ($request->filled('warehouse_id')) {
-            $itemsBaseQuery->where('product_items.warehouse_id', $request->warehouse_id);
-        }
-
-        // Operational filters: allow warehouse staff to narrow stock by the
-        // commercial source of the item, not only by product name.
-        if ($request->filled('vendor_id')) {
-            $vendorId = $request->vendor_id;
-            $itemsBaseQuery->whereHas('import', function ($query) use ($vendorId) {
-                $query->where('supplier_id', $vendorId)
-                    ->orWhereHas('purchaseOrder', fn ($po) => $po->where('supplier_id', $vendorId));
-            });
-        }
-
-        if ($request->filled('po_code')) {
-            $poCode = $request->po_code;
-            $itemsBaseQuery->where(function ($query) use ($poCode) {
-                $query->where('product_items.po_code', 'like', "%{$poCode}%")
-                    ->orWhere('inventory_imports.po_code', 'like', "%{$poCode}%")
-                    ->orWhere('inventory_pos.code', 'like', "%{$poCode}%");
-            });
-        }
-
-        if ($request->filled('sales_id')) {
-            $salesId = $request->sales_id;
-            $itemsBaseQuery->where(function ($query) use ($salesId) {
-                $query->whereHas('import.purchaseOrder.sale', fn ($sale) => $sale->where('user_id', $salesId))
-                    ->orWhereHas('import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest', fn ($requestQuery) => $requestQuery->where('created_by', $salesId));
-            });
-        }
-
-        if ($request->filled('project_id')) {
-            $projectId = $request->project_id;
-            $itemsBaseQuery->whereHas('import.purchaseOrder.sale', fn ($sale) => $sale->where('project_id', $projectId));
-        }
-
-        // Filter by search for detail lists (searches across all visible attributes)
-        if ($request->filled('search')) {
-            $search = $request->search;
-            $itemsBaseQuery->where(function ($q) use ($search) {
-                $q->whereHas('product', function ($pQ) use ($search) {
-                    $pQ->where('name', 'like', "%{$search}%")
-                       ->orWhere('code', 'like', "%{$search}%");
-                })
-                ->orWhere('sku', 'like', "%{$search}%")
-                ->orWhere('borrower', 'like', "%{$search}%")
-                ->orWhere('comments', 'like', "%{$search}%")
-                // Số PO hiển thị có thể là mã ghi trên phiếu nhập (VD hàng tồn nhập từ Excel: "FTN STOCK")
-                ->orWhere('product_items.po_code', 'like', "%{$search}%")
-                ->orWhere('inventory_imports.po_code', 'like', "%{$search}%")
-                ->orWhere('inventory_imports.code', 'like', "%{$search}%")
-                ->orWhereHas('import.supplier', function ($supQ) use ($search) {
-                    $supQ->where('name', 'like', "%{$search}%")
-                         ->orWhere('code', 'like', "%{$search}%");
-                })
-                ->orWhereHas('import.purchaseOrder.supplier', function ($supQ) use ($search) {
-                    $supQ->where('name', 'like', "%{$search}%")
-                         ->orWhere('code', 'like', "%{$search}%");
-                })
-                ->orWhereHas('import.purchaseOrder', function ($poQ) use ($search) {
-                    $poQ->where('code', 'like', "%{$search}%")
-                        ->orWhereHas('sale', function ($sQ) use ($search) {
-                            $sQ->where('customer_name', 'like', "%{$search}%")
-                               ->orWhereHas('project', function ($projQ) use ($search) {
-                                   $projQ->where('name', 'like', "%{$search}%");
-                               });
-                        })
-                        ->orWhereHas('creator', function ($uQ) use ($search) {
-                            $uQ->where('name', 'like', "%{$search}%");
-                        });
-                })
-                ->orWhereHas('import.purchaseOrder.items.saleOrderRequestItem', function ($soriQ) use ($search) {
-                    $soriQ->where('eu_name_mst', 'like', "%{$search}%")
-                          ->orWhereHas('saleOrderRequest.creator', function ($uQ) use ($search) {
-                              $uQ->where('name', 'like', "%{$search}%");
-                          });
-                });
-            });
-        }
+        InventoryStockFilter::apply($itemsBaseQuery, $request->all());
 
         // Resolve warehouse IDs
-        $projectWarehouseId = Warehouse::where('code', 'WH_PROJECT')->value('id');
-        $runrateWarehouseId = Warehouse::where('code', 'WH_RUNRATE')->value('id');
-        $licenseWarehouseId = Warehouse::where('code', 'WH_LICENSE')->value('id');
-        $rmodelWarehouseId = Warehouse::where('code', 'WH_WARRANTY')->value('id');
+        $warehouseIds = Warehouse::whereIn('code', ['WH_PROJECT', 'WH_RUNRATE', 'WH_LICENSE', 'WH_WARRANTY'])->pluck('id', 'code');
+        $runrateWarehouseId = $warehouseIds->get('WH_RUNRATE');
+        $tabWarehouseIds = [
+            'project' => $warehouseIds->get('WH_PROJECT'),
+            'runrate' => $runrateWarehouseId,
+            'license' => $warehouseIds->get('WH_LICENSE'),
+            'rmodel' => $warehouseIds->get('WH_WARRANTY'),
+        ];
 
-        // Clone queries for separate lists
-        $projectQuery = (clone $itemsBaseQuery)->where('product_items.warehouse_id', $projectWarehouseId);
-        $runrateQuery = (clone $itemsBaseQuery)->where('product_items.warehouse_id', $runrateWarehouseId);
-        $licenseQuery = (clone $itemsBaseQuery)->where('product_items.warehouse_id', $licenseWarehouseId);
-        $rmodelQuery = (clone $itemsBaseQuery)->where('product_items.warehouse_id', $rmodelWarehouseId);
+        // Quét kho một lần cho cả 4 tab: số dòng từng tab, tổng hợp và phân trang đều lấy từ đây
+        $groupsByWarehouse = $this->stockGroups($itemsBaseQuery, $poKeySql, array_values(array_filter($tabWarehouseIds)));
+        $tabGroups = array_map(fn ($id) => $id ? $groupsByWarehouse->get($id, new EloquentCollection()) : new EloquentCollection(), $tabWarehouseIds);
+        $tabCounts = array_map(fn ($groups) => $groups->count(), $tabGroups);
 
         $activeTab = $request->get('tab', 'runrate');
+        $runrateView = $request->get('runrate_view', 'model') === 'po' ? 'po' : 'model';
+        if ($runrateView === 'model') {
+            // Số trên tab khớp với bảng sẽ mở ra: đếm theo model thay vì theo PO
+            $tabCounts['runrate'] = $tabGroups['runrate']->pluck('product_id')->unique()->count();
+        }
 
         // A stock search can match a different warehouse category from the
         // one the user happened to be viewing.  Keep the selected tab when it
         // has data, but switch to the first matching category when it does
         // not, so a valid result is never presented as an empty list.
         $autoSelectedTab = null;
-        $shouldAutoSelectTab = $request->boolean('auto_switch_tab');
 
-        $tabQueries = [
-            'project' => $projectQuery,
-            'runrate' => $runrateQuery,
-            'license' => $licenseQuery,
-            'rmodel' => $rmodelQuery,
-        ];
-
-        if ($shouldAutoSelectTab && isset($tabQueries[$activeTab])) {
-            $currentTabHasResults = (clone $tabQueries[$activeTab])->limit(1)->get()->isNotEmpty();
-
-            if (!$currentTabHasResults) {
-                foreach (['project', 'runrate', 'license', 'rmodel'] as $tab) {
-                    if ((clone $tabQueries[$tab])->limit(1)->get()->isNotEmpty()) {
-                        $autoSelectedTab = $tab;
-                        $activeTab = $tab;
-                        break;
-                    }
-                }
-            }
+        if ($request->boolean('auto_switch_tab') && isset($tabCounts[$activeTab]) && $tabCounts[$activeTab] === 0) {
+            $autoSelectedTab = array_key_first(array_filter($tabCounts));
+            $activeTab = $autoSelectedTab ?? $activeTab;
         }
 
         if ($autoSelectedTab) {
@@ -217,22 +98,14 @@ class InventoryController extends Controller
 
         $autoSelectedTab = session('inventory_auto_selected_tab');
 
-        // Paginate separate lists
-        $projectItems = $activeTab === 'project' 
-            ? (clone $projectQuery)->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_project')
-            : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'page_project']);
-
-        $runrateItems = $activeTab === 'runrate' 
-            ? (clone $runrateQuery)->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_runrate')
-            : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'page_runrate']);
-
-        $licenseItems = $activeTab === 'license' 
-            ? (clone $licenseQuery)->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_license')
-            : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'page_license']);
-
-        $rmodelItems = $activeTab === 'rmodel' 
-            ? (clone $rmodelQuery)->orderBy('updated_at', 'desc')->paginate(20, ['*'], 'page_rmodel')
-            : new \Illuminate\Pagination\LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url(), 'query' => $request->query(), 'pageName' => 'page_rmodel']);
+        // Paginate separate lists (chỉ tab đang xem; runrate xem theo model dùng danh sách riêng ở dưới)
+        $showRunrateModel = $activeTab === 'runrate' && $runrateView === 'model' && $runrateWarehouseId;
+        $paginators = [];
+        foreach (array_keys($tabWarehouseIds) as $tab) {
+            $groups = $activeTab === $tab && !$showRunrateModel ? $tabGroups[$tab] : collect();
+            $paginators[$tab] = $this->stockGroupPage($request, $itemsBaseQuery, $poKeySql, $groups, 'page_' . $tab);
+        }
+        ['project' => $projectItems, 'runrate' => $runrateItems, 'license' => $licenseItems, 'rmodel' => $rmodelItems] = $paginators;
 
         // Keep each visible page scannable. Project stock is arranged by its
         // commercial chain (project / Sales Order / PO); the other stock tabs
@@ -281,7 +154,6 @@ class InventoryController extends Controller
 
         // Hàng runrate xem theo model: gộp mọi PO của cùng model, hiển thị Tổng tồn / Đã giữ / Khả dụng.
         // Chế độ "Theo PO" (danh sách chi tiết ở trên) vẫn giữ để xem PO, S/N.
-        $runrateView = $request->get('runrate_view', 'model') === 'po' ? 'po' : 'model';
         $runrateModelRows = null;
         $filteredSummary = [
             'total_rows' => 0,
@@ -292,10 +164,15 @@ class InventoryController extends Controller
             'total_import_vnd' => 0.0,
         ];
 
-        if ($activeTab === 'runrate' && $runrateView === 'model' && $runrateWarehouseId) {
+        if ($showRunrateModel) {
             [$runrateModelRows, $filteredSummary] = $this->runrateModelSummary($request, $runrateWarehouseId);
-        } elseif (isset($tabQueries[$activeTab])) {
-            $allFilteredRows = (clone $tabQueries[$activeTab])->get();
+            $tabCounts['runrate'] = $filteredSummary['total_rows'];
+        } elseif (isset($tabGroups[$activeTab])) {
+            // Chỉ nạp phần cần để tính giá nhập
+            $allFilteredRows = $tabGroups[$activeTab]->load([
+                'import.items:id,import_id,product_id,cost,warehouse_price',
+                'import.purchaseOrder.items:id,purchase_order_id,product_id,unit_price',
+            ]);
             $filteredSummary['total_rows'] = $allFilteredRows->count();
             foreach ($allFilteredRows as $row) {
                 $qty = (int) $row->quantity;
@@ -321,14 +198,23 @@ class InventoryController extends Controller
         $warehouses = Warehouse::active()->get();
         $vendors = \App\Models\Supplier::orderBy('name')->get(['id', 'name', 'code']);
         $salesUsers = \App\Models\User::where('status', 'active')->orderBy('name')->get(['id', 'name', 'employee_code']);
-        $projects = \App\Models\Project::orderByDesc('updated_at')->limit(300)->get(['id', 'code', 'name']);
-
-        $tabCounts = [
-            'project' => (clone $projectQuery)->get()->count(),
-            'runrate' => (clone $runrateQuery)->get()->count(),
-            'license' => (clone $licenseQuery)->get()->count(),
-            'rmodel'  => (clone $rmodelQuery)->get()->count(),
-        ];
+        // Chỉ liệt kê dự án đang có hàng trong kho (và dự án đang lọc)
+        $stockedOrders = fn () => DB::table('product_items as pi')
+            ->join('imports as i', fn ($join) => $join->on('i.id', '=', 'pi.import_id')->where('i.reference_type', 'purchase_order'))
+            ->where('pi.status', ProductItem::STATUS_IN_STOCK);
+        $projectIds = $stockedOrders()
+            ->join('purchase_order_items as poi', fn ($join) => $join->on('poi.purchase_order_id', '=', 'i.reference_id')->on('poi.product_id', '=', 'pi.product_id'))
+            ->join('sale_order_request_items as sori', 'sori.id', '=', 'poi.sale_order_request_item_id')
+            ->join('sale_order_requests as sor', 'sor.id', '=', 'sori.sale_order_request_id')
+            ->join('sales as s', 's.id', '=', 'sor.sale_id')
+            ->whereNotNull('s.project_id')->distinct()->pluck('s.project_id')
+            ->merge($stockedOrders()
+                ->join('purchase_orders as po', 'po.id', '=', 'i.reference_id')
+                ->join('sales as s', 's.id', '=', 'po.sale_id')
+                ->whereNotNull('s.project_id')->distinct()->pluck('s.project_id'))
+            ->push((int) $request->project_id)
+            ->unique();
+        $projects = \App\Models\Project::whereIn('id', $projectIds)->orderBy('name')->get(['id', 'code', 'name']);
 
         return view('inventory.index', compact(
             'projectItems', 
@@ -351,6 +237,102 @@ class InventoryController extends Controller
             'runrateModelRows',
             'filteredSummary'
         ));
+    }
+
+    /**
+     * Các dòng tồn kho (sản phẩm / kho / Số PO) khớp bộ lọc, chỉ gồm cột nhẹ, nhóm theo kho và đã sắp thứ tự.
+     *
+     * Không đọc S/N, ghi chú ở đây: có lô license ghi cả danh sách S/N (hơn 30.000 ký tự) vào từng thiết bị,
+     * đọc hết cho cả kho mất cả giây.
+     */
+    private function stockGroups($baseQuery, string $poKeySql, array $warehouseIds): \Illuminate\Support\Collection
+    {
+        return (clone $baseQuery)
+            ->whereIn('product_items.warehouse_id', $warehouseIds)
+            ->select(
+                'product_items.product_id',
+                'product_items.warehouse_id',
+                DB::raw("MIN({$poKeySql}) as stock_po_key"),
+                DB::raw('MAX(product_items.import_id) as import_id'),
+                DB::raw('SUM(product_items.quantity) as quantity'),
+                DB::raw('MAX(product_items.cost_usd) as cost_usd'),
+                DB::raw('MAX(product_items.updated_at) as updated_at')
+            )
+            // Thêm khoá phụ để các dòng cùng thời điểm cập nhật không đổi chỗ giữa các trang
+            ->orderByDesc('updated_at')
+            ->orderBy('product_items.product_id')
+            ->orderBy('stock_po_key')
+            ->get()
+            ->groupBy('warehouse_id');
+    }
+
+    /**
+     * Trang hiện tại của danh sách tồn kho, kèm đầy đủ S/N, ghi chú, người giữ và các liên kết PO / đơn bán.
+     */
+    private function stockGroupPage(Request $request, $baseQuery, string $poKeySql, \Illuminate\Support\Collection $groups, string $pageName): \Illuminate\Pagination\LengthAwarePaginator
+    {
+        $perPage = 20;
+        $page = $groups->isEmpty() ? 1 : \Illuminate\Pagination\Paginator::resolveCurrentPage($pageName);
+        $pageGroups = $groups->forPage($page, $perPage);
+        $items = collect();
+
+        if ($pageGroups->isNotEmpty()) {
+            $items = (clone $baseQuery)
+                ->with([
+                    'product',
+                    'warehouse',
+                    'import.supplier',
+                    'import.items',
+                    'import.purchaseOrder.supplier',
+                    'import.purchaseOrder.currency',
+                    'import.purchaseOrder.creator',
+                    'import.purchaseOrder.items.saleOrderRequestItem.saleItem',
+                    'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.creator',
+                    'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.sale.project',
+                    'import.purchaseOrder.sale.project',
+                    'import.purchaseOrder.sale.user',
+                ])
+                ->select(
+                    'product_items.product_id',
+                    // Several inbound batches belonging to the same PO are one
+                    // operational stock row.  Keep one representative import only
+                    // for loading the PO/vendor relations shown by the table.
+                    DB::raw('MAX(product_items.import_id) as import_id'),
+                    'product_items.warehouse_id',
+                    DB::raw('SUM(product_items.quantity) as quantity'),
+                    DB::raw('MAX(product_items.cost_usd) as cost_usd'),
+                    DB::raw('GROUP_CONCAT(product_items.sku ORDER BY product_items.sku SEPARATOR ", ") as sku'),
+                    DB::raw('GROUP_CONCAT(product_items.id) as item_ids'),
+                    // id::S/N từng thiết bị, cho popup sửa Số PO riêng từng S/N
+                    DB::raw("GROUP_CONCAT(CONCAT(product_items.id, '::', product_items.sku) ORDER BY product_items.sku SEPARATOR '||') as item_serial_pairs"),
+                    // Mọi thiết bị trong dòng có cùng Số PO hiển thị (là khoá gom), lấy để accessor purchase_order_code dùng
+                    DB::raw('MAX(product_items.po_code) as po_code'),
+                    // One operational row per product / inbound lot / warehouse. The
+                    // borrower is deliberately aggregated instead of becoming part of
+                    // the grouping key, otherwise one PO is fragmented into many rows.
+                    DB::raw("GROUP_CONCAT(CONCAT(COALESCE(NULLIF(product_items.borrower, ''), '__unallocated__'), '||', product_items.quantity) SEPARATOR ',') as borrower_allocations"),
+                    DB::raw('MAX(product_items.comments) as comments'),
+                    DB::raw('MAX(product_items.custom_fields) as custom_fields'),
+                    DB::raw('MAX(product_items.updated_at) as updated_at')
+                )
+                ->where('product_items.warehouse_id', $pageGroups->first()->warehouse_id)
+                ->whereIn('product_items.product_id', $pageGroups->pluck('product_id')->unique()->values())
+                ->where(function ($query) use ($pageGroups, $poKeySql) {
+                    foreach ($pageGroups as $group) {
+                        // <=> vì khoá là NULL khi thiết bị không có cả Số PO lẫn phiếu nhập
+                        $query->orWhereRaw("(product_items.product_id = ? AND {$poKeySql} <=> ?)", [$group->product_id, $group->stock_po_key]);
+                    }
+                })
+                ->orderByDesc('updated_at')
+                ->orderBy('product_items.product_id')
+                ->orderByRaw("MIN({$poKeySql})")
+                ->get();
+        }
+
+        return new \Illuminate\Pagination\LengthAwarePaginator($items, $groups->count(), $perPage, $page, [
+            'path' => $request->url(),
+            'pageName' => $pageName,
+        ]);
     }
 
     /**
@@ -406,23 +388,16 @@ class InventoryController extends Controller
             })
             ->where('pi.warehouse_id', $runrateWarehouseId)
             ->where('pi.status', ProductItem::STATUS_IN_STOCK)
-            ->when($request->filled('search'), function ($q) use ($request) {
-                $term = '%' . $request->search . '%';
-                $q->where(fn ($w) => $w->where('p.code', 'like', $term)
-                    ->orWhere('p.name', 'like', $term)
-                    ->orWhere('pi.sku', 'like', $term)
-                    ->orWhere('pi.borrower', 'like', $term)
-                    ->orWhere('pi.po_code', 'like', $term)
-                    ->orWhere('i.po_code', 'like', $term)
-                    ->orWhere('po.code', 'like', $term));
-            })
+            ->when($request->filled('search'), fn ($q) => InventoryStockFilter::searchModel($q, $request->search))
             ->when($request->filled('po_code'), function ($q) use ($request) {
                 $term = '%' . $request->po_code . '%';
                 $q->where(fn ($w) => $w->where('pi.po_code', 'like', $term)->orWhere('i.po_code', 'like', $term)->orWhere('po.code', 'like', $term));
             })
             ->when($request->filled('vendor_id'), function ($q) use ($request) {
                 $q->where(fn ($w) => $w->where('i.supplier_id', $request->vendor_id)->orWhere('po.supplier_id', $request->vendor_id));
-            });
+            })
+            ->when($request->filled('sales_id'), fn ($q) => $q->whereRaw(...ProductItem::salesFilterSql((int) $request->sales_id, 'pi')))
+            ->when($request->filled('project_id'), fn ($q) => $q->whereRaw(...ProductItem::projectFilterSql((int) $request->project_id, 'pi')));
 
         $poPriceExpr = "(SELECT x.unit_price FROM purchase_order_items x WHERE x.purchase_order_id = po.id AND x.product_id = pi.product_id AND x.unit_price > 0 ORDER BY x.id LIMIT 1)";
         $importPriceExpr = "(SELECT COALESCE(NULLIF(ii.cost, 0), ii.warehouse_price, 0) FROM import_items ii WHERE ii.import_id = pi.import_id AND ii.product_id = pi.product_id LIMIT 1)";
@@ -441,7 +416,21 @@ class InventoryController extends Controller
                 DB::raw('COUNT(DISTINCT p.id) as total_rows'),
                 DB::raw('COALESCE(SUM(pi.quantity), 0) as total_quantity'),
                 DB::raw("COALESCE({$heldQty}, 0) as total_held_qty"),
-                DB::raw("COALESCE({$cqQty}, 0) as total_cq_qty"),
+                DB::raw("COALESCE({$cqQty}, 0) as total_cq_qty")
+            )
+            ->first();
+
+        // Giá nhập giống nhau cho mọi thiết bị cùng sản phẩm / phiếu nhập / giá USD riêng: gom lại rồi mới tính giá,
+        // khỏi chạy các truy vấn con lấy giá cho từng thiết bị
+        $priceGroups = $base()
+            ->groupBy('pi.product_id', 'pi.import_id', 'pi.cost_usd')
+            ->select('pi.product_id', 'pi.import_id', 'pi.cost_usd', DB::raw('SUM(pi.quantity) as quantity'));
+        $importTotals = DB::query()->fromSub($priceGroups, 'pi')
+            ->leftJoin('imports as i', 'i.id', '=', 'pi.import_id')
+            ->leftJoin('purchase_orders as po', function ($join) {
+                $join->on('po.id', '=', 'i.reference_id')->where('i.reference_type', '=', 'purchase_order');
+            })
+            ->select(
                 DB::raw("COALESCE(SUM(CASE WHEN {$isUsdExpr} THEN pi.quantity * {$unitPriceExpr} ELSE 0 END), 0) as total_import_usd"),
                 DB::raw("COALESCE(SUM(CASE WHEN NOT {$isUsdExpr} THEN pi.quantity * {$unitPriceExpr} ELSE 0 END), 0) as total_import_vnd")
             )
@@ -452,11 +441,31 @@ class InventoryController extends Controller
             'total_quantity' => (int) ($allMatchingSummary->total_quantity ?? 0),
             'total_held_qty' => (int) ($allMatchingSummary->total_held_qty ?? 0),
             'total_available_qty' => (int) ($allMatchingSummary->total_quantity ?? 0) - (int) ($allMatchingSummary->total_held_qty ?? 0) - (int) ($allMatchingSummary->total_cq_qty ?? 0),
-            'total_import_usd' => (float) ($allMatchingSummary->total_import_usd ?? 0),
-            'total_import_vnd' => (float) ($allMatchingSummary->total_import_vnd ?? 0),
+            'total_import_usd' => (float) ($importTotals->total_import_usd ?? 0),
+            'total_import_vnd' => (float) ($importTotals->total_import_vnd ?? 0),
         ];
 
-        $rows = $base()
+        // Chọn 20 model của trang trước, rồi mới tính giữ / CQ / giá cho riêng các model đó
+        $pageName = 'page_runrate_model';
+        $page = \Illuminate\Pagination\Paginator::resolveCurrentPage($pageName);
+        $productIds = $base()
+            ->groupBy('p.id', 'p.code')
+            ->orderBy('p.code')
+            ->forPage($page, 20)
+            ->pluck('p.id')
+            ->all();
+
+        $rows = new \Illuminate\Pagination\LengthAwarePaginator(collect(), $summary['total_rows'], 20, $page, [
+            'path' => $request->url(),
+            'pageName' => $pageName,
+        ]);
+        $rows->withQueryString();
+        if (empty($productIds)) {
+            return [$rows, $summary];
+        }
+
+        $rows->setCollection($base()
+            ->whereIn('pi.product_id', $productIds)
             ->groupBy('p.id', 'p.code', 'p.name')
             ->select(
                 'p.id as product_id',
@@ -471,13 +480,7 @@ class InventoryController extends Controller
                 DB::raw("AVG(CASE WHEN NOT {$isUsdExpr} THEN NULLIF({$unitPriceExpr}, 0) END) as avg_import_vnd")
             )
             ->orderBy('p.code')
-            ->paginate(20, ['*'], 'page_runrate_model')
-            ->withQueryString();
-
-        $productIds = $rows->getCollection()->pluck('product_id')->all();
-        if (empty($productIds)) {
-            return [$rows, $summary];
-        }
+            ->get());
 
         // Tính PO từng dòng ở truy vấn con rồi mới gom: ONLY_FULL_GROUP_BY không nhận GROUP BY theo biểu thức COALESCE
         $perItem = $base()->whereIn('pi.product_id', $productIds)
@@ -597,7 +600,7 @@ class InventoryController extends Controller
     {
         $this->authorize('export', Inventory::class);
 
-        $filters = $request->only(['warehouse_id', 'product_id', 'tab', 'search']);
+        $filters = $request->only(['warehouse_id', 'product_id', 'tab', 'search', 'vendor_id', 'po_code', 'sales_id', 'project_id', 'runrate_view']);
         
         $tab = $filters['tab'] ?? 'runrate';
         $tabLabel = match($tab) {

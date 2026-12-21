@@ -118,11 +118,24 @@ class Currency extends Model
         return static::base()->first();
     }
 
+    private const BASE_ID_KEY = 'currency.base_id';
+
+    protected static function booted(): void
+    {
+        $forget = fn () => app()->forgetInstance(self::BASE_ID_KEY);
+        static::saved($forget);
+        static::deleted($forget);
+    }
+
     /**
-     * Cache: lấy VND ID
+     * Lấy VND ID, nhớ trong phạm vi một request (một trang danh sách có thể hỏi hàng trăm lần)
      */
     public static function getBaseCurrencyId(): ?int
     {
-        return static::base()->value('id');
+        if (!app()->bound(self::BASE_ID_KEY)) {
+            app()->scoped(self::BASE_ID_KEY, fn () => static::base()->value('id'));
+        }
+
+        return app(self::BASE_ID_KEY);
     }
 }

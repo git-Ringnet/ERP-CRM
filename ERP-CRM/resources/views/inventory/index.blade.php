@@ -87,11 +87,12 @@
                     <input name="po_code" value="{{ request('po_code') }}" placeholder="Nhập mã PO..." class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                 </div>
                 <div>
-                    <label class="block text-xs font-medium text-gray-700 mb-1">Sales PIC / người đặt</label>
+                    <label class="block text-xs font-medium text-gray-700 mb-1">Sales PIC / người đặt / người giữ</label>
                     <select id="filter_sales_id" name="sales_id" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white">
                         <option value="">Tất cả Sales</option>
+                        @php $duplicateSalesNames = $salesUsers->pluck('name')->duplicates()->all(); @endphp
                         @foreach($salesUsers as $user)
-                            <option value="{{ $user->id }}" @selected((string) request('sales_id') === (string) $user->id)>{{ $user->name }}</option>
+                            <option value="{{ $user->id }}" @selected((string) request('sales_id') === (string) $user->id)>{{ $user->name }}{{ $user->employee_code && in_array($user->name, $duplicateSalesNames, true) ? " ({$user->employee_code})" : '' }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -461,7 +462,7 @@
                                     </td>
                                 @endif
                                 <td class="px-3 py-1.5">
-                                    <span class="text-sm text-gray-600">{{ $item->comments ?: '-' }}</span>
+                                    @include('inventory.partials.system-comment', ['comment' => $item->comments])
                                 </td>
                                 @if($activeTab === 'license')
                                     @php
@@ -675,7 +676,7 @@
                                     {{ $item->r_model_orderer_info ?: '-' }}
                                 </td>
                                 <td class="px-3 py-1.5">
-                                    <span class="text-sm text-gray-600">{{ $item->comments ?: '-' }}</span>
+                                    @include('inventory.partials.system-comment', ['comment' => $item->comments])
                                 </td>
                                 
                                 <!-- Custom columns inputs -->
@@ -1019,6 +1020,14 @@
         }
 
         // Toggle visibility of additional Serial Numbers
+        function toggleComment(button) {
+            const box = button.parentElement;
+            const expanded = box.querySelector('.comment-full').classList.toggle('hidden') === false;
+            box.querySelector('.comment-short').classList.toggle('hidden', expanded);
+            button.textContent = expanded ? 'Thu gọn' : 'Xem thêm';
+            button.setAttribute('aria-expanded', expanded);
+        }
+
         function toggleSerials(id) {
             const el = document.getElementById(id);
             if (el) {

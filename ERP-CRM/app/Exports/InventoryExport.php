@@ -4,6 +4,7 @@ namespace App\Exports;
  
 use App\Models\ProductItem;
 use App\Models\InventoryCustomColumn;
+use App\Services\InventoryStockFilter;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
@@ -52,44 +53,16 @@ class InventoryExport implements FromCollection, WithHeadings, WithMapping, With
         ->where('status', ProductItem::STATUS_IN_STOCK)
         ->groupBy('product_id', 'import_id', 'po_code', 'warehouse_id', 'borrower', 'comments', 'custom_fields');
  
-        // Apply warehouse filter
-        if (!empty($this->filters['warehouse_id'])) {
-            $query->where('warehouse_id', $this->filters['warehouse_id']);
+        // Lọc giống hệt trang Tồn kho
+        $filters = $this->filters;
+        $matching = InventoryStockFilter::joinSources(ProductItem::query());
+        if ($tab === 'runrate' && ($filters['runrate_view'] ?? 'model') !== 'po' && filled($filters['search'] ?? null)) {
+            $matching->join('products as inventory_products', 'inventory_products.id', '=', 'product_items.product_id');
+            InventoryStockFilter::searchModel($matching, $filters['search'], 'product_items', 'inventory_products', 'inventory_imports', 'inventory_pos');
+            unset($filters['search']);
         }
- 
-        // Apply search filter (same logic as controller)
-        if (!empty($this->filters['search'])) {
-            $search = $this->filters['search'];
-            $query->where(function ($q) use ($search) {
-                $q->whereHas('product', function ($pQ) use ($search) {
-                    $pQ->where('name', 'like', "%{$search}%")
-                       ->orWhere('code', 'like', "%{$search}%");
-                })
-                ->orWhere('sku', 'like', "%{$search}%")
-                ->orWhere('borrower', 'like', "%{$search}%")
-                ->orWhere('comments', 'like', "%{$search}%")
-                ->orWhere('po_code', 'like', "%{$search}%")
-                ->orWhereHas('import', fn ($iQ) => $iQ->where('po_code', 'like', "%{$search}%"))
-                ->orWhereHas('import.purchaseOrder', function ($poQ) use ($search) {
-                    $poQ->where('code', 'like', "%{$search}%")
-                        ->orWhereHas('sale', function ($sQ) use ($search) {
-                            $sQ->where('customer_name', 'like', "%{$search}%")
-                               ->orWhereHas('project', function ($projQ) use ($search) {
-                                   $projQ->where('name', 'like', "%{$search}%");
-                               });
-                        })
-                        ->orWhereHas('creator', function ($uQ) use ($search) {
-                            $uQ->where('name', 'like', "%{$search}%");
-                        });
-                })
-                ->orWhereHas('import.purchaseOrder.items.saleOrderRequestItem', function ($soriQ) use ($search) {
-                    $soriQ->where('eu_name_mst', 'like', "%{$search}%")
-                          ->orWhereHas('saleOrderRequest.creator', function ($uQ) use ($search) {
-                              $uQ->where('name', 'like', "%{$search}%");
-                          });
-                });
-            });
-        }
+        InventoryStockFilter::apply($matching, $filters);
+        $query->whereIn('id', $matching->select('product_items.id'));
  
         // Resolve warehouse IDs
         $warehouseMap = [
