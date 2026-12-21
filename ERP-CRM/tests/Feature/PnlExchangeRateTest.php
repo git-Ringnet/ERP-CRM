@@ -114,7 +114,7 @@ class PnlExchangeRateTest extends TestCase
         $this->put(route('exchange-rate-periods.update', $period), ['rate' => 26300] + $data)->assertSessionHasNoErrors();
         $this->assertEquals(26300, $period->fresh()->rate);
 
-        $this->get(route('exchange-rates.index'))->assertOk()->assertSee('14/12/2026 - 20/12/2026')->assertSee('26,300.00');
+        $this->get(route('exchange-rates.index'))->assertOk()->assertSee('14/12/2026 - 20/12/2026')->assertSee('26,300')->assertDontSee('26,300.00');
         $this->delete(route('exchange-rate-periods.destroy', $period))->assertRedirect();
         $this->assertSame(0, ExchangeRatePeriod::count());
     }

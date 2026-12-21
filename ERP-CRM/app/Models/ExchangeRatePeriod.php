@@ -44,6 +44,14 @@ class ExchangeRatePeriod extends Model
             ->where('end_date', '>=', Carbon::parse($start)->toDateString());
     }
 
+    /** Bỏ phần thập phân khi tỷ giá chẵn: 26,000 ; 25,890.5 */
+    public static function formatRate($rate): string
+    {
+        $text = number_format((float) $rate, 2);
+
+        return rtrim(rtrim($text, '0'), '.');
+    }
+
     /** Đúng 1 tuần Thứ 2 - Chủ nhật */
     public function isWeek(): bool
     {

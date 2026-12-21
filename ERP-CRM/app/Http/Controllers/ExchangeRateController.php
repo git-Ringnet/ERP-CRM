@@ -118,7 +118,7 @@ class ExchangeRateController extends Controller
             throw ValidationException::withMessages([
                 'start_date' => sprintf(
                     'Khoảng thời gian bị trùng với tỷ giá %s đã cấu hình từ %s đến %s.',
-                    number_format((float) $conflict->rate, 2),
+                    ExchangeRatePeriod::formatRate($conflict->rate),
                     $conflict->start_date->format('d/m/Y'),
                     $conflict->end_date->format('d/m/Y')
                 ),

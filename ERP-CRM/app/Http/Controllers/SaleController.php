@@ -3025,7 +3025,7 @@ class SaleController extends Controller
                 if ($referenceRate && (float) $itemData['usd_price'] > 0
                     && abs($newRate - $referenceRate) >= 0.01 && !$alreadyReported) {
                     $rateDeviations[] = ($item->product->code ?? $item->product_name) . ': '
-                        . number_format($newRate, 2) . ' (chuẩn ' . number_format($referenceRate, 2) . ')';
+                        . \App\Models\ExchangeRatePeriod::formatRate($newRate) . ' (chuẩn ' . \App\Models\ExchangeRatePeriod::formatRate($referenceRate) . ')';
                 }
 
                 $item->update($itemData);

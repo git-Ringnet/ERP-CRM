@@ -50,7 +50,7 @@
                                 <span class="ml-1 px-2 py-0.5 text-xs font-semibold rounded-full bg-green-100 text-green-800">Đang áp dụng</span>
                             @endif
                         </td>
-                        <td class="px-4 py-3 text-right text-sm font-semibold text-gray-900">{{ number_format($period->rate, 2) }}</td>
+                        <td class="px-4 py-3 text-right text-sm font-semibold text-gray-900">{{ \App\Models\ExchangeRatePeriod::formatRate($period->rate) }}</td>
                         <td class="px-4 py-3 text-sm text-gray-500">{{ $period->note }}</td>
                         <td class="px-4 py-3 text-sm text-gray-500">{{ $period->creator?->name }}</td>
                         @if($canManagePeriods)

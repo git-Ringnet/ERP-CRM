@@ -1723,7 +1723,7 @@
                     <i class="fas fa-sync-alt"></i> Đồng bộ
                 </button>
                 @if($orderReferenceRate)
-                    <span class="text-[11px] text-gray-500">Tỷ giá chuẩn của đơn: <strong>{{ number_format($orderReferenceRate, 2) }}</strong></span>
+                    <span class="text-[11px] text-gray-500">Tỷ giá chuẩn của đơn: <strong>{{ \App\Models\ExchangeRatePeriod::formatRate($orderReferenceRate) }}</strong></span>
                 @endif
             </div>
         </div>
@@ -2304,7 +2304,7 @@
                                 <template x-if="rateMismatch">
                                     <span class="block mt-0.5 px-1 bg-amber-100 text-amber-800 border border-amber-300 rounded text-[9px] font-bold text-right"
                                         title="Vẫn lưu được, hệ thống sẽ báo Kế toán"
-                                        x-text="'⚠️ Khác tỷ giá chuẩn ' + formatNumber(ref_rate, 2)"></span>
+                                        x-text="'⚠️ Khác tỷ giá chuẩn ' + ref_rate.toLocaleString('en-US', { maximumFractionDigits: 2 })"></span>
                                 </template>
                             </td>
 
