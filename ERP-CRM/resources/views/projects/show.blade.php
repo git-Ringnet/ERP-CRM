@@ -298,7 +298,7 @@
                         <h3 class="text-base font-bold text-amber-900">DỰ ÁN ĐÃ ĐƯỢC HOÀN TRẢ / YÊU CẦU BỔ SUNG THÔNG TIN</h3>
                         <p class="text-xs text-amber-800 mt-1 font-medium">Ghi chú yêu cầu bổ sung từ PM/PO Team:</p>
                         <p class="text-xs text-amber-700 bg-white p-3 rounded-lg border border-amber-200 mt-1.5 italic font-mono">"{{ $project->intake_note ?? 'Vui lòng bổ sung đầy đủ thông tin để đăng ký dự án.' }}"</p>
-                        @if(!empty($project->return_undo_snapshot) && $project->intake_status === 'incomplete' && (auth()->user()->hasAnyRole(['super_admin', 'admin', 'pm', 'po', 'pm_staff', 'purchase_manager']) || in_array(auth()->user()->department, ['PM', 'PO', 'PM Team', 'PO Team'])))
+                        @if(!empty($project->return_undo_snapshot) && $project->intake_status === 'incomplete' && auth()->user()->can('processIntake', $project))
                             <form action="{{ route('projects.undo-return', $project->id) }}" method="POST" class="mt-3 inline-block" onsubmit="return confirm('Hoàn tác thao tác trả về dự án này?');">
                                 @csrf
                                 <button type="submit"
@@ -388,7 +388,7 @@
                     @endif
 
                     <div class="mt-3 flex items-center gap-2 flex-wrap">
-                        @if(auth()->user()->hasAnyRole(['super_admin', 'admin', 'pm', 'po', 'pm_staff']) || in_array(auth()->user()->department, ['PM', 'PO', 'PM Team', 'PO Team']))
+                        @if(auth()->user()->can('processIntake', $project))
                             <button type="button" onclick="openModal('reopenIntakeModal')"
                                 class="inline-flex items-center px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg transition-all font-semibold text-xs shadow-sm gap-1"
                                 title="Mở khóa và hoàn trả lại để Sales chỉnh sửa trực tiếp">
