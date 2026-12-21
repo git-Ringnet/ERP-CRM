@@ -473,6 +473,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Purchase Reports routes (Báo cáo mua hàng nâng cao)
     Route::get('/purchase-reports', [PurchaseReportController::class, 'index'])->name('purchase-reports.index');
+    Route::get('/purchase-reports/po-ledger', [PurchaseReportController::class, 'poLedgerTab'])->name('purchase-reports.po-ledger');
     Route::get('/purchase-reports/export', [PurchaseReportController::class, 'export'])->name('purchase-reports.export');
 
     // Sales Reports routes (Báo cáo bán hàng)

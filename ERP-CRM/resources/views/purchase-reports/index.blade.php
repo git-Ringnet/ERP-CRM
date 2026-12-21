@@ -17,6 +17,21 @@
         #purchase-report-tabs th {
             white-space: nowrap;
         }
+
+        /* Tab Theo dõi PO (theo hãng): kẻ ô, màu tiêu đề và dòng Quý như file Excel */
+        .po-ledger-btn { padding: 0.3rem 0.75rem; font-size: 0.75rem; font-weight: 500; border: 1px solid #d1d5db; border-radius: 0.375rem; background: #fff; color: #374151; }
+        .po-ledger-btn:hover { background: #f3f4f6; }
+        .po-ledger-btn.is-active { background: #2563eb; border-color: #2563eb; color: #fff; }
+        .po-ledger-scroll { overflow: auto; max-height: 70vh; border: 1px solid #9ca3af; }
+        .po-ledger-table { border-collapse: separate; border-spacing: 0; font-size: 0.75rem; min-width: 100%; }
+        .po-ledger-table th, .po-ledger-table td { border-right: 1px solid #d1d5db; border-bottom: 1px solid #d1d5db; padding: 0.35rem 0.5rem; vertical-align: middle; white-space: pre-line; overflow-wrap: anywhere; }
+        #purchase-report-tabs .po-ledger-table th { position: sticky !important; top: 0; z-index: 2; background: #ddebf7; font-weight: 600; text-align: center; }
+        #purchase-report-tabs .po-ledger-table th .excel-th-content { justify-content: center; }
+        .po-ledger-table .is-center { text-align: center; }
+        .po-ledger-table .is-right { text-align: right; white-space: nowrap; }
+        .po-ledger-table tbody tr:hover td { background: #f9fafb; }
+        .po-ledger-table tbody tr.excel-group-row td { background: #fff2cc; font-weight: 700; font-size: 0.875rem; }
+        .po-ledger-table .excel-group-row span { position: sticky; left: 0.5rem; }
     </style>
 @endpush
 
@@ -77,6 +92,7 @@
         <!-- Filters -->
         <div class="bg-white rounded-lg shadow-sm p-4">
             <form method="GET" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                <input type="hidden" name="tab" id="activeReportTab" value="{{ request('tab', 'tracking') }}">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Từ ngày</label>
                     <input type="date" name="date_from" value="{{ $dateFrom }}"
@@ -245,6 +261,11 @@
                     </button>
                     <button type="button"
                         class="tab-btn px-4 py-3 text-sm font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700"
+                        data-tab="po-ledger">
+                        <i class="fas fa-file-invoice-dollar mr-1"></i>Theo dõi PO (theo hãng)
+                    </button>
+                    <button type="button"
+                        class="tab-btn px-4 py-3 text-sm font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700"
                         data-tab="supplier">
                         <i class="fas fa-building mr-1"></i>Theo NCC
                     </button>
@@ -264,6 +285,18 @@
                         <i class="fas fa-times-circle mr-1"></i>Đơn đã hủy
                     </button>
                 </nav>
+            </div>
+
+            <!-- PO ledger by vendor: same content as the Excel export, loaded on first open -->
+            <div class="tab-content p-4 hidden" id="tab-po-ledger">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="text-base font-semibold text-gray-800 flex items-center">
+                        <i class="fas fa-file-invoice-dollar mr-2 text-primary"></i>Theo dõi PO (theo hãng)
+                    </h3>
+                    <div class="text-xs text-gray-500">Nội dung giống file "Xuất Theo dõi PO (theo hãng)" với cùng bộ lọc</div>
+                </div>
+                <div id="poLedgerContent"
+                    data-url="{{ route('purchase-reports.po-ledger', request()->only(['date_from', 'date_to', 'supplier_id', 'product_id', 'product_search'])) }}"></div>
             </div>
 
             <!-- Tracking Report (Incoming Goods) -->
@@ -810,8 +843,43 @@
                     // Update content
                     tabContents.forEach(c => c.classList.add('hidden'));
                     document.getElementById('tab-' + tabId).classList.remove('hidden');
+
+                    // Bấm Lọc xong vẫn ở lại tab đang xem
+                    document.getElementById('activeReportTab').value = tabId;
+                    if (tabId === 'po-ledger') loadPoLedger();
                 });
             });
+
+            const ledger = document.getElementById('poLedgerContent');
+            let ledgerState = null;
+
+            async function loadPoLedger() {
+                if (ledgerState) return;
+                ledgerState = 'loading';
+                ledger.innerHTML = '<p class="py-10 text-center text-sm text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i>Đang tải dữ liệu...</p>';
+                try {
+                    const response = await fetch(ledger.dataset.url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                    if (!response.ok || response.redirected) throw new Error('HTTP ' + response.status);
+                    ledger.innerHTML = await response.text();
+                    ledgerState = 'loaded';
+                    window.ExcelTableFilter?.init();
+                } catch (error) {
+                    console.error('PO ledger error:', error);
+                    ledgerState = null;
+                    ledger.innerHTML = '<p class="py-10 text-center text-sm text-red-600">Không tải được dữ liệu. <button type="button" class="underline font-semibold" data-ledger-retry>Thử lại</button></p>';
+                }
+            }
+
+            ledger.addEventListener('click', function (event) {
+                if (event.target.closest('[data-ledger-retry]')) return loadPoLedger();
+                const btn = event.target.closest('[data-ledger-sheet]');
+                if (!btn) return;
+                ledger.querySelectorAll('[data-ledger-sheet]').forEach(b => b.classList.toggle('is-active', b === btn));
+                ledger.querySelectorAll('[data-ledger-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.ledgerPanel !== btn.dataset.ledgerSheet));
+            });
+
+            const openTab = document.getElementById('activeReportTab').value;
+            Array.from(tabBtns).find(b => b.dataset.tab === openTab && openTab !== 'tracking')?.click();
 
             // Toggle supplier orders sub-row
             const supplierRows = document.querySelectorAll('.supplier-row');

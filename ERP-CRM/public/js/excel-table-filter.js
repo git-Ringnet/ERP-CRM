@@ -115,13 +115,19 @@
      */
     function getRowGroups(tbody) {
         const groups = [];
+        let section = null;
         Array.from(tbody.rows).forEach(tr => {
             if (tr.classList.contains('excel-empty-filter-row')) return;
+            // Section title rows (e.g. quarters) label the rows below them
+            if (tr.classList.contains('excel-group-row')) {
+                section = tr;
+                return;
+            }
             if (isDetailRow(tr)) {
                 if (groups.length) groups[groups.length - 1].extras.push(tr);
                 return;
             }
-            groups.push({ tr, extras: [] });
+            groups.push({ tr, extras: [], section });
         });
         return groups;
     }
@@ -365,13 +371,13 @@
         }
 
         cacheRows() {
-            this.rows = getRowGroups(this.tbody).map(({ tr, extras }) => {
+            this.rows = getRowGroups(this.tbody).map(({ tr, extras, section }) => {
                 const cells = getCellsByColumn(tr).map((td, idx) => {
                     const colMeta = this.columns[idx];
                     const colType = colMeta ? colMeta.type : 'text';
                     return parseCellValue(td, colType);
                 });
-                return { tr, extras, cells };
+                return { tr, extras, section, cells };
             });
         }
 
@@ -613,7 +619,19 @@
                 return direction === 'asc' ? strA.localeCompare(strB, 'vi') : strB.localeCompare(strA, 'vi');
             });
 
+            // Rows with a section title are sorted inside their own section
+            const sections = Array.from(this.tbody.querySelectorAll('.excel-group-row'));
+            if (sections.length) {
+                const order = new Map(sections.map((tr, i) => [tr, i]));
+                this.rows.sort((a, b) => (order.get(a.section) ?? -1) - (order.get(b.section) ?? -1));
+            }
+
+            let lastSection = null;
             this.rows.forEach(r => {
+                if (r.section && r.section !== lastSection) {
+                    this.tbody.appendChild(r.section);
+                    lastSection = r.section;
+                }
                 this.tbody.appendChild(r.tr);
                 r.extras.forEach(x => this.tbody.appendChild(x));
             });
@@ -626,6 +644,7 @@
             if (this.isServer) return; // Server mode handled via AJAX
 
             let visibleCount = 0;
+            const visibleSections = new Set();
             const filterEntries = Object.entries(this.activeFilters);
 
             this.rows.forEach(row => {
@@ -689,7 +708,14 @@
                 // Dedicated class so page-level toggles (e.g. collapsed detail rows using .hidden) are untouched
                 row.tr.classList.toggle('excel-filter-hidden', !matches);
                 row.extras.forEach(x => x.classList.toggle('excel-filter-hidden', !matches));
-                if (matches) visibleCount++;
+                if (matches) {
+                    visibleCount++;
+                    if (row.section) visibleSections.add(row.section);
+                }
+            });
+
+            this.tbody.querySelectorAll('.excel-group-row').forEach(tr => {
+                tr.classList.toggle('excel-filter-hidden', !visibleSections.has(tr));
             });
 
             if (this.emptyRow) {

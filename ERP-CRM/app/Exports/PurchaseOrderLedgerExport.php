@@ -18,10 +18,11 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  * Sổ theo dõi PO theo mẫu PO Team ("Theo dõi doanh số & thanh toán"):
  * mỗi hãng một sheet, mỗi dòng sản phẩm của PO một dòng, nhóm theo Quý; kèm sheet Note
  * ghi nhận note của Sales / PO Team theo từng SO.
+ * File Excel và tab "Theo dõi PO" trên Báo cáo mua hàng cùng lấy dữ liệu từ data().
  */
 class PurchaseOrderLedgerExport
 {
-    private const HEADERS = [
+    public const HEADERS = [
         'B' => ['Stt', 5.3],
         'C' => ['CPQ', 13],
         'D' => ['Tình trạng XHĐ', 13],
@@ -44,6 +45,8 @@ class PurchaseOrderLedgerExport
         'U' => ['EU', 30],
     ];
 
+    public const NOTE_HEADERS = ['A' => ['STT', 6], 'B' => ['Mã SO', 20], 'C' => ['Số PO', 22], 'D' => ['Hãng', 14], 'E' => ['Người note', 28], 'F' => ['Nội dung note', 80]];
+
     // Ghim ký hiệu USD ([$$-409]); dùng mã Accounting có sẵn Excel sẽ đổi theo vùng máy (vd ra £)
     private const MONEY_USD = '_([$$-409]* #,##0.00_);_([$$-409]* \(#,##0.00\);_([$$-409]* "-"??_);_(@_)';
     private const MONEY_VND = '#,##0" ₫";-#,##0" ₫";"-"';
@@ -57,33 +60,50 @@ class PurchaseOrderLedgerExport
     ) {
     }
 
-    public function build(): Spreadsheet
+    /**
+     * @return array{sheets: array<int, array{title: string, heading: string, rows: array}>, notes: array}
+     */
+    public function data(): array
     {
         $orders = $this->orders();
         $exported = $this->exportedQuantities($orders);
         $imported = $this->importedQuantities($orders);
         $invoicedSaleIds = $this->invoicedSaleIds($orders);
 
+        $bySupplier = $orders->groupBy('supplier_id')->sortBy(fn ($pos) => mb_strtolower($pos->first()->supplier->name ?? ''));
+        $usedTitles = [];
+        $sheets = [];
+        foreach ($bySupplier as $pos) {
+            $vendor = $pos->first()->supplier->name ?? 'Khác';
+            $sheets[] = [
+                'title' => $this->sheetTitle($vendor, $usedTitles),
+                'heading' => $this->heading($vendor),
+                'rows' => $this->vendorRows($pos, $exported, $imported, $invoicedSaleIds),
+            ];
+        }
+
+        if (!$sheets) {
+            $sheets[] = ['title' => 'P.O', 'heading' => $this->heading('CÁC HÃNG'), 'rows' => []];
+        }
+
+        return ['sheets' => $sheets, 'notes' => $this->notes($orders)];
+    }
+
+    public function build(): Spreadsheet
+    {
+        $data = $this->data();
+
         $book = new Spreadsheet();
         $book->removeSheetByIndex(0);
         $book->getDefaultStyle()->getFont()->setName('Arial')->setSize(8);
 
-        $bySupplier = $orders->groupBy('supplier_id')->sortBy(fn ($pos) => mb_strtolower($pos->first()->supplier->name ?? ''));
-        $usedTitles = [];
-        foreach ($bySupplier as $pos) {
-            $vendor = $pos->first()->supplier->name ?? 'Khác';
+        foreach ($data['sheets'] as $vendorSheet) {
             $sheet = $book->createSheet();
-            $sheet->setTitle($this->sheetTitle($vendor, $usedTitles));
-            $this->fillVendorSheet($sheet, $vendor, $pos, $exported, $imported, $invoicedSaleIds);
+            $sheet->setTitle($vendorSheet['title']);
+            $this->fillVendorSheet($sheet, $vendorSheet['heading'], $vendorSheet['rows']);
         }
 
-        if ($bySupplier->isEmpty()) {
-            $sheet = $book->createSheet();
-            $sheet->setTitle('P.O');
-            $this->fillVendorSheet($sheet, 'CÁC HÃNG', collect(), $exported, $imported, $invoicedSaleIds);
-        }
-
-        $this->fillNoteSheet($book->createSheet(), $orders);
+        $this->fillNoteSheet($book->createSheet(), $data['notes']);
         $book->setActiveSheetIndex(0);
 
         return $book;
@@ -191,31 +211,21 @@ class PurchaseOrderLedgerExport
             ->pluck('sale_id')->unique()->flip()->all();
     }
 
-    private function fillVendorSheet(Worksheet $sheet, string $vendor, Collection $pos, array &$exported, array &$imported, array $invoicedSaleIds): void
+    private function heading(string $vendor): string
     {
-        $sheet->setShowGridlines(false);
-        $sheet->getColumnDimension('A')->setWidth(2.2);
-        foreach (self::HEADERS as $col => [$label, $width]) {
-            $sheet->getColumnDimension($col)->setWidth($width);
-            $sheet->setCellValue("{$col}3", $label);
-            $sheet->mergeCells("{$col}3:{$col}4");
-        }
-
         $from = Carbon::parse($this->dateFrom);
         $to = Carbon::parse($this->dateTo);
         $period = $from->year === $to->year ? (string) $to->year : $from->format('d/m/Y') . ' - ' . $to->format('d/m/Y');
-        $sheet->setCellValue('A1', 'THEO DÕI DOANH SỐ & THANH TOÁN VỚI ' . mb_strtoupper($vendor) . ' - ' . $period);
-        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(11);
 
-        $head = $sheet->getStyle('B3:U4');
-        $head->getFont()->setBold(true);
-        $head->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('DDEBF7');
-        $head->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER)->setWrapText(true);
-        $head->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
-        $sheet->getRowDimension(3)->setRowHeight(23);
-        $sheet->freezePane('A5');
+        return 'THEO DÕI DOANH SỐ & THANH TOÁN VỚI ' . mb_strtoupper($vendor) . ' - ' . $period;
+    }
 
-        $row = 5;
+    /**
+     * Mỗi phần tử là một dòng của sheet: dòng nhóm ['quarter' => ...] hoặc dòng sản phẩm ['values' => [cột => giá trị], ...].
+     */
+    private function vendorRows(Collection $pos, array &$exported, array &$imported, array $invoicedSaleIds): array
+    {
+        $rows = [];
         $stt = 0;
         $currentQuarter = null;
         foreach ($pos as $po) {
@@ -223,14 +233,7 @@ class PurchaseOrderLedgerExport
             $quarter = $date ? 'Quý ' . ['I', 'II', 'III', 'IV'][$date->quarter - 1] . '/' . $date->year : 'Chưa có ngày PO';
             if ($quarter !== $currentQuarter) {
                 $currentQuarter = $quarter;
-                $sheet->setCellValue("B{$row}", $quarter);
-                $sheet->mergeCells("B{$row}:U{$row}");
-                $style = $sheet->getStyle("B{$row}:U{$row}");
-                $style->getFont()->setBold(true)->setSize(12);
-                $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('FFF2CC');
-                $style->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
-                $sheet->getRowDimension($row)->setRowHeight(22);
-                $row++;
+                $rows[] = ['quarter' => $quarter];
             }
 
             $poIsVnd = strtoupper($po->currency->code ?? 'USD') === 'VND';
@@ -277,7 +280,7 @@ class PurchaseOrderLedgerExport
                     'E' => $receivedMark,
                     'F' => $exportedQty > 0 ? $exportedQty : null,
                     'G' => $po->code,
-                    'H' => $date ? \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel($date->copy()->startOfDay()) : null,
+                    'H' => $date?->copy()->startOfDay(),
                     'I' => $goods,
                     'J' => $qty,
                     'K' => $this->serials($sori?->serial_number ?: $item->serial_number),
@@ -292,25 +295,73 @@ class PurchaseOrderLedgerExport
                     'T' => $partner,
                     'U' => $endUser,
                 ];
-                foreach ($values as $col => $value) {
-                    if ($value !== null && $value !== '') {
-                        $sheet->setCellValueExplicit("{$col}{$row}", $value, is_string($value)
-                            ? \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
-                            : \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC);
-                    }
-                }
-                // Nhiều PO cũ ghi tiền tệ VND nhưng giá thực tế là USD: chỉ coi là VND khi đơn giá đủ lớn
-                $isVnd = $poIsVnd && max((float) $item->unit_price, (float) $item->warehouse_unit_price) >= 50000;
-                $money = $isVnd ? self::MONEY_VND : self::MONEY_USD;
-                $sheet->getStyle("M{$row}")->getNumberFormat()->setFormatCode($money);
-                $sheet->getStyle("O{$row}:P{$row}")->getNumberFormat()->setFormatCode($money);
-                $sheet->getStyle("N{$row}")->getNumberFormat()->setFormatCode('0.00%');
-                $sheet->getStyle("H{$row}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');
-                if ($receivedMark === '✓') {
-                    $sheet->getStyle("E{$row}")->getFont()->setBold(true)->getColor()->setRGB('15803D');
-                }
-                $row++;
+                $rows[] = [
+                    'po_id' => $po->id,
+                    'values' => $values,
+                    // Nhiều PO cũ ghi tiền tệ VND nhưng giá thực tế là USD: chỉ coi là VND khi đơn giá đủ lớn
+                    'is_vnd' => $poIsVnd && max((float) $item->unit_price, (float) $item->warehouse_unit_price) >= 50000,
+                    'fully_stocked' => $receivedMark === '✓',
+                ];
             }
+        }
+
+        return $rows;
+    }
+
+    private function fillVendorSheet(Worksheet $sheet, string $heading, array $rows): void
+    {
+        $sheet->setShowGridlines(false);
+        $sheet->getColumnDimension('A')->setWidth(2.2);
+        foreach (self::HEADERS as $col => [$label, $width]) {
+            $sheet->getColumnDimension($col)->setWidth($width);
+            $sheet->setCellValue("{$col}3", $label);
+            $sheet->mergeCells("{$col}3:{$col}4");
+        }
+
+        $sheet->setCellValue('A1', $heading);
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(11);
+
+        $head = $sheet->getStyle('B3:U4');
+        $head->getFont()->setBold(true);
+        $head->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('DDEBF7');
+        $head->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER)->setWrapText(true);
+        $head->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getRowDimension(3)->setRowHeight(23);
+        $sheet->freezePane('A5');
+
+        $row = 5;
+        foreach ($rows as $line) {
+            if (isset($line['quarter'])) {
+                $sheet->setCellValue("B{$row}", $line['quarter']);
+                $sheet->mergeCells("B{$row}:U{$row}");
+                $style = $sheet->getStyle("B{$row}:U{$row}");
+                $style->getFont()->setBold(true)->setSize(12);
+                $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('FFF2CC');
+                $style->getBorders()->getOutline()->setBorderStyle(Border::BORDER_THIN);
+                $sheet->getRowDimension($row)->setRowHeight(22);
+                $row++;
+                continue;
+            }
+
+            foreach ($line['values'] as $col => $value) {
+                if ($value instanceof \DateTimeInterface) {
+                    $value = \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel($value);
+                }
+                if ($value !== null && $value !== '') {
+                    $sheet->setCellValueExplicit("{$col}{$row}", $value, is_string($value)
+                        ? \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING
+                        : \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC);
+                }
+            }
+            $money = $line['is_vnd'] ? self::MONEY_VND : self::MONEY_USD;
+            $sheet->getStyle("M{$row}")->getNumberFormat()->setFormatCode($money);
+            $sheet->getStyle("O{$row}:P{$row}")->getNumberFormat()->setFormatCode($money);
+            $sheet->getStyle("N{$row}")->getNumberFormat()->setFormatCode('0.00%');
+            $sheet->getStyle("H{$row}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');
+            if ($line['fully_stocked']) {
+                $sheet->getStyle("E{$row}")->getFont()->setBold(true)->getColor()->setRGB('15803D');
+            }
+            $row++;
         }
 
         if ($row > 5) {
@@ -324,21 +375,8 @@ class PurchaseOrderLedgerExport
         }
     }
 
-    private function fillNoteSheet(Worksheet $sheet, Collection $orders): void
+    private function notes(Collection $orders): array
     {
-        $sheet->setTitle('Note');
-        $sheet->setShowGridlines(false);
-        $headers = ['A' => ['STT', 6], 'B' => ['Mã SO', 20], 'C' => ['Số PO', 22], 'D' => ['Hãng', 14], 'E' => ['Người note', 28], 'F' => ['Nội dung note', 80]];
-        foreach ($headers as $col => [$label, $width]) {
-            $sheet->setCellValue("{$col}1", $label);
-            $sheet->getColumnDimension($col)->setWidth($width);
-        }
-        $head = $sheet->getStyle('A1:F1');
-        $head->getFont()->setBold(true);
-        $head->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('DDEBF7');
-        $head->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->freezePane('A2');
-
         $notes = [];
         $seenSor = [];
         foreach ($orders as $po) {
@@ -366,6 +404,23 @@ class PurchaseOrderLedgerExport
                 $notes[] = [$soCodes->unique()->implode(', '), $po->code, $po->supplier->name ?? '', 'PO note' . ($po->creator?->name ? ' - ' . $po->creator->name : ''), $poNote];
             }
         }
+
+        return $notes;
+    }
+
+    private function fillNoteSheet(Worksheet $sheet, array $notes): void
+    {
+        $sheet->setTitle('Note');
+        $sheet->setShowGridlines(false);
+        foreach (self::NOTE_HEADERS as $col => [$label, $width]) {
+            $sheet->setCellValue("{$col}1", $label);
+            $sheet->getColumnDimension($col)->setWidth($width);
+        }
+        $head = $sheet->getStyle('A1:F1');
+        $head->getFont()->setBold(true);
+        $head->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('DDEBF7');
+        $head->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->freezePane('A2');
 
         $row = 2;
         foreach ($notes as $i => $note) {

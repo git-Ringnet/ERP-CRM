@@ -1055,12 +1055,29 @@ class PurchaseReportController extends Controller
         return array_values($grouped);
     }
 
-    public function export(Request $request)
+    /**
+     * Nội dung tab "Theo dõi PO (theo hãng)", tải khi người dùng mở tab để trang báo cáo không chậm thêm.
+     */
+    public function poLedgerTab(Request $request): View
     {
         $this->authorize('viewAny', \App\Models\PurchaseReport::class);
-        
-        $type = $request->input('report_type', 'tracking');
-        
+
+        return view('purchase-reports.partials.po-ledger', $this->poLedger($request, $this->resolveProductIds($request))->data());
+    }
+
+    private function poLedger(Request $request, array $productIds): \App\Exports\PurchaseOrderLedgerExport
+    {
+        return new \App\Exports\PurchaseOrderLedgerExport(
+            $request->input('date_from', now()->startOfMonth()->format('Y-m-d')),
+            $request->input('date_to', now()->format('Y-m-d')),
+            $request->input('supplier_id'),
+            $productIds,
+            self::EXCLUDED_STATUSES
+        );
+    }
+
+    private function resolveProductIds(Request $request): array
+    {
         $productId = $request->input('product_id');
         $productSearch = $request->input('product_search');
 
@@ -1081,12 +1098,19 @@ class PurchaseReportController extends Controller
             }
         }
 
+        return $productIds;
+    }
+
+    public function export(Request $request)
+    {
+        $this->authorize('viewAny', \App\Models\PurchaseReport::class);
+        
+        $type = $request->input('report_type', 'tracking');
+        
+        $productIds = $this->resolveProductIds($request);
+
         if ($type === 'po_ledger') {
-            $dateFrom = $request->input('date_from', now()->startOfMonth()->format('Y-m-d'));
-            $dateTo = $request->input('date_to', now()->format('Y-m-d'));
-            $book = (new \App\Exports\PurchaseOrderLedgerExport(
-                $dateFrom, $dateTo, $request->input('supplier_id'), $productIds, self::EXCLUDED_STATUSES
-            ))->build();
+            $book = $this->poLedger($request, $productIds)->build();
 
             return response()->streamDownload(function () use ($book) {
                 (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
