@@ -27,7 +27,11 @@
 
     <!-- Filter form -->
     <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-        <form method="GET" action="{{ route('tickets.index') }}" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <form method="GET" action="{{ route('tickets.index') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+                <label for="q" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Tìm kiếm</label>
+                <input type="text" name="q" id="q" value="{{ request('q') }}" placeholder="Mã ticket, nhân viên, sản phẩm, ghi chú..." class="w-full border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-primary">
+            </div>
             <div>
                 <label for="type" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Loại yêu cầu</label>
                 <select name="type" id="type" class="w-full border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-primary">
@@ -55,6 +59,7 @@
     </div>
 
     <!-- Group 1: Pending approvals (For Target sales or managers) -->
+    @if($showPending)
     <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
         <div class="px-5 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
             <h3 class="text-md font-bold text-gray-800 flex items-center">
@@ -127,6 +132,7 @@
             </div>
         @endif
     </div>
+    @endif
 
     <!-- Admin / Kho: phiếu giữ hàng đã duyệt của mọi nhân viên -->
     @if($approvedHolds)

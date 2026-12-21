@@ -134,6 +134,53 @@ class TicketCancelApprovalTest extends TestCase
         $this->get(route('tickets.index'))->assertOk()->assertDontSee('TK-1');
     }
 
+    public function test_search_tickets_on_both_pages(): void
+    {
+        $this->approvedTicket();
+        foreach (['pending' => 'TK-2', 'approved' => 'TK-3'] as $status => $code) {
+            $other = Product::create(['code' => "SW-{$code}", 'name' => 'Switch', 'unit' => 'Cái', 'category' => 'A']);
+            Ticket::create([
+                'code' => $code, 'user_id' => $this->otherSales->id, 'type' => 'borrow', 'source' => 'warehouse',
+                'status' => $status, 'note' => "Ghi chú {$code}",
+            ])->items()->create(['product_id' => $other->id, 'quantity' => 1]);
+        }
+
+        foreach (['TK-1', 'Sales A', 'FG-60', 'FortiGate'] as $keyword) {
+            foreach (['tickets.index', 'tickets.all'] as $route) {
+                $this->get(route($route, ['q' => $keyword]))->assertOk()
+                    ->assertSee('FortiGate 60F')->assertDontSee('Switch');
+            }
+        }
+        // Áp dụng cho cả phiếu chờ duyệt và phiếu đã duyệt
+        $this->get(route('tickets.index', ['q' => 'Sales B']))->assertOk()
+            ->assertSee('Ghi chú TK-2')->assertSee('TK-3')->assertDontSee('TK-1');
+        // Kết hợp với bộ lọc trạng thái; ký tự % không bị hiểu là "tất cả"
+        $this->get(route('tickets.all', ['q' => 'Sales B', 'status' => 'pending']))->assertOk()
+            ->assertSee('TK-2')->assertDontSee('TK-3');
+        $this->get(route('tickets.all', ['q' => '%']))->assertOk()->assertSee('Chưa có yêu cầu nào');
+
+        // Sales tìm kiếm không thấy phiếu của người khác
+        $this->actingAs($this->sales)->get(route('tickets.index', ['q' => 'TK-3']))->assertOk()->assertDontSee('Switch');
+    }
+
+    public function test_type_and_status_filters_apply_to_every_ticket_table(): void
+    {
+        $this->approvedTicket();
+        foreach (['preload' => 'Chờ preload', 'borrow' => 'Chờ giữ hàng'] as $type => $note) {
+            Ticket::create(['code' => "TK-{$type}", 'user_id' => $this->sales->id, 'type' => $type, 'status' => 'pending', 'note' => $note]);
+        }
+        $pending = 'Yêu cầu cần tôi phê duyệt';
+        $approved = 'Phiếu giữ hàng đã duyệt (tất cả nhân viên)';
+        $page = fn (array $filters) => $this->get(route('tickets.index', $filters))->assertOk();
+
+        $page([])->assertSee([$pending, 'Chờ preload', 'Chờ giữ hàng', $approved, 'TK-1']);
+        $page(['type' => 'preload'])->assertSee([$pending, 'Chờ preload'])->assertDontSee('Chờ giữ hàng')->assertDontSee($approved);
+        $page(['type' => 'borrow'])->assertSee([$pending, 'Chờ giữ hàng', $approved, 'TK-1'])->assertDontSee('Chờ preload');
+        $page(['status' => 'pending'])->assertSee([$pending, 'Chờ preload', 'Chờ giữ hàng'])->assertDontSee($approved);
+        $page(['status' => 'approved'])->assertSee([$approved, 'TK-1'])->assertDontSee($pending);
+        $page(['status' => 'cancelled'])->assertDontSee($pending)->assertDontSee($approved)->assertSee('Lịch sử yêu cầu của tôi');
+    }
+
     public function test_requires_reason_and_admin_or_warehouse_role(): void
     {
         $ticket = $this->approvedTicket();

@@ -49,6 +49,22 @@ class Ticket extends Model
         return $this->hasMany(TicketItem::class);
     }
 
+    /** Tìm theo mã ticket, ghi chú, người yêu cầu, người đang giữ, mã / tên sản phẩm. */
+    public function scopeSearch($query, ?string $keyword)
+    {
+        $keyword = trim((string) $keyword);
+        if ($keyword === '') {
+            return $query;
+        }
+        $term = '%' . addcslashes($keyword, '%_\\') . '%';
+
+        return $query->where(fn ($w) => $w->where('code', 'like', $term)
+            ->orWhere('note', 'like', $term)
+            ->orWhereHas('user', fn ($q) => $q->where('name', 'like', $term))
+            ->orWhereHas('target_user', fn ($q) => $q->where('name', 'like', $term))
+            ->orWhereHas('items.product', fn ($q) => $q->where(fn ($p) => $p->where('code', 'like', $term)->orWhere('name', 'like', $term))));
+    }
+
     public function getStatusLabelAttribute(): string
     {
         return match ($this->status) {

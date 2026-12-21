@@ -14,7 +14,11 @@
 
     <!-- Filter form -->
     <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
-        <form method="GET" action="{{ route('tickets.all') }}" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <form method="GET" action="{{ route('tickets.all') }}" class="grid grid-cols-1 md:grid-cols-5 gap-4">
+            <div>
+                <label for="q" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Tìm kiếm</label>
+                <input type="text" name="q" id="q" value="{{ request('q') }}" placeholder="Mã ticket, nhân viên, sản phẩm, ghi chú..." class="w-full border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-primary">
+            </div>
             <div>
                 <label for="type" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Loại yêu cầu</label>
                 <select name="type" id="type" class="w-full border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-primary">

@@ -56,6 +56,7 @@ class TicketController extends Controller
 
         $myTicketsQuery = Ticket::with(['user', 'target_user', 'items.product'])
             ->where('user_id', $user->id)
+            ->search($request->q)
             ->orderBy('created_at', 'desc');
 
         if ($request->filled('type')) {
@@ -66,9 +67,17 @@ class TicketController extends Controller
         }
         $myTickets = $myTicketsQuery->paginate(10, ['*'], 'page_my');
 
+        // Bộ lọc Trạng thái / Loại áp dụng cho cả trang: ẩn bảng không khớp với bộ lọc
+        $showPending = !$request->filled('status') || $request->status === 'pending';
+        $showApprovedHolds = $isManagerOrAdmin
+            && (!$request->filled('status') || $request->status === 'approved')
+            && (!$request->filled('type') || $request->type === 'borrow');
+
         // Pending approvals list
         $pendingApprovalsQuery = Ticket::with(['user', 'target_user', 'items.product'])
-            ->where('status', 'pending');
+            ->where('status', 'pending')
+            ->when($request->filled('type'), fn ($q) => $q->where('type', $request->type))
+            ->search($request->q);
 
         if ($isManagerOrAdmin) {
             // Admins/Warehouse see all pending tickets (both preload and warehouse-source borrow requests)
@@ -81,10 +90,11 @@ class TicketController extends Controller
             ->paginate(10, ['*'], 'page_pending');
 
         // Admin / Kho: phiếu giữ hàng đã duyệt của mọi nhân viên, để xem lại hoặc huỷ duyệt
-        $approvedHolds = $isManagerOrAdmin
+        $approvedHolds = $showApprovedHolds
             ? Ticket::with(['user', 'target_user', 'approver', 'items.product'])
                 ->where('type', 'borrow')
                 ->where('status', 'approved')
+                ->search($request->q)
                 ->orderByDesc('updated_at')
                 ->orderByDesc('id')
                 ->paginate(10, ['*'], 'page_approved')
@@ -121,7 +131,7 @@ class TicketController extends Controller
                     ->get();
             }
         }
-        return view('tickets.index', compact('myTickets', 'pendingApprovals', 'isManagerOrAdmin', 'holdSummary', 'approvedHolds'));
+        return view('tickets.index', compact('myTickets', 'pendingApprovals', 'isManagerOrAdmin', 'holdSummary', 'approvedHolds', 'showPending'));
     }
 
     /**
@@ -191,6 +201,7 @@ class TicketController extends Controller
         }
 
         $allTickets = Ticket::with(['user', 'target_user', 'approver', 'items.product'])
+            ->search($request->q)
             ->when($request->filled('type'), fn ($q) => $q->where('type', $request->type))
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
             ->when($request->filled('user_id'), fn ($q) => $q->where('user_id', $request->user_id))
