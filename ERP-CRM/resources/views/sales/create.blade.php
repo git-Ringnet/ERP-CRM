@@ -573,6 +573,7 @@
                             $pwarranty = is_array($prod) ? ($prod['warranty_months'] ?? '') : '';
                             $pContractorTax = is_array($prod) ? (!empty($prod['contractor_tax_enabled']) ? 1 : 0) : 0;
                             $pCloudTax = is_array($prod) ? (!empty($prod['cloud_tax_enabled']) ? 1 : 0) : 0;
+                            $pFromStock = is_array($prod) && !empty($prod['is_from_stock']);
                             $displayText = is_array($prod) ? ($prod['display_text'] ?? '') : '';
                             if (empty($displayText)) {
                                 if ($pid === 'new') {
@@ -592,8 +593,8 @@
                                         <input type="hidden" name="products[{{ $idx }}][product_id]" required class="product-id-input" value="{{ old("products.{$idx}.product_id", $pid) }}">
                                         <div class="searchable-dropdown hidden absolute z-50 w-full bg-white border border-gray-300 rounded-b-lg max-h-48 overflow-y-auto shadow-lg"></div>
                                         <input type="hidden" name="products[{{ $idx }}][is_liquidation]" value="{{ old("products.{$idx}.is_liquidation", 0) }}" class="is-liquidation-input">
-                                        <input type="hidden" name="products[{{ $idx }}][is_from_stock]" value="{{ old("products.{$idx}.is_from_stock", 0) ? '1' : '0' }}" class="is-from-stock-input">
-                                        @if(old("products.{$idx}.is_from_stock", 0))
+                                        <input type="hidden" name="products[{{ $idx }}][is_from_stock]" value="{{ $pFromStock ? '1' : '0' }}" data-stock-product-id="{{ $pid }}" class="is-from-stock-input">
+                                        @if($pFromStock)
                                         <div class="mt-1 flex items-center is-from-stock-badge">
                                             <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                                                 <i class="fas fa-warehouse text-emerald-600"></i> Hàng sẵn trong kho
@@ -1486,6 +1487,12 @@ function initAllSearchableSelects() {
                 if (isLiquidationInput && opt.dataset.isLiquidation) {
                     isLiquidationInput.value = opt.dataset.isLiquidation;
                 }
+                // Đổi sang sản phẩm khác: bỏ đánh dấu "Hàng sẵn trong kho" của sản phẩm cũ
+                const fromStockInput = row.querySelector('.is-from-stock-input');
+                if (fromStockInput && fromStockInput.value === '1' && fromStockInput.dataset.stockProductId !== String(opt.dataset.value)) {
+                    fromStockInput.value = '0';
+                    row.querySelector('.is-from-stock-badge')?.remove();
+                }
                 // Auto-fill warranty from product
                 if (warrantyInput && opt.dataset.warranty) {
                     const warrantyMonths = parseInt(opt.dataset.warranty) || 0;
@@ -1946,7 +1953,7 @@ function addProductRow(productData = null) {
                     <input type="hidden" name="products[${productIndex}][is_liquidation]" value="0" class="is-liquidation-input">
                     <div class="searchable-dropdown hidden absolute z-50 w-full bg-white border border-gray-300 rounded-b-lg max-h-48 overflow-y-auto shadow-lg"></div>
                 </div>
-                <input type="hidden" name="products[${productIndex}][is_from_stock]" value="${isFromStock ? '1' : '0'}" class="is-from-stock-input">
+                <input type="hidden" name="products[${productIndex}][is_from_stock]" value="${isFromStock ? '1' : '0'}" data-stock-product-id="${pid}" class="is-from-stock-input">
                 ${isFromStock ? `
                     <div class="mt-1 flex items-center is-from-stock-badge">
                         <span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
