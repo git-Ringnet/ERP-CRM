@@ -725,7 +725,7 @@ class ProjectController extends Controller
             'eu_name_en' => ['required', 'string', 'max:500'],
             'eu_name_abbr' => ['nullable', 'string', 'max:100'],
             'eu_tax_code' => ['required', 'string', 'max:100'],
-            'eu_province' => ['nullable', 'string', 'max:100'],
+            'eu_province' => ['required', 'string', 'max:100'],
             'eu_industry' => ['nullable', 'string'],
             'eu_industry_other' => ['required_if:eu_industry,other', 'nullable', 'string', 'max:255'],
             // Collaboration
@@ -1994,7 +1994,7 @@ class ProjectController extends Controller
             'eu_name_en' => ['required', 'string', 'max:500'],
             'eu_name_abbr' => ['nullable', 'string', 'max:100'],
             'eu_tax_code' => ['required', 'string', 'max:100'],
-            'eu_province' => ['nullable', 'string', 'max:100'],
+            'eu_province' => ['required', 'string', 'max:100'],
             'eu_industry' => ['nullable', 'string'],
             'eu_industry_other' => ['required_if:eu_industry,other', 'nullable', 'string', 'max:255'],
             // Collaboration

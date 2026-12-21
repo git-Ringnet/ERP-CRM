@@ -372,6 +372,17 @@
                                     class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary @error('address') border-red-500 @enderror">
                                 @error('address') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                             </div>
+                            <!-- Province -->
+                            <div class="md:col-span-2">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">
+                                    Tỉnh / Thành phố <span class="text-red-500">*</span>
+                                </label>
+                                <select name="eu_province" id="eu_province" required
+                                    class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary @error('eu_province') border-red-500 @enderror">
+                                    <option value="">-- Chọn Tỉnh / Thành phố --</option>
+                                </select>
+                                @error('eu_province') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                            </div>
                             <!-- Industry -->
                             <div class="md:col-span-2">
                                 <label class="block text-sm font-medium text-gray-700 mb-1">
@@ -910,7 +921,7 @@
             const select = document.getElementById('eu_province');
             if (!select) return;
 
-            const oldValue = @json(old('eu_province', ''));
+            const oldValue = @json(old('eu_province', $preFill['eu_province'] ?? ''));
 
             // Try localStorage cache first (24h TTL)
             const cached = localStorage.getItem('vn_provinces');
@@ -920,7 +931,8 @@
                 return;
             }
 
-            // Fetch from API
+            // Hiện danh sách có sẵn ngay, cập nhật lại khi API trả về
+            populateProvinces(VN_PROVINCES_FALLBACK, oldValue);
             fetch('https://provinces.open-api.vn/api/p/')
                 .then(res => res.json())
                 .then(data => {
@@ -937,6 +949,9 @@
 
         function populateProvinces(provinces, selectedValue) {
             const select = document.getElementById('eu_province');
+            // Giữ lựa chọn người dùng vừa chọn khi danh sách từ API về sau; giá trị cũ không có trong danh sách vẫn hiện
+            selectedValue = select.value || selectedValue;
+            if (selectedValue && !provinces.includes(selectedValue)) provinces = [selectedValue, ...provinces];
             select.innerHTML = '<option value="">-- Chọn Tỉnh / Thành phố --</option>';
             provinces.forEach(name => {
                 const opt = document.createElement('option');
@@ -945,6 +960,10 @@
                 if (name === selectedValue) opt.selected = true;
                 select.appendChild(opt);
             });
+            // Cập nhật chữ hiển thị trên ô tìm kiếm khi danh sách được nạp lại
+            if (typeof $ !== 'undefined' && $(select).hasClass('select2-hidden-accessible')) {
+                $(select).trigger('change.select2');
+            }
         }
 
         // ===================================================================
@@ -1733,6 +1752,15 @@
                         },
                         cache: true
                     }
+                });
+
+                // Ô chọn gõ để tìm (không cần gõ dấu)
+                $('#eu_province, #eu_industry').select2({
+                    width: '100%',
+                    language: { noResults: () => 'Không tìm thấy kết quả' }
+                }).on('select2:open', function() {
+                    // jQuery 3.6+ không tự đưa con trỏ vào ô tìm kiếm của Select2
+                    document.querySelector('.select2-container--open .select2-search__field')?.focus();
                 });
 
                 // Auto-trigger fillPartnerData when Select2 changes
