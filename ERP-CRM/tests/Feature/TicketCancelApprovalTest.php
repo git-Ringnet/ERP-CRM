@@ -117,6 +117,23 @@ class TicketCancelApprovalTest extends TestCase
         $this->assertSame('approved', $ticket->fresh()->status);
     }
 
+    public function test_admin_and_warehouse_see_approved_holds_of_everyone_on_ticket_page(): void
+    {
+        $ticket = $this->approvedTicket();
+        $heading = 'Phiếu giữ hàng đã duyệt (tất cả nhân viên)';
+
+        foreach ([$this->keeper, $this->userWithRole('admin')] as $user) {
+            $this->actingAs($user)->get(route('tickets.index'))->assertOk()
+                ->assertSee($heading)->assertSee('TK-1')->assertSee(route('tickets.show', $ticket));
+        }
+        $this->actingAs($this->otherSales)->get(route('tickets.index'))->assertOk()
+            ->assertDontSee($heading)->assertDontSee('TK-1');
+
+        $this->actingAs($this->keeper);
+        $this->cancel($ticket)->assertSessionHas('success');
+        $this->get(route('tickets.index'))->assertOk()->assertDontSee('TK-1');
+    }
+
     public function test_requires_reason_and_admin_or_warehouse_role(): void
     {
         $ticket = $this->approvedTicket();

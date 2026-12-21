@@ -80,6 +80,16 @@ class TicketController extends Controller
         $pendingApprovals = $pendingApprovalsQuery->orderBy('created_at', 'desc')
             ->paginate(10, ['*'], 'page_pending');
 
+        // Admin / Kho: phiếu giữ hàng đã duyệt của mọi nhân viên, để xem lại hoặc huỷ duyệt
+        $approvedHolds = $isManagerOrAdmin
+            ? Ticket::with(['user', 'target_user', 'approver', 'items.product'])
+                ->where('type', 'borrow')
+                ->where('status', 'approved')
+                ->orderByDesc('updated_at')
+                ->orderByDesc('id')
+                ->paginate(10, ['*'], 'page_approved')
+            : null;
+
         // Admin / Kho: tổng hợp hàng runrate và license đang giữ
         $holdSummary = collect();
         if ($isManagerOrAdmin) {
@@ -111,7 +121,7 @@ class TicketController extends Controller
                     ->get();
             }
         }
-        return view('tickets.index', compact('myTickets', 'pendingApprovals', 'isManagerOrAdmin', 'holdSummary'));
+        return view('tickets.index', compact('myTickets', 'pendingApprovals', 'isManagerOrAdmin', 'holdSummary', 'approvedHolds'));
     }
 
     /**

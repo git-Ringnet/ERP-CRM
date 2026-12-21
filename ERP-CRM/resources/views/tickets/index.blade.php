@@ -128,6 +128,66 @@
         @endif
     </div>
 
+    <!-- Admin / Kho: phiếu giữ hàng đã duyệt của mọi nhân viên -->
+    @if($approvedHolds)
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+            <div class="px-5 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
+                <h3 class="text-md font-bold text-gray-800 flex items-center">
+                    <i class="fas fa-check-double text-green-500 mr-2"></i>
+                    Phiếu giữ hàng đã duyệt (tất cả nhân viên)
+                </h3>
+                <span class="bg-green-100 text-green-800 text-xs font-bold px-2 py-0.5 rounded-full">
+                    {{ $approvedHolds->total() }}
+                </span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                    <thead class="bg-gray-50 text-xs text-gray-500 uppercase font-semibold">
+                        <tr class="divide-x divide-gray-100 border-b border-gray-200">
+                            <th class="px-4 py-3 whitespace-nowrap">Mã ticket</th>
+                            <th class="px-4 py-3 whitespace-nowrap">Người yêu cầu</th>
+                            <th class="px-4 py-3 whitespace-nowrap">Nguồn giữ</th>
+                            <th class="px-4 py-3">Nội dung giữ</th>
+                            <th class="px-4 py-3 whitespace-nowrap">Người duyệt</th>
+                            <th class="px-4 py-3 text-center whitespace-nowrap">Ngày duyệt</th>
+                            <th class="px-4 py-3 text-center w-40 whitespace-nowrap">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-200">
+                        @forelse($approvedHolds as $ticket)
+                            <tr class="hover:bg-gray-50/50 divide-x divide-gray-50">
+                                <td class="px-4 py-3 font-mono text-xs text-gray-700 whitespace-nowrap">{{ $ticket->code }}</td>
+                                <td class="px-4 py-3 text-gray-700 font-medium whitespace-nowrap">{{ $ticket->user->name ?? 'N/A' }}</td>
+                                <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ $ticket->source === 'warehouse' ? 'Giữ từ kho' : 'Giữ từ: ' . ($ticket->target_user->name ?? 'N/A') }}</td>
+                                <td class="px-4 py-3 text-gray-600 max-w-xs md:max-w-md break-words">
+                                    @foreach($ticket->items as $item)
+                                        <div>{{ $item->product->name ?? 'N/A' }} (SL: <strong>{{ $item->quantity }}</strong>)</div>
+                                    @endforeach
+                                </td>
+                                <td class="px-4 py-3 text-gray-600 whitespace-nowrap">{{ $ticket->approver->name ?? '-' }}</td>
+                                <td class="px-4 py-3 text-center text-gray-500 whitespace-nowrap">{{ $ticket->updated_at->format('d/m/Y H:i') }}</td>
+                                <td class="px-4 py-3 text-center whitespace-nowrap">
+                                    <a href="{{ route('tickets.show', $ticket->id) }}" class="inline-flex items-center px-2.5 py-1 border border-gray-300 text-gray-700 text-xs font-bold rounded hover:bg-gray-50 transition-colors">
+                                        Xem / Huỷ duyệt
+                                    </a>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="7" class="px-4 py-8 text-center text-gray-500">Chưa có phiếu giữ hàng nào được duyệt</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+            @if($approvedHolds->hasPages())
+                <div class="px-4 py-3 border-t border-gray-200">
+                    {{ $approvedHolds->appends(request()->query())->links() }}
+                </div>
+            @endif
+        </div>
+    @endif
+
     <!-- Group 2: My tickets -->
     <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
         <div class="px-5 py-4 border-b border-gray-100 bg-gray-50/50 flex justify-between items-center">
