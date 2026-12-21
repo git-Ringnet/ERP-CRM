@@ -13,9 +13,9 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <!-- Search -->
                 <div class="relative flex-1">
-                    <form action="{{ route('sales.index') }}" method="GET" class="flex w-full gap-2">
+                    <form action="{{ route('sales.index') }}" method="GET" class="flex w-full gap-2" onsubmit="event.preventDefault(); applyFilters()">
                         <div class="relative flex-1">
-                            <input type="text" name="search" value="{{ request('search') }}" placeholder="Tìm theo mã đơn, khách hàng, S/N..."
+                            <input type="text" name="search" data-manual-search value="{{ request('search') }}" placeholder="Tìm theo mã đơn, khách hàng, S/N..."
                                 class="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
                             <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
                         </div>

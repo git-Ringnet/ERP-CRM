@@ -21,8 +21,8 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // Real-time search with debounce
-    const searchInputs = document.querySelectorAll('input[name="search"]');
+    // Real-time search with debounce (thêm data-manual-search vào ô nào chỉ muốn tìm khi bấm nút / Enter)
+    const searchInputs = document.querySelectorAll('input[name="search"]:not([data-manual-search])');
     searchInputs.forEach(input => {
         let timeout;
         input.addEventListener('input', function() {
