@@ -989,7 +989,9 @@
         });
     }
 
-    let rowIdx = {{ count($sale->items) }};
+    // Tiếp sau chỉ số lớn nhất đang có: khi sửa, các dòng thêm ngoài đơn bán đã chiếm chỉ số từ count(items),
+    // trùng chỉ số thì dòng mới ghi đè dòng cũ lúc gửi
+    let rowIdx = Math.max({{ count($sale->items) }}, ...Array.from(document.querySelectorAll('.item-row'), row => Number(row.dataset.index || 0) + 1));
     const suppliers = @json($suppliers->map(fn($s) => ['id' => $s->id, 'name' => $s->name]));
     const orderTypes = @json(\App\Models\SaleOrderRequest::TYPES);
 
@@ -1502,7 +1504,54 @@
         return false;
     }
 
+    // Kiểm tra ô bắt buộc của từng dòng trước khi gửi: để server báo lỗi thì trang tải lại và mất dữ liệu đã nhập
+    function validateRowsBeforeSubmit() {
+        const columns = [
+            ['vendor_id', 'chưa chọn Vendor'], ['type', 'chưa chọn Type'], ['part_number', 'chưa nhập Part Number'],
+            ['quantity', 'Qty phải là số nguyên từ 1 trở lên'], ['si_name', 'chưa nhập SI Name'],
+            ['pos_id', 'chưa nhập POS ID (trường hợp mới nhập "New Partner")'],
+        ];
+        const errors = [];
+        let firstInvalid = null;
+        orderForm.querySelectorAll('.item-row').forEach((row, i) => {
+            const partNumber = row.querySelector('[name$="[part_number]"]')?.value.trim();
+            const missing = [];
+            columns.forEach(([field, message]) => {
+                const input = row.querySelector(`[name$="[${field}]"]`);
+                if (!input) return;
+                const value = input.value.trim();
+                const invalid = field === 'quantity' ? !(Number.isInteger(Number(value)) && Number(value) >= 1) : value === '';
+                ['border-red-500', 'ring-1', 'ring-red-400'].forEach(name => input.classList.toggle(name, invalid));
+                if (!invalid) return;
+                missing.push(message);
+                firstInvalid ??= input;
+            });
+            if (missing.length) errors.push(`Dòng ${i + 1}${partNumber ? ` (${partNumber})` : ''}: ${missing.join(', ')}.`);
+        });
+        if (!errors.length) return true;
+
+        const focusFirst = () => {
+            firstInvalid.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+            firstInvalid.focus({ preventScroll: true });
+        };
+        if (typeof Swal !== 'undefined') {
+            const list = document.createElement('ul');
+            list.className = 'text-left text-sm list-disc pl-5 space-y-1 max-h-60 overflow-y-auto';
+            errors.forEach(text => {
+                const li = document.createElement('li');
+                li.textContent = text;
+                list.appendChild(li);
+            });
+            Swal.fire({ title: 'Còn thiếu thông tin sản phẩm', html: list, icon: 'warning', returnFocus: false, didClose: focusFirst });
+        } else {
+            alert(errors.join('\n'));
+            focusFirst();
+        }
+        return false;
+    }
+
     function showConfirmModal() {
+        if (!validateRowsBeforeSubmit()) return;
         if (!validateTradeUpSerialsBeforeSubmit()) return;
         if (!validateAttachmentsBeforeSubmit()) return;
         confirmModal.classList.remove('hidden');

@@ -4290,12 +4290,7 @@ class SaleController extends Controller
                 'other_distributor_name' => $isDraft ? 'nullable|string|max:255' : 'nullable|required_if:is_license_from_other_distributor,1|string|max:255',
                 'order_request_files' => $isDraft ? 'nullable|array' : 'required|array|min:1',
                 'order_request_files.*' => 'file|max:20480',
-            ], [
-                'order_request_items.*.pos_id.required' => 'Bắt buộc nhập POS-ID cho từng sản phẩm (trường hợp mới có thể nhập "New Partner").',
-                'other_distributor_name.required_if' => 'Đã tick "License từ NPP khác" thì phải nhập tên Nhà phân phối (VD: VIETNET) để PO gom đúng nhóm NPP khác.',
-                'order_request_files.required' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
-                'order_request_files.min' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
-            ]);
+            ], $this->orderRequestValidationMessages(), $this->orderRequestValidationAttributes($request));
         } catch (\Illuminate\Validation\ValidationException $e) {
             \Log::error('storeOrderRequest validation failed: ' . json_encode($e->errors()));
             throw $e;
@@ -4471,12 +4466,7 @@ class SaleController extends Controller
             'other_distributor_name' => $isDraft ? 'nullable|string|max:255' : 'nullable|required_if:is_license_from_other_distributor,1|string|max:255',
             'order_request_files' => ($isDraft || $orderRequest->attachments()->count() > 0) ? 'nullable|array' : 'required|array|min:1',
             'order_request_files.*' => 'file|max:20480',
-        ], [
-            'order_request_items.*.pos_id.required' => 'Bắt buộc nhập POS-ID cho từng sản phẩm (trường hợp mới có thể nhập "New Partner").',
-                'other_distributor_name.required_if' => 'Đã tick "License từ NPP khác" thì phải nhập tên Nhà phân phối (VD: VIETNET) để PO gom đúng nhóm NPP khác.',
-            'order_request_files.required' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
-            'order_request_files.min' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
-        ]);
+        ], $this->orderRequestValidationMessages(), $this->orderRequestValidationAttributes($request));
 
         $this->validateTradeUpOrderRequestSerials($sale, $validated['order_request_items'], $isDraft);
 
@@ -7619,6 +7609,59 @@ class SaleController extends Controller
         }
 
         $request->merge(['order_request_items' => $items]);
+    }
+
+    private function orderRequestValidationMessages(): array
+    {
+        return [
+            'order_request_items.required' => 'Yêu cầu đặt hàng phải có ít nhất 1 sản phẩm.',
+            'order_request_items.min' => 'Yêu cầu đặt hàng phải có ít nhất 1 sản phẩm.',
+            'order_request_items.*.vendor_id.required' => ':attribute chưa được chọn.',
+            'order_request_items.*.vendor_id.exists' => ':attribute không còn trong danh sách, vui lòng chọn lại.',
+            'order_request_items.*.type.required' => ':attribute chưa được chọn.',
+            'order_request_items.*.quantity.integer' => ':attribute phải là số nguyên.',
+            'order_request_items.*.quantity.min' => ':attribute phải từ 1 trở lên.',
+            'order_request_items.*.pos_id.required' => ':attribute không được để trống (trường hợp mới có thể nhập "New Partner").',
+            'other_distributor_name.required_if' => 'Đã tick "License từ NPP khác" thì phải nhập tên Nhà phân phối (VD: VIETNET) để PO gom đúng nhóm NPP khác.',
+            'order_request_files.required' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
+            'order_request_files.min' => 'Bắt buộc đính kèm ít nhất 1 file khi gửi yêu cầu đặt hàng.',
+            'order_request_files.*.max' => 'File đính kèm không được vượt quá 20MB.',
+        ];
+    }
+
+    /** Tên cột theo từng dòng để lỗi hiện "Dòng 4 (FG-100F): Type ..." thay vì tên biến. */
+    private function orderRequestValidationAttributes(Request $request): array
+    {
+        $attributes = [
+            'order_request_items' => 'Danh sách sản phẩm',
+            'order_request_note' => 'Ghi chú',
+            'other_distributor_name' => 'Tên Nhà phân phối',
+            'order_request_files' => 'File đính kèm',
+            'order_request_files.*' => 'File đính kèm',
+        ];
+        $columns = [
+            'vendor_id' => 'Vendor', 'type' => 'Type', 'needs_cq' => 'Cấp CQ', 'part_number' => 'Part Number',
+            'product_id' => 'Sản phẩm', 'sale_item_id' => 'Sản phẩm trên đơn bán', 'quantity' => 'Qty', 'unit' => 'Unit',
+            'serial_number' => 'S/N', 'serial_expiry_dates' => 'Hạn S/N', 'exp_date' => 'Exp date', 'si_name' => 'SI Name',
+            'pos_id' => 'POS ID', 'eu_name' => 'EU Name', 'mst' => 'MST', 'address' => 'Address',
+        ];
+
+        $items = $request->input('order_request_items');
+        $row = 0;
+        // Đếm theo thứ tự trên bảng, vì chỉ số có thể bị cách quãng khi đã xóa dòng
+        foreach (is_array($items) ? $items : [] as $index => $item) {
+            $partNumber = is_array($item) && is_string($item['part_number'] ?? null) ? trim($item['part_number']) : '';
+            $label = 'Dòng ' . ++$row . ($partNumber !== '' ? " ({$partNumber})" : '') . ': ';
+            foreach ($columns as $field => $name) {
+                $attributes["order_request_items.{$index}.{$field}"] = $label . $name;
+            }
+            $expiryDates = is_array($item) ? ($item['serial_expiry_dates'] ?? null) : null;
+            foreach (is_array($expiryDates) ? array_keys($expiryDates) : [] as $position => $key) {
+                $attributes["order_request_items.{$index}.serial_expiry_dates.{$key}"] = $label . 'Hạn S/N thứ ' . ($position + 1);
+            }
+        }
+
+        return $attributes;
     }
 
     private function buildSerialExpiryDates(mixed $serials, mixed $expiryDates, mixed $sharedExpiry): array
