@@ -422,7 +422,9 @@ class TicketController extends Controller
             }
         }
 
-        return view('tickets.show', compact('ticket', 'canApprove', 'isManagerOrAdmin'));
+        $canCancelApproval = $isManagerOrAdmin && $ticket->type === 'borrow' && $ticket->status === 'approved';
+
+        return view('tickets.show', compact('ticket', 'canApprove', 'canCancelApproval', 'isManagerOrAdmin'));
     }
 
     /**
@@ -673,6 +675,101 @@ class TicketController extends Controller
         ]);
 
         return redirect()->route('tickets.show', $ticket->id)->with('success', 'Đã từ chối yêu cầu.');
+    }
+
+    /**
+     * Huỷ duyệt ticket giữ hàng (duyệt nhầm): trả từng thiết bị về người giữ trước đó, hoặc về kho.
+     * Chỉ huỷ khi toàn bộ thiết bị còn nguyên trạng như lúc duyệt; không huỷ một phần.
+     */
+    public function cancelApproval(Request $request, Ticket $ticket)
+    {
+        $user = auth()->user();
+        if (!$user->hasAnyRole(['super_admin', 'admin', 'warehouse_manager', 'warehouse_staff'])) {
+            return back()->with('error', 'Bạn không có quyền huỷ duyệt yêu cầu này.');
+        }
+
+        $request->validate(
+            ['cancel_reason' => 'required|string|max:500'],
+            ['cancel_reason.required' => 'Vui lòng nhập lý do huỷ duyệt.', 'cancel_reason.max' => 'Lý do huỷ duyệt tối đa 500 ký tự.']
+        );
+        $reason = $request->cancel_reason;
+
+        DB::beginTransaction();
+        try {
+            $ticket = Ticket::with('user')->lockForUpdate()->findOrFail($ticket->id);
+            if ($ticket->type !== 'borrow' || $ticket->status !== 'approved') {
+                throw new \Exception('Chỉ huỷ được yêu cầu giữ hàng đang ở trạng thái Đã duyệt.');
+            }
+
+            // Log đầu tiên của ticket trên mỗi thiết bị cho biết ai giữ trước khi duyệt
+            $approvalLogs = ProductItemBorrowLog::with('from_user')
+                ->where('ticket_id', $ticket->id)
+                ->orderBy('id')
+                ->get()
+                ->unique('product_item_id');
+            if ($approvalLogs->isEmpty()) {
+                throw new \Exception('Không tìm thấy lịch sử giữ hàng của yêu cầu này.');
+            }
+
+            $itemIds = $approvalLogs->pluck('product_item_id');
+            $items = ProductItem::whereIn('id', $itemIds)->lockForUpdate()->get()->keyBy('id');
+            $latestLogIds = ProductItemBorrowLog::whereIn('product_item_id', $itemIds)
+                ->groupBy('product_item_id')
+                ->selectRaw('MAX(id) as id');
+            $latestTicketIds = ProductItemBorrowLog::whereIn('id', $latestLogIds->pluck('id'))->pluck('ticket_id', 'product_item_id');
+
+            $changed = $items->filter(fn ($item) => $item->status !== ProductItem::STATUS_IN_STOCK
+                || $item->borrower !== $ticket->user->name
+                || (int) $latestTicketIds->get($item->id) !== (int) $ticket->id);
+            if ($changed->isNotEmpty()) {
+                throw new \Exception('Hàng đã xuất kho hoặc đã chuyển quyền giữ sau khi duyệt (S/N: '
+                    . $changed->take(10)->pluck('sku')->implode(', ') . ($changed->count() > 10 ? ', ...' : '') . ').');
+            }
+
+            $previousHolderIds = [];
+            foreach ($approvalLogs as $log) {
+                $previousHolder = $log->from_user;
+                $items[$log->product_item_id]->update(['borrower' => $previousHolder?->name]);
+                if ($previousHolder) {
+                    $previousHolderIds[] = $previousHolder->id;
+                }
+
+                ProductItemBorrowLog::create([
+                    'product_item_id' => $log->product_item_id,
+                    'from_user_id' => $ticket->user_id,
+                    'to_user_id' => $previousHolder?->id,
+                    'ticket_id' => $ticket->id,
+                    'note' => mb_substr("Huỷ duyệt {$ticket->code}: trả về " . ($previousHolder->name ?? 'kho') . ". Lý do: {$reason}", 0, 255),
+                ]);
+            }
+
+            $ticket->update(['status' => 'cancelled', 'reject_reason' => $reason]);
+
+            app(\App\Services\ActivityLogService::class)->log(
+                'cancelled',
+                $ticket,
+                ['reason' => $reason],
+                "đã huỷ duyệt yêu cầu giữ hàng {$ticket->code} – Lý do: {$reason}"
+            );
+
+            foreach (array_unique([$ticket->user_id, ...$previousHolderIds]) as $userId) {
+                Notification::create([
+                    'user_id' => $userId,
+                    'type' => 'ticket_cancelled',
+                    'title' => 'Yêu cầu giữ hàng đã bị huỷ duyệt',
+                    'message' => "Yêu cầu giữ hàng {$ticket->code} đã bị {$user->name} huỷ duyệt. Lý do: {$reason}",
+                    'link' => route('tickets.show', $ticket->id),
+                    'icon' => 'fas fa-undo',
+                    'color' => 'red',
+                ]);
+            }
+
+            DB::commit();
+            return redirect()->route('tickets.show', $ticket->id)->with('success', 'Đã huỷ duyệt, hàng được trả về người giữ trước đó hoặc về kho.');
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return back()->withInput()->with('error', 'Không thể huỷ duyệt: ' . $e->getMessage());
+        }
     }
 
     /**

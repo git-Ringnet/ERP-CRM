@@ -169,6 +169,7 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('tickets', App\Http\Controllers\TicketController::class);
     Route::post('/tickets/{ticket}/approve', [App\Http\Controllers\TicketController::class, 'approve'])->name('tickets.approve');
     Route::post('/tickets/{ticket}/reject', [App\Http\Controllers\TicketController::class, 'reject'])->name('tickets.reject');
+    Route::post('/tickets/{ticket}/cancel-approval', [App\Http\Controllers\TicketController::class, 'cancelApproval'])->name('tickets.cancel-approval');
 
     // Damaged Goods Routes
     Route::get('/ajax/damaged-goods/items', [DamagedGoodController::class, 'getProductItems'])->name('damaged-goods.items');

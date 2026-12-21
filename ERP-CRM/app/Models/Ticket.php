@@ -55,6 +55,7 @@ class Ticket extends Model
             'pending' => 'Chờ duyệt',
             'approved' => 'Đã duyệt',
             'rejected' => 'Bị từ chối',
+            'cancelled' => 'Đã huỷ duyệt',
             default => $this->status,
         };
     }
@@ -65,6 +66,7 @@ class Ticket extends Model
             'pending' => 'yellow',
             'approved' => 'green',
             'rejected' => 'red',
+            'cancelled' => 'gray',
             default => 'gray',
         };
     }

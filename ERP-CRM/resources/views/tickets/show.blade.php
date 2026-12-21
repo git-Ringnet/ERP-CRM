@@ -67,7 +67,7 @@
 
                     @if($ticket->reject_reason)
                         <div class="mt-4 bg-red-50 p-3 rounded-lg border border-red-100">
-                            <span class="text-xs font-bold text-red-500 uppercase tracking-wider block mb-1">Lý do từ chối:</span>
+                            <span class="text-xs font-bold text-red-500 uppercase tracking-wider block mb-1">{{ $ticket->status === 'cancelled' ? 'Lý do huỷ duyệt:' : 'Lý do từ chối:' }}</span>
                             <p class="text-sm text-red-700 italic">"{{ $ticket->reject_reason }}"</p>
                         </div>
                     @endif
@@ -110,6 +110,31 @@
                             </form>
                         </div>
                     </div>
+                </div>
+            @endif
+
+            @if($canCancelApproval)
+                <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                    <div class="px-5 py-4 border-b border-gray-100 bg-red-50/50">
+                        <h3 class="text-md font-bold text-gray-800 flex items-center">
+                            <i class="fas fa-undo text-red-500 mr-2"></i> Huỷ duyệt (khi duyệt nhầm)
+                        </h3>
+                    </div>
+                    <form action="{{ route('tickets.cancel-approval', $ticket->id) }}" method="POST" class="p-6 space-y-4"
+                          onsubmit="return confirm('Huỷ duyệt yêu cầu này? Hàng sẽ được trả về người giữ trước đó hoặc về kho.')">
+                        @csrf
+                        <p class="text-sm text-gray-600">Hàng sẽ trả về người giữ trước đó, hoặc về kho nếu trước đó chưa ai giữ. Không huỷ được nếu hàng đã xuất kho hoặc đã chuyển cho người khác. Nếu đã tạo đơn bán từ yêu cầu này, cần xử lý đơn đó riêng.</p>
+                        <div>
+                            <label for="cancel_reason" class="block text-xs font-semibold text-gray-500 uppercase mb-1">Lý do huỷ duyệt <span class="text-red-500">*</span></label>
+                            <textarea id="cancel_reason" name="cancel_reason" rows="2" maxlength="500" required placeholder="Nhập lý do..." class="w-full border-gray-200 rounded-lg text-sm focus:border-red-500 focus:ring-red-500">{{ old('cancel_reason') }}</textarea>
+                            @error('cancel_reason')
+                                <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <button type="submit" class="px-5 py-2.5 bg-red-600 text-white text-sm font-bold rounded-lg hover:bg-red-700 transition-colors shadow-sm flex items-center">
+                            <i class="fas fa-undo mr-2"></i> HUỶ DUYỆT
+                        </button>
+                    </form>
                 </div>
             @endif
         </div>
@@ -160,7 +185,7 @@
                             <dd class="font-medium text-gray-900">{{ $ticket->approver->name }}</dd>
                         </div>
                         <div>
-                            <dt class="text-gray-500 text-xs">Thời gian duyệt:</dt>
+                            <dt class="text-gray-500 text-xs">{{ $ticket->status === 'cancelled' ? 'Thời gian huỷ duyệt:' : 'Thời gian duyệt:' }}</dt>
                             <dd class="text-gray-600">{{ $ticket->updated_at->format('d/m/Y H:i') }}</dd>
                         </div>
                     @endif

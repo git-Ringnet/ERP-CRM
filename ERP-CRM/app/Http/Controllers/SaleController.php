@@ -567,7 +567,7 @@ class SaleController extends Controller
         // Pre-fill from Borrow Ticket if requested
         if ($request->filled('from_ticket_id')) {
             $ticket = \App\Models\Ticket::with(['items.product'])->find($request->input('from_ticket_id'));
-            if ($ticket) {
+            if ($ticket && $ticket->status !== 'cancelled') {
                 foreach ($ticket->items as $tItem) {
                     $prod = $tItem->product;
                     if ($prod) {
