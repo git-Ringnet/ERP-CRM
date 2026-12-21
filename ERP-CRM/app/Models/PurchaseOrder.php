@@ -207,6 +207,30 @@ class PurchaseOrder extends Model
         return (float) $this->paid_amount <= 0;
     }
 
+    /**
+     * Sau khi xóa dòng / giảm số lượng: nếu mọi dòng còn lại đã nhận đủ thì chuyển PO sang "Đã nhận"
+     * (không thì PO kẹt ở "Về một phần" vì không còn gì để bấm nhận).
+     *
+     * @return bool PO vừa được chuyển sang "Đã nhận"
+     */
+    public function markReceivedIfComplete(): bool
+    {
+        if (!in_array($this->status, ['approved', 'sent', 'confirmed', 'shipping', 'partial_received'], true)) {
+            return false;
+        }
+
+        $items = $this->items()->get()->where('status', '!=', 'cancelled');
+        if ($items->isEmpty()
+            || !$items->every(fn ($i) => $i->status === 'received' || (float) $i->received_quantity >= (float) $i->quantity)) {
+            return false;
+        }
+
+        return $this->update([
+            'status' => 'received',
+            'actual_delivery' => $this->actual_delivery ?? now(),
+        ]);
+    }
+
     public function canShip(): bool
     {
         return in_array($this->status, ['approved', 'shipping', 'partial_received'], true)

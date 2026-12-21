@@ -1485,10 +1485,12 @@ class Sale extends Model
     {
         $associatedPos = $this->all_purchase_orders;
 
-        // 1. If linked POs exist and ALL active (non-cancelled) POs are received or completed -> fully received
+        // 1. If linked POs exist and ALL active (non-cancelled) POs are received or completed -> fully received,
+        //    trừ khi yêu cầu đặt hàng còn dòng chưa lên PO đủ số lượng (bị xóa / giảm SL trên PO)
         if ($associatedPos->isNotEmpty()) {
             $activePos = $associatedPos->filter(fn($po) => $po->status !== 'cancelled');
-            if ($activePos->isNotEmpty() && $activePos->every(fn($po) => in_array($po->status, ['received', 'completed']))) {
+            if ($activePos->isNotEmpty() && $activePos->every(fn($po) => in_array($po->status, ['received', 'completed']))
+                && $this->notOrderedReason() === null) {
                 return true;
             }
         }

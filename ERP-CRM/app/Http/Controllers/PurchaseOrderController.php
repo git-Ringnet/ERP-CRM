@@ -462,7 +462,7 @@ class PurchaseOrderController extends Controller
                 ->pluck('sale_order_request_item_id')
                 ->merge(collect($validated['items'])->pluck('sale_order_request_item_id')->filter());
 
-            $purchaseOrder->items()->whereIn('id', $removedItems->keys())->delete();
+            $purchaseOrder->items()->whereIn('id', $removedItems->modelKeys())->delete();
             $subtotal = 0;
 
             foreach ($validated['items'] as $key => $item) {
@@ -526,9 +526,17 @@ class PurchaseOrderController extends Controller
                 );
             }
 
+            $nowReceived = $purchaseOrder->markReceivedIfComplete();
+
             DB::commit();
-            return redirect()->route('purchase-orders.index')
-                ->with('success', 'Đã cập nhật đơn mua hàng!');
+
+            if ($nowReceived) {
+                $this->notifyGoodsArrived($purchaseOrder, "Đơn mua hàng {$purchaseOrder->code} đã nhận đủ các sản phẩm còn lại trên PO.");
+                $this->checkAndNotifyOrderComplete($purchaseOrder);
+            }
+
+            return redirect()->route('purchase-orders.show', $purchaseOrder)
+                ->with('success', 'Đã cập nhật đơn mua hàng!' . ($nowReceived ? ' Các sản phẩm còn lại đã nhận đủ nên PO chuyển sang "Đã nhận".' : ''));
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage())->withInput();
@@ -1019,8 +1027,7 @@ class PurchaseOrderController extends Controller
             
             // Notify sales
             if ($purchaseOrder->sale_id) {
-                $statusText = $allReceived ? 'Hàng đã về - đủ hàng' : 'Hàng đã về - một phần';
-                $this->notifySalesUser($purchaseOrder, $statusText, "Đơn mua hàng {$purchaseOrder->code} đã được cập nhật số lượng hàng về thực tế.");
+                $this->notifyGoodsArrived($purchaseOrder, "Đơn mua hàng {$purchaseOrder->code} đã được cập nhật số lượng hàng về thực tế.");
             }
 
             // 🔥 Kiểm tra xem toàn bộ SO đã đủ hàng chưa → gửi notification tổng hợp
@@ -1081,7 +1088,7 @@ class PurchaseOrderController extends Controller
             DB::commit();
 
             if ($purchaseOrder->sale_id) {
-                $this->notifySalesUser($purchaseOrder, 'Hàng đã về - đủ hàng', "Đơn mua hàng {$purchaseOrder->code} đã được nhận đủ hàng.");
+                $this->notifyGoodsArrived($purchaseOrder, "Đơn mua hàng {$purchaseOrder->code} đã được nhận đủ hàng.");
             }
 
             $this->checkAndNotifyOrderComplete($purchaseOrder);
@@ -1555,9 +1562,20 @@ class PurchaseOrderController extends Controller
     }
 
     /**
+     * Báo Sales hàng về. "Đủ hàng" xét theo từng SO, không theo PO: PO nhận đủ nhưng SO còn sản phẩm
+     * chưa đặt / chưa về thì vẫn là "một phần".
+     */
+    private function notifyGoodsArrived(PurchaseOrder $po, string $message): void
+    {
+        $this->notifySalesUser($po, '', $message, fn (Sale $sale) => $sale->isFullyReceived()
+            ? ['Hàng đã về - đủ hàng', $message]
+            : ['Hàng đã về - một phần', "{$message} Đơn {$sale->code} vẫn còn sản phẩm chưa về đủ."]);
+    }
+
+    /**
      * Notify the sales user who created the linked sale
      */
-    private function notifySalesUser(PurchaseOrder $po, string $title, string $message): void
+    private function notifySalesUser(PurchaseOrder $po, string $title, string $message, ?\Closure $forSale = null): void
     {
         try {
             // 1. Direct Sale
@@ -1584,11 +1602,13 @@ class PurchaseOrderController extends Controller
                 $sale = Sale::find($saleId);
                 if (!$sale || !$sale->user_id) continue;
 
+                [$saleTitle, $saleMessage] = $forSale ? $forSale($sale) : [$title, $message];
+
                 Notification::create([
                     'user_id' => $sale->user_id,
                     'type' => 'po_update',
-                    'title' => $title,
-                    'message' => $message,
+                    'title' => $saleTitle,
+                    'message' => $saleMessage,
                     'link' => route('purchase-orders.show', $po->id),
                     'icon' => 'fas fa-truck',
                     'color' => 'purple',
@@ -1872,10 +1892,18 @@ class PurchaseOrderController extends Controller
                     }
                 }
 
+                $nowReceived = $po->markReceivedIfComplete();
+
                 DB::commit();
+
+                if ($nowReceived) {
+                    $this->notifyGoodsArrived($po, "Đơn mua hàng {$po->code} đã nhận đủ các sản phẩm còn lại trên PO.");
+                    $this->checkAndNotifyOrderComplete($po);
+                }
+
                 return response()->json([
                     'success' => true,
-                    'po_status_updated' => $po->items->isEmpty() ? 'cancelled' : null,
+                    'po_status_updated' => $po->items->isEmpty() ? 'cancelled' : ($nowReceived ? 'received' : null),
                     'message' => 'Đã hủy sản phẩm và trả về Gom đơn.'
                 ]);
             } catch (\Exception $e) {
@@ -1916,7 +1944,7 @@ class PurchaseOrderController extends Controller
             
             // Notify sales
             if ($po->sale_id) {
-                $this->notifySalesUser($po, 'Hàng đã về - đủ hàng', "Tất cả sản phẩm trong đơn mua hàng {$po->code} đã về đủ.");
+                $this->notifyGoodsArrived($po, "Tất cả sản phẩm trong đơn mua hàng {$po->code} đã về đủ.");
             }
             $this->checkAndNotifyOrderComplete($po);
             
@@ -2176,8 +2204,7 @@ class PurchaseOrderController extends Controller
 
             // Notify sales
             if ($purchaseOrder->sale_id) {
-                $statusText = ($allReceived && $hasReceived) ? 'Hàng đã về - đủ hàng' : 'Hàng đã về - một phần';
-                $this->notifySalesUser($purchaseOrder, $statusText, "Đơn mua hàng {$purchaseOrder->code}: {$updated} sản phẩm đã được xác nhận nhận hàng.");
+                $this->notifyGoodsArrived($purchaseOrder, "Đơn mua hàng {$purchaseOrder->code}: {$updated} sản phẩm đã được xác nhận nhận hàng.");
             }
 
             if ($allReceived && $hasReceived) {
