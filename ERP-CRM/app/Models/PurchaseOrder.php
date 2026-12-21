@@ -244,10 +244,10 @@ class PurchaseOrder extends Model
             && $this->items->contains(fn ($i) => $i->status === 'ordered');
     }
 
-    /** PO "Đã đặt" đang Hold: phải gỡ Hold trước khi hàng chuyển sang "Đang về". */
+    /** PO đang Hold: phải gỡ Hold (hoặc chờ Sales sửa xong) trước khi hàng chuyển sang "Đang về". */
     public function holdBlocksShipping(): bool
     {
-        return $this->is_hold && $this->status === 'approved';
+        return $this->is_hold && in_array($this->status, ['pending_approval', 'approved'], true);
     }
 
     public function canConfirmReceived(): bool
@@ -282,11 +282,27 @@ class PurchaseOrder extends Model
             || ($this->is_hold && in_array($this->status, ['shipping', 'partial_received'], true));
     }
 
-    /** PO "Chờ duyệt" gom từ yêu cầu đặt hàng: sai sót thì Hold trả về Sales, không hủy PO. */
+    /**
+     * PO "Chờ duyệt" / "Đã đặt" (hàng chưa đi) gom từ yêu cầu đặt hàng: SO sai BOM thì Hold trả về
+     * Sales, giữ PO và số PO đã chốt với hãng.
+     */
     public function holdReturnsToSales(): bool
     {
-        return $this->status === 'pending_approval'
-            && $this->items->contains(fn ($i) => $i->sale_order_request_item_id !== null);
+        return in_array($this->status, ['pending_approval', 'approved'], true)
+            && $this->items->contains(fn ($i) => $i->sale_order_request_item_id !== null)
+            && !$this->items->contains(fn ($i) => (float) $i->received_quantity > 0 || in_array($i->status, ['shipping', 'received'], true));
+    }
+
+    /** PO "Chờ duyệt": team đã chốt dùng Hold thay cho Hủy PO. PO "Đã đặt" vẫn hủy được. */
+    public function holdReplacesCancel(): bool
+    {
+        return $this->status === 'pending_approval' && $this->holdReturnsToSales();
+    }
+
+    /** PO từng "Đã đặt", Hold để sửa rồi về "Chờ duyệt": phải báo lại hãng và xác nhận đặt lại. */
+    public function wasOrderedBeforeHold(): bool
+    {
+        return $this->status === 'pending_approval' && $this->revision_previous_status === 'approved';
     }
 
     /** Lọc trạng thái ở danh sách PO: "hold" là PO đang Hold, "Chờ duyệt" không gồm PO đang Hold. */

@@ -622,6 +622,7 @@ class PurchaseOrderController extends Controller
             'status' => 'approved',
             'approved_at' => now(),
             'approved_by' => auth()->id(),
+            'revision_previous_status' => null,
         ]);
 
         // Cập nhật công nợ khi đơn hàng được duyệt
@@ -1543,7 +1544,13 @@ class PurchaseOrderController extends Controller
             return back()->with('error', 'Chỉ Hold được PO ở trạng thái Chờ duyệt hoặc Đã đặt.');
         }
 
-        if ($isHold && $purchaseOrder->holdReturnsToSales()) {
+        // PO "Đã đặt" có thể chọn chỉ tạm dừng, không trả về Sales
+        $pauseOnly = $purchaseOrder->status === 'approved' && $request->input('hold_target') === 'pause';
+        if ($isHold && $pauseOnly) {
+            $request->validate(['hold_reason' => 'required|string|max:1000'], ['hold_reason.required' => 'Vui lòng nhập lý do Hold.']);
+        }
+
+        if ($isHold && !$pauseOnly && $purchaseOrder->holdReturnsToSales()) {
             return $this->holdForRevision($request, $purchaseOrder);
         }
 

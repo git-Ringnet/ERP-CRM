@@ -1,4 +1,4 @@
-{{-- Hold PO "Chờ duyệt": giữ PO, trả yêu cầu đặt hàng về Sales sửa --}}
+{{-- Hold PO "Chờ duyệt" / "Đã đặt": giữ PO, trả yêu cầu đặt hàng về Sales sửa --}}
 @php
     $holdRequests = app(\App\Services\PurchaseOrderHoldService::class)->linkedRequests($purchaseOrder);
     $holdRequestIds = array_map('intval', old('request_ids', $holdRequests->count() === 1 ? $holdRequests->pluck('id')->all() : []));
@@ -10,14 +10,14 @@
         @csrf
         <div>
             <h3 class="text-lg font-bold text-gray-800">Hold PO {{ $purchaseOrder->code }}</h3>
-            <p class="text-sm text-gray-600 mt-1">PO và mã PO được giữ nguyên. Khi yêu cầu được duyệt lại, thay đổi của Sales vào thẳng PO này và PO tự về "Chờ duyệt".</p>
+            <p class="text-sm text-gray-600 mt-1">PO, mã PO và số PO với hãng được giữ nguyên. Khi yêu cầu được duyệt lại, thay đổi của Sales vào thẳng PO này và PO tự về "Chờ duyệt".</p>
         </div>
 
         @if($holdErrors)
             <div class="text-sm text-red-600">{{ $errors->first() }}</div>
         @endif
 
-        <div>
+        <div id="hold-request-list">
             <div class="text-sm font-semibold text-gray-700 mb-1">Đơn bán trả về Sales</div>
             @foreach($holdRequests as $holdRequest)
                 <label class="flex items-center text-sm text-gray-700 py-1">
@@ -29,7 +29,7 @@
         </div>
 
         <div>
-            <div class="text-sm font-semibold text-gray-700 mb-1">Sales cần sửa</div>
+            <div class="text-sm font-semibold text-gray-700 mb-1">{{ $purchaseOrder->status === 'approved' ? 'Cách xử lý' : 'Sales cần sửa' }}</div>
             <label class="flex items-center text-sm text-gray-700 py-1">
                 <input type="radio" name="hold_target" value="pnl" class="mr-2" {{ old('hold_target', 'pnl') === 'pnl' ? 'checked' : '' }}>
                 BOM / P&amp;L (mở lại P&amp;L, phải duyệt P&amp;L lại)
@@ -38,6 +38,12 @@
                 <input type="radio" name="hold_target" value="order_request" class="mr-2" {{ old('hold_target') === 'order_request' ? 'checked' : '' }}>
                 Chỉ yêu cầu đặt hàng
             </label>
+            @if($purchaseOrder->status === 'approved')
+                <label class="flex items-center text-sm text-gray-700 py-1">
+                    <input type="radio" name="hold_target" value="pause" class="mr-2" {{ old('hold_target') === 'pause' ? 'checked' : '' }}>
+                    Chỉ tạm dừng, không trả về Sales
+                </label>
+            @endif
         </div>
 
         <div>
@@ -49,7 +55,21 @@
         <div class="flex justify-end gap-2">
             <button type="button" onclick="document.getElementById('hold-revision-modal').classList.add('hidden')"
                 class="px-4 py-2 text-sm font-semibold text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50">Đóng</button>
-            <button type="submit" class="px-4 py-2 text-sm font-bold text-white bg-orange-500 rounded-lg hover:bg-orange-600">Hold &amp; trả về Sales</button>
+            <button type="submit" class="px-4 py-2 text-sm font-bold text-white bg-orange-500 rounded-lg hover:bg-orange-600" id="hold-submit">Hold &amp; trả về Sales</button>
         </div>
     </form>
 </div>
+@if($purchaseOrder->status === 'approved')
+    <script>
+        (function () {
+            const modal = document.getElementById('hold-revision-modal');
+            const sync = () => {
+                const pause = modal.querySelector('[name=hold_target]:checked')?.value === 'pause';
+                document.getElementById('hold-request-list').classList.toggle('hidden', pause);
+                document.getElementById('hold-submit').textContent = pause ? 'Hold tạm dừng' : 'Hold & trả về Sales';
+            };
+            modal.addEventListener('change', sync);
+            sync();
+        })();
+    </script>
+@endif

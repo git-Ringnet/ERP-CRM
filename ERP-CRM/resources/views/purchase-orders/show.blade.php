@@ -200,7 +200,7 @@
 
                 <!-- 3. Dropdown Thao tác nguy hiểm / Khác -->
                 @php
-                    $canCancelPo = $purchaseOrder->canBeCancelled() && !$purchaseOrder->holdReturnsToSales() && auth()->user()->can('update', $purchaseOrder);
+                    $canCancelPo = $purchaseOrder->canBeCancelled() && !$purchaseOrder->holdReplacesCancel() && auth()->user()->can('update', $purchaseOrder);
                     $canDeletePo = auth()->user()->can('delete', $purchaseOrder);
                 @endphp
                 @if($canCancelPo || $canDeletePo)
@@ -593,6 +593,14 @@
                             </span>
                         @endif
                     </div>
+                </div>
+            @endif
+            @if($purchaseOrder->wasOrderedBeforeHold())
+                <div class="mt-3 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
+                    <i class="fas fa-info-circle mr-1"></i>PO này đã đặt với hãng trước khi Hold.
+                    {{ $purchaseOrder->is_hold
+                        ? 'Khi Sales sửa xong và được duyệt lại, cần báo hãng nội dung mới rồi xác nhận đặt lại.'
+                        : 'Vui lòng báo hãng nội dung mới rồi bấm "Xác nhận Đã đặt".' }}
                 </div>
             @endif
             @php

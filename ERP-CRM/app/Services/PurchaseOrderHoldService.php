@@ -16,9 +16,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Hold PO ở "Chờ duyệt" khi phát hiện SO sai BOM (luồng PO Team đã chốt):
+ * Hold PO ở "Chờ duyệt" hoặc "Đã đặt" (đã có số PO với hãng) khi phát hiện SO sai BOM:
  * giữ PO và mã PO, trả yêu cầu đặt hàng về Sales. Khi yêu cầu được duyệt lại, thay đổi của
  * Sales (kể cả sản phẩm mới cùng hãng) vào thẳng PO này và Hold tự gỡ, PO về "Chờ duyệt".
+ * PO "Đã đặt" chuyển về "Chờ duyệt" ngay khi Hold, vì phải xác nhận đặt lại theo BOM mới.
  */
 class PurchaseOrderHoldService
 {
@@ -72,9 +73,11 @@ class PurchaseOrderHoldService
     {
         DB::transaction(function () use ($po, $requests, $target, $reason, $actor) {
             $po = PurchaseOrder::lockForUpdate()->findOrFail($po->id);
-            if ($po->status !== 'pending_approval' || $po->is_hold) {
-                throw new \RuntimeException('PO không còn ở trạng thái Chờ duyệt hoặc đã được Hold, vui lòng tải lại trang.');
+            if (!$po->holdReturnsToSales() || $po->is_hold) {
+                throw new \RuntimeException('PO không còn ở trạng thái Chờ duyệt / Đã đặt hoặc đã được Hold, vui lòng tải lại trang.');
             }
+            $statusLabel = $po->status_label;
+            $wasOrdered = $po->status === 'approved';
 
             // Gỡ khỏi các đơn nháp khác như khi hủy PO / trả yêu cầu, để không bị đặt theo BOM sai
             $requestItemIds = SaleOrderRequestItem::whereIn('sale_order_request_id', $requests->pluck('id'))->pluck('id');
@@ -82,6 +85,14 @@ class PurchaseOrderHoldService
                 ->whereHas('purchaseOrder', fn ($q) => $q->where('status', 'draft'))
                 ->delete();
 
+            if ($wasOrdered) {
+                $po->fill([
+                    'status' => 'pending_approval',
+                    'approved_at' => null,
+                    'approved_by' => null,
+                    'revision_previous_status' => 'approved',
+                ]);
+            }
             $po->update([
                 'is_hold' => true,
                 'hold_reason' => $reason,
@@ -105,7 +116,7 @@ class PurchaseOrderHoldService
             foreach ($requests as $sor) {
                 $this->notifySales($sor, $po, $target, $reason, $actor);
             }
-            $this->log($po, 'hold_for_revision', "Hold PO #{$po->code} ở Chờ duyệt, trả yêu cầu " . $requests->pluck('code')->implode(', ') . " về Sales. Lý do: {$reason}");
+            $this->log($po, 'hold_for_revision', "Hold PO #{$po->code} ở {$statusLabel}, trả yêu cầu " . $requests->pluck('code')->implode(', ') . " về Sales. Lý do: {$reason}");
         });
     }
 
@@ -147,6 +158,9 @@ class PurchaseOrderHoldService
                     ? "PO {$po->code} đã tự gỡ Hold và về Chờ duyệt."
                     : "PO {$po->code} vẫn Hold, còn chờ yêu cầu " . $waiting->pluck('code')->implode(', ') . '.';
                 $message .= $changes ? ' Đã cập nhật PO: ' . implode('; ', $changes) . '.' : ' Sản phẩm trên PO không đổi.';
+                if ($waiting->isEmpty() && $po->wasOrderedBeforeHold()) {
+                    $message .= ' PO này đã đặt với hãng trước khi Hold: vui lòng báo hãng nội dung mới rồi xác nhận đặt lại.';
+                }
                 if ($po->items->isEmpty()) {
                     $message .= ' PO không còn sản phẩm nào, vui lòng kiểm tra.';
                 }

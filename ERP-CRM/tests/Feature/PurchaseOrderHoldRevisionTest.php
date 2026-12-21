@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-/** PO "Chờ duyệt" có A, B, C mỗi loại 10; Hold trả về Sales sửa rồi duyệt lại. */
+/** PO "Chờ duyệt" / "Đã đặt" có A, B, C mỗi loại 10; Hold trả về Sales sửa rồi duyệt lại. */
 class PurchaseOrderHoldRevisionTest extends TestCase
 {
     use RefreshDatabase;
@@ -237,15 +237,63 @@ class PurchaseOrderHoldRevisionTest extends TestCase
         $this->get(route('purchase-orders.index', ['status' => 'hold']))->assertOk()->assertViewHas('orders', fn ($o) => $o->total() === 1);
     }
 
-    public function test_hold_after_ordered_still_only_flags_po(): void
+    public function test_ordered_po_can_be_paused_without_returning_to_sales(): void
     {
         $this->po->update(['status' => 'approved']);
-        $this->post(route('purchase-orders.toggle-hold', $this->po), ['hold_reason' => 'x'])->assertSessionHas('success');
+        $this->post(route('purchase-orders.toggle-hold', $this->po), ['hold_target' => 'pause'])->assertSessionHasErrors('hold_reason');
+        $this->post(route('purchase-orders.toggle-hold', $this->po), ['hold_reason' => 'x', 'hold_target' => 'pause'])->assertSessionHas('success');
         $this->assertTrue($this->po->fresh()->is_hold);
+        $this->assertSame('approved', $this->po->fresh()->status);
         $this->assertSame('completed', $this->sor->fresh()->status);
 
         $this->post(route('purchase-orders.toggle-hold', $this->po))->assertSessionHas('success');
         $this->assertFalse($this->po->fresh()->is_hold);
+    }
+
+    /** Case gốc của PO Team: đã có số PO với hãng rồi mới phát hiện SO sai BOM. */
+    public function test_ordered_po_with_vendor_number_returns_to_sales_and_keeps_code(): void
+    {
+        $this->post(route('purchase-orders.approve', $this->po))->assertSessionHas('success');
+        $this->assertSame('ordered', Sale::find($this->sale->id)->dashboard_status);
+
+        // PO "Đã đặt": có cả Hold trả về Sales lẫn Hủy
+        $this->get(route('purchase-orders.show', $this->po))->assertOk()
+            ->assertSee('id="hold-revision-modal"', false)->assertSee('value="pause"', false)->assertSee('id="cancel-form"', false);
+        $this->get(route('purchase-orders.index'))->assertOk()->assertSee('Hold, trả về Sales chỉnh sửa');
+
+        $this->hold([$this->sor->id], 'pnl')->assertSessionHas('success');
+        $po = $this->po->fresh();
+        $this->assertSame(['PO1', 'pending_approval', true, null], [$po->code, $po->status, $po->is_hold, $po->approved_at]);
+        $this->assertSame(['need_info', 'need_revision'], [$this->sor->fresh()->status, $this->sale->fresh()->pl_status]);
+        $this->assertTrue(Notification::where('user_id', $this->user->id)->where('message', 'like', '%PO1%Sai BOM%')->exists());
+        $this->get(route('purchase-orders.show', $po))->assertOk()->assertSee('đã đặt với hãng trước khi Hold')->assertDontSee('id="ship-form"', false);
+        $this->postJson(route('purchase-orders.items.update-status', $po->items()->first()), ['status' => 'received'])->assertStatus(422);
+
+        $this->sale->fresh()->update(['pl_status' => 'approved', 'status' => 'approved']);
+        $this->assertSame('waiting_po_order', Sale::find($this->sale->id)->dashboard_status);
+        $this->salesResubmits(['A' => 10, 'B' => 4, 'D' => 3]);
+        $this->approveRequest();
+
+        $po = $this->po->fresh();
+        $this->assertSame(['PO1', 'pending_approval', false], [$po->code, $po->status, $po->is_hold]);
+        $this->assertSame(['A' => 10, 'B' => 4, 'D' => 3], $this->poLines());
+        $this->assertSame(1, PurchaseOrder::count());
+        $this->assertTrue(Notification::where('title', 'like', 'PO đã gỡ Hold%')->where('message', 'like', '%báo hãng nội dung mới%')->exists());
+        $this->get(route('purchase-orders.index', ['status' => 'pending_approval']))->assertViewHas('orders', fn ($o) => $o->total() === 1);
+
+        $this->post(route('purchase-orders.approve', $po))->assertSessionHas('success');
+        $po->refresh();
+        $this->assertSame(['PO1', 'approved', null], [$po->code, $po->status, $po->revision_previous_status]);
+    }
+
+    public function test_ordered_po_with_goods_moving_is_not_returned_to_sales(): void
+    {
+        $this->po->update(['status' => 'approved']);
+        $this->po->items()->first()->update(['status' => 'shipping']);
+        $this->hold([$this->sor->id])->assertSessionHas('success');
+
+        $this->assertSame(['approved', true], [$this->po->fresh()->status, $this->po->fresh()->is_hold]);
+        $this->assertSame('completed', $this->sor->fresh()->status);
     }
 
     public function test_held_ordered_po_cannot_move_to_shipping_until_released(): void

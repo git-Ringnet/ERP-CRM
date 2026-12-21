@@ -350,7 +350,7 @@
                                         </form>
                                     @endif
 
-                                    @if($order->canBeCancelled() && !$order->holdReturnsToSales())
+                                    @if($order->canBeCancelled() && !$order->holdReplacesCancel())
                                         <form action="{{ route('purchase-orders.cancel', $order) }}" method="POST" class="inline delete-form">
                                             @csrf
                                             <input type="hidden" name="reason" value="">
