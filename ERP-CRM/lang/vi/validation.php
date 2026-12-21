@@ -166,5 +166,8 @@ return [
         'bank_name'             => 'Ngân hàng',
         'work_location_id'      => 'Địa điểm làm việc',
         'timekeeping_type'      => 'Hình thức chấm công',
+        'work_category'         => 'Loại công việc',
+        'log_date'              => 'Ngày hỗ trợ',
+        'support_content'       => 'Nội dung hỗ trợ',
     ],
 ];
