@@ -18,7 +18,7 @@ class PurchaseOrder extends Model
         'delivery_address', 'subtotal', 'discount_percent', 'discount_amount',
         'shipping_cost', 'other_cost', 'vat_percent', 'vat_amount', 'total', 'paid_amount',
         'debt_amount', 'payment_status', 'payment_terms',
-        'status', 'awaiting_revision', 'revision_previous_status', 'revision_sale_order_request_ids', 'is_hold', 'hold_reason', 'hold_sale_cancel_request_id', 'note', 'created_by', 'approved_by', 'approved_at', 'sent_at', 'confirmed_at',
+        'status', 'awaiting_revision', 'revision_previous_status', 'revision_sale_order_request_ids', 'revision_snapshot', 'is_hold', 'hold_reason', 'hold_sale_cancel_request_id', 'note', 'created_by', 'approved_by', 'approved_at', 'sent_at', 'confirmed_at',
         'currency_id', 'exchange_rate', 'total_foreign',
         'paid_amount_foreign', 'debt_amount_foreign',
     ];
@@ -31,6 +31,7 @@ class PurchaseOrder extends Model
         'manufacturer_release_date' => 'date',
         'is_hold' => 'boolean',
         'awaiting_revision' => 'boolean',
+        'revision_snapshot' => 'array',
         'awaiting_so_link' => 'boolean',
         'revision_sale_order_request_ids' => 'array',
         'subtotal' => 'decimal:2',
@@ -183,11 +184,16 @@ class PurchaseOrder extends Model
 
     public function canApproveOrReject(): bool
     {
-        return $this->status === 'pending_approval';
+        return $this->status === 'pending_approval' && !$this->is_hold;
     }
 
     public function canReturnToNeedsOrdering(): bool
     {
+        // Đang Hold chờ Sales sửa: yêu cầu còn ở Sales, chưa quay lại Gom đơn được
+        if ($this->awaiting_revision) {
+            return false;
+        }
+
         if (!in_array($this->status, ['draft', 'pending_approval', 'approved', 'sent', 'confirmed'], true)) {
             return false;
         }
@@ -234,7 +240,14 @@ class PurchaseOrder extends Model
     public function canShip(): bool
     {
         return in_array($this->status, ['approved', 'shipping', 'partial_received'], true)
+            && !$this->holdBlocksShipping()
             && $this->items->contains(fn ($i) => $i->status === 'ordered');
+    }
+
+    /** PO "Đã đặt" đang Hold: phải gỡ Hold trước khi hàng chuyển sang "Đang về". */
+    public function holdBlocksShipping(): bool
+    {
+        return $this->is_hold && $this->status === 'approved';
     }
 
     public function canConfirmReceived(): bool
@@ -253,9 +266,38 @@ class PurchaseOrder extends Model
             && $this->items->contains(fn ($i) => $i->remaining_quantity > 0 && $i->status !== 'shipping');
     }
 
+    /**
+     * Chỉ Hold được ở "Chờ duyệt" và "Đã đặt"; từ "Đang về" trở đi chỉ còn gỡ Hold cho PO
+     * đã Hold từ trước. PO đang chờ Sales sửa thì không gỡ tay (tự gỡ khi yêu cầu
+     * được duyệt lại), trừ khi không còn yêu cầu nào để chờ.
+     */
     public function canToggleHold(): bool
     {
-        return in_array($this->status, ['approved', 'shipping', 'partial_received'], true);
+        if ($this->status === 'pending_approval') {
+            return !$this->awaiting_revision
+                || app(\App\Services\PurchaseOrderHoldService::class)->waitingRequests($this)->isEmpty();
+        }
+
+        return $this->status === 'approved'
+            || ($this->is_hold && in_array($this->status, ['shipping', 'partial_received'], true));
+    }
+
+    /** PO "Chờ duyệt" gom từ yêu cầu đặt hàng: sai sót thì Hold trả về Sales, không hủy PO. */
+    public function holdReturnsToSales(): bool
+    {
+        return $this->status === 'pending_approval'
+            && $this->items->contains(fn ($i) => $i->sale_order_request_item_id !== null);
+    }
+
+    /** Lọc trạng thái ở danh sách PO: "hold" là PO đang Hold, "Chờ duyệt" không gồm PO đang Hold. */
+    public function scopeListStatus($query, string $status)
+    {
+        if ($status === 'hold') {
+            return $query->where('is_hold', true)->whereNotIn('status', ['received', 'cancelled']);
+        }
+
+        return $query->where('status', $status)
+            ->when($status === 'pending_approval', fn ($q) => $q->where('is_hold', false));
     }
 
     /** Đuôi gắn vào mã PO đã hủy để mã gốc được dùng lại cho PO mới. */

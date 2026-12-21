@@ -267,6 +267,15 @@ class SaleOrderRequest extends Model
             return;
         }
 
+        // PO đang Hold chờ Sales sửa: hàng vẫn nằm trên PO nhưng yêu cầu phải giữ "Thiếu thông tin"
+        if ($this->status === self::STATUS_NEED_INFO
+            && PurchaseOrder::where('status', 'pending_approval')
+                ->where('awaiting_revision', true)
+                ->whereJsonContains('revision_sale_order_request_ids', (int) $this->id)
+                ->exists()) {
+            return;
+        }
+
         $items = $this->items()->where('is_cancelled', false)->get();
         $allCompleted = true;
         $anyOrdered = false;

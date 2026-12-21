@@ -1682,8 +1682,8 @@ class Sale extends Model
             return 'waiting_po_order';
         }
 
-        // Check if any PO is on hold
-        if ($associatedPos->contains('is_hold', true)) {
+        // PO đã đặt đang Hold. PO "Chờ duyệt" đang Hold (trả về Sales sửa) vẫn tính là chưa đặt hàng
+        if ($associatedPos->contains(fn ($po) => $po->is_hold && in_array($po->status, self::ORDERED_PO_STATUSES, true))) {
             return 'hold';
         }
 

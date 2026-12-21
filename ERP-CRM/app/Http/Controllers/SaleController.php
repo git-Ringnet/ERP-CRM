@@ -4623,6 +4623,9 @@ class SaleController extends Controller
         // yêu cầu đã đặt đủ chuyển thẳng sang Hoàn thành thay vì kẹt ở Đang xử lý.
         $orderRequest->refresh()->checkAndUpdateStatus();
 
+        // PO đang Hold chờ yêu cầu này: cập nhật thẳng vào PO, tự gỡ Hold và báo PO Team
+        $holdNote = app(\App\Services\PurchaseOrderHoldService::class)->onRequestApproved($orderRequest);
+
         // Yêu cầu từng bị trả về do hủy PO: đi Gom đơn tạo PO mới (PO cũ đã hủy hẳn).
         // Báo rõ cho PO Team đây là đơn làm lại, kèm mã PO cũ và lý do đã trả.
         $returnedPos = app(\App\Services\PurchaseOrderRevisionService::class)->pullReturnedPurchaseOrders($orderRequest);
@@ -4636,6 +4639,11 @@ class SaleController extends Controller
             $returnedCreatorIds = \App\Models\PurchaseOrder::whereIn('code', array_column($returnedPos, 'code'))
                 ->whereNotNull('created_by')->pluck('created_by');
             $poUsers = $poUsers->merge(User::whereIn('id', $returnedCreatorIds)->get())->unique('id');
+        }
+
+        // Đã vào hết PO đang Hold thì không còn gì để gom, PO Team đã nhận thông báo gỡ Hold
+        if ($holdNote !== '' && $orderRequest->fresh()->status === \App\Models\SaleOrderRequest::STATUS_COMPLETED) {
+            $poUsers = collect();
         }
 
         $adminName = $user->name;
@@ -4664,7 +4672,7 @@ class SaleController extends Controller
             ]);
         }
 
-        return back()->with('success', 'Đã duyệt yêu cầu đặt hàng #' . $orderRequest->code . ($returnedNote ? '. Yêu cầu đã chuyển sang Gom đơn để PO Team tạo PO mới.' : ''));
+        return back()->with('success', 'Đã duyệt yêu cầu đặt hàng #' . $orderRequest->code . ($returnedNote ? '. Yêu cầu đã chuyển sang Gom đơn để PO Team tạo PO mới.' : '') . ($holdNote !== '' ? '. ' . $holdNote : ''));
     }
 
     /**

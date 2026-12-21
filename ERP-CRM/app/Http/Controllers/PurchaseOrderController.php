@@ -75,7 +75,7 @@ class PurchaseOrderController extends Controller
         }
 
         if ($request->filled('status')) {
-            $query->where('status', $request->status);
+            $query->listStatus($request->status);
         }
 
         if ($request->filled('supplier_id')) {
@@ -123,7 +123,7 @@ class PurchaseOrderController extends Controller
         }
 
         $activeOrdersForStats = (clone $statsQuery)
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+            ->when($request->filled('status'), fn ($q) => $q->listStatus($request->status))
             ->where('status', '!=', 'cancelled')
             ->with(['currency', 'items'])
             ->get(['id', 'status', 'currency_id', 'exchange_rate', 'total', 'total_foreign']);
@@ -610,6 +610,14 @@ class PurchaseOrderController extends Controller
             return back()->with('error', $blockedMsg);
         }
 
+        if ($purchaseOrder->is_hold) {
+            return back()->with('error', "PO {$purchaseOrder->code} đang Hold, chưa thể xác nhận đặt hàng.");
+        }
+
+        if (!$purchaseOrder->items()->exists()) {
+            return back()->with('error', "PO {$purchaseOrder->code} không có sản phẩm nào, không thể xác nhận đặt hàng.");
+        }
+
         $purchaseOrder->update([
             'status' => 'approved',
             'approved_at' => now(),
@@ -686,6 +694,10 @@ class PurchaseOrderController extends Controller
 
         if ($purchaseOrder->status !== 'pending_approval') {
             return back()->with('error', 'Đơn hàng không ở trạng thái chờ duyệt!');
+        }
+
+        if ($purchaseOrder->is_hold) {
+            return back()->with('error', "PO {$purchaseOrder->code} đang Hold, chưa thể từ chối.");
         }
 
         $purchaseOrder->update([
@@ -922,6 +934,10 @@ class PurchaseOrderController extends Controller
 
         if (!in_array($purchaseOrder->status, ['approved', 'shipping', 'partial_received'])) {
             return back()->with('error', 'Đơn hàng chưa ở trạng thái có thể chuyển!');
+        }
+
+        if ($purchaseOrder->holdBlocksShipping()) {
+            return back()->with('error', 'PO đang Hold. Vui lòng gỡ Hold trước khi chuyển sang Đang về.');
         }
 
         // Batch update: chỉ chuyển items đang 'ordered' → 'shipping'
@@ -1201,6 +1217,8 @@ class PurchaseOrderController extends Controller
             $purchaseOrder->update([
                 'status' => 'cancelled',
                 'note' => $newPoNote,
+                'awaiting_revision' => false,
+                'revision_snapshot' => null,
             ]);
 
             // PO hủy hẳn. Ghi nhận yêu cầu nào bị trả về để khi duyệt lại (vào Gom
@@ -1340,6 +1358,10 @@ class PurchaseOrderController extends Controller
 
         if (!in_array($purchaseOrder->status, ['draft', 'pending_approval', 'approved', 'sent', 'confirmed'], true)) {
             return back()->with('error', 'Chỉ có thể trả về Gom đơn khi PO chưa chuyển sang Đang về / Nhận hàng / Hủy.');
+        }
+
+        if ($purchaseOrder->awaiting_revision) {
+            return back()->with('error', 'PO đang Hold chờ Sales sửa, không thể trả về Gom đơn.');
         }
 
         $purchaseOrder->load('items');
@@ -1517,10 +1539,25 @@ class PurchaseOrderController extends Controller
 
         $isHold = !$purchaseOrder->is_hold;
 
-        $purchaseOrder->update([
-            'is_hold' => $isHold,
-            'hold_reason' => $isHold ? $request->input('hold_reason', '') : null,
-        ]);
+        if ($isHold && !$purchaseOrder->canToggleHold()) {
+            return back()->with('error', 'Chỉ Hold được PO ở trạng thái Chờ duyệt hoặc Đã đặt.');
+        }
+
+        if ($isHold && $purchaseOrder->holdReturnsToSales()) {
+            return $this->holdForRevision($request, $purchaseOrder);
+        }
+
+        if ($isHold) {
+            $purchaseOrder->update(['is_hold' => true, 'hold_reason' => $request->input('hold_reason', '')]);
+        } else {
+            $holdService = app(\App\Services\PurchaseOrderHoldService::class);
+            $waiting = $holdService->waitingRequests($purchaseOrder);
+            if ($waiting->isNotEmpty()) {
+                return back()->with('error', 'PO sẽ tự gỡ Hold khi yêu cầu đặt hàng ' . $waiting->pluck('code')->implode(', ') . ' được duyệt lại.');
+            }
+            $holdService->clearHold($purchaseOrder);
+            $purchaseOrder->save();
+        }
 
         // Notify sales about hold status change
         if ($purchaseOrder->sale_id) {
@@ -1533,6 +1570,38 @@ class PurchaseOrderController extends Controller
 
         $statusMsg = $isHold ? 'Đã đặt trạng thái Hold cho đơn mua hàng.' : 'Đã gỡ trạng thái Hold.';
         return back()->with('success', $statusMsg);
+    }
+
+    /**
+     * Hold PO "Chờ duyệt": giữ PO và mã PO, trả yêu cầu đặt hàng (hoặc cả P&L) về Sales sửa.
+     */
+    private function holdForRevision(Request $request, PurchaseOrder $purchaseOrder)
+    {
+        $holdService = app(\App\Services\PurchaseOrderHoldService::class);
+        $requests = $holdService->linkedRequests($purchaseOrder);
+
+        $validated = $request->validate([
+            'hold_reason' => 'required|string|max:1000',
+            'hold_target' => 'required|in:pnl,order_request',
+            'request_ids' => 'required|array|min:1',
+            'request_ids.*' => 'integer|in:' . $requests->pluck('id')->implode(','),
+        ], [
+            'hold_reason.required' => 'Vui lòng nhập lý do Hold để Sales biết cần sửa gì.',
+            'request_ids.required' => 'Vui lòng chọn ít nhất một đơn bán cần trả về Sales.',
+        ]);
+
+        $selected = $requests->whereIn('id', $validated['request_ids'])->values();
+
+        try {
+            $holdService->hold($purchaseOrder, $selected, $validated['hold_target'], trim($validated['hold_reason']), auth()->user());
+        } catch (\Exception $e) {
+            Log::error("Error holding PO #{$purchaseOrder->id}: " . $e->getMessage());
+            return back()->with('error', 'Không thể Hold PO: ' . $e->getMessage());
+        }
+
+        return redirect()->route('purchase-orders.show', $purchaseOrder)->with('success',
+            "Đã Hold PO {$purchaseOrder->code} và trả yêu cầu " . $selected->pluck('code')->implode(', ')
+            . ' về Sales. PO sẽ tự gỡ Hold và về "Chờ duyệt" khi yêu cầu được duyệt lại.');
     }
 
     /**
@@ -1862,6 +1931,13 @@ class PurchaseOrderController extends Controller
         $validated = $request->validate([
             'status' => 'required|string|in:ordered,shipping,received,cancelled'
         ]);
+
+        if (in_array($validated['status'], ['shipping', 'received'], true) && $item->purchaseOrder?->holdBlocksShipping()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'PO đang Hold. Vui lòng gỡ Hold trước khi chuyển sản phẩm sang Đang về / Đã về.'
+            ], 422);
+        }
 
         // Nếu cancel item → xóa PO item và revert PR
         if ($validated['status'] === 'cancelled') {

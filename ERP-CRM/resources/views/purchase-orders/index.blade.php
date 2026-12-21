@@ -72,6 +72,7 @@
                 <option value="">-- Tất cả trạng thái --</option>
                 <option value="draft" {{ request('status') == 'draft' ? 'selected' : '' }}>Chờ đặt</option>
                 <option value="pending_approval" {{ request('status') == 'pending_approval' ? 'selected' : '' }}>Chờ duyệt</option>
+                <option value="hold" {{ request('status') == 'hold' ? 'selected' : '' }}>Đang Hold</option>
                 <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Đã đặt</option>
                 <option value="sent" {{ request('status') == 'sent' ? 'selected' : '' }}>Đã gửi hãng</option>
                 <option value="confirmed" {{ request('status') == 'confirmed' ? 'selected' : '' }}>Hãng xác nhận</option>
@@ -327,7 +328,12 @@
                                         </form>
                                     @endif
 
-                                    @if($order->canToggleHold())
+                                    @if($order->holdReturnsToSales() && !$order->is_hold)
+                                        <a href="{{ route('purchase-orders.show', $order) }}?hold=1"
+                                            class="inline-flex items-center justify-center w-8 h-8 bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-all shadow-sm transform hover:scale-110" title="Hold, trả về Sales chỉnh sửa (giữ PO)">
+                                            <i class="fas fa-pause"></i>
+                                        </a>
+                                    @elseif($order->canToggleHold())
                                         <form action="{{ route('purchase-orders.toggle-hold', $order) }}" method="POST" class="inline" id="hold-form-{{ $order->id }}">
                                             @csrf
                                             <input type="hidden" name="hold_reason" id="hold_reason_{{ $order->id }}">
@@ -344,7 +350,7 @@
                                         </form>
                                     @endif
 
-                                    @if($order->canBeCancelled())
+                                    @if($order->canBeCancelled() && !$order->holdReturnsToSales())
                                         <form action="{{ route('purchase-orders.cancel', $order) }}" method="POST" class="inline delete-form">
                                             @csrf
                                             <input type="hidden" name="reason" value="">

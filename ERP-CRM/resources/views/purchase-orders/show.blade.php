@@ -105,7 +105,16 @@
                         </form>
                     @endif
 
-                    @if($purchaseOrder->canToggleHold())
+                    @if($purchaseOrder->holdReturnsToSales() && !$purchaseOrder->is_hold)
+                        <div id="hold-form" class="inline">
+                            <button type="button" onclick="document.getElementById('hold-revision-modal').classList.remove('hidden')"
+                                class="px-4 py-2 bg-orange-500 text-white text-sm font-bold rounded-lg hover:bg-orange-600 transition-all duration-200 transform hover:scale-105 flex items-center shadow-sm"
+                                title="Giữ PO và mã PO, trả yêu cầu đặt hàng về Sales chỉnh sửa">
+                                <i class="fas fa-pause mr-2"></i> Hold
+                            </button>
+                        </div>
+                        @include('purchase-orders.partials.hold-revision-modal')
+                    @elseif($purchaseOrder->canToggleHold())
                         <form action="{{ route('purchase-orders.toggle-hold', $purchaseOrder) }}" method="POST" class="inline" id="hold-form">
                             @csrf
                             <input type="hidden" name="hold_reason" id="hold_reason_input">
@@ -191,7 +200,7 @@
 
                 <!-- 3. Dropdown Thao tác nguy hiểm / Khác -->
                 @php
-                    $canCancelPo = $purchaseOrder->canBeCancelled() && auth()->user()->can('update', $purchaseOrder);
+                    $canCancelPo = $purchaseOrder->canBeCancelled() && !$purchaseOrder->holdReturnsToSales() && auth()->user()->can('update', $purchaseOrder);
                     $canDeletePo = auth()->user()->can('delete', $purchaseOrder);
                 @endphp
                 @if($canCancelPo || $canDeletePo)
@@ -575,6 +584,13 @@
                         <span class="text-sm font-medium text-orange-800">HOLD</span>
                         @if($purchaseOrder->hold_reason)
                             <span class="text-sm text-orange-600 ml-2">Lý do: {{ $purchaseOrder->hold_reason }}</span>
+                        @endif
+                        @php $waitingRequests = app(\App\Services\PurchaseOrderHoldService::class)->waitingRequests($purchaseOrder); @endphp
+                        @if($waitingRequests->isNotEmpty())
+                            <span class="block text-sm text-orange-700 mt-1">
+                                Đang chờ Sales sửa: {{ $waitingRequests->map(fn ($r) => $r->code . ' (' . ($r->sale?->code ?? 'N/A') . ')')->implode(', ') }}.
+                                PO tự gỡ Hold khi yêu cầu được duyệt lại.
+                            </span>
                         @endif
                     </div>
                 </div>
@@ -1431,6 +1447,10 @@ document.addEventListener('DOMContentLoaded', function() {
                                 setTimeout(() => location.reload(), 800);
                             }
                         }
+                    } else {
+                        // Bị từ chối: báo lý do rồi tải lại để ô chọn về đúng trạng thái thật
+                        alert(data.message || 'Không thể cập nhật trạng thái.');
+                        location.reload();
                     }
                 })
                 .catch(error => console.error('Error:', error));

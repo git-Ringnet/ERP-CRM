@@ -129,6 +129,12 @@ class PurchaseOrderRequestController extends Controller
                 app(\App\Services\PurchaseOrderRevisionService::class)->pullReturnedPurchaseOrders($pr)
             );
 
+            // PO đang Hold chờ yêu cầu này: cập nhật thẳng vào PO và tự gỡ Hold
+            $holdNote = app(\App\Services\PurchaseOrderHoldService::class)->onRequestApproved($pr);
+            if ($holdNote !== '') {
+                return back()->with('success', 'Đã duyệt yêu cầu #' . $pr->code . '. ' . $holdNote . ($returnedNote ? ' ' . $returnedNote : ''));
+            }
+
             return back()->with('success', 'Đã duyệt yêu cầu #' . $pr->code . '. Các sản phẩm đã sẵn sàng để đặt hàng ở Gom đơn.' . ($returnedNote ? ' ' . $returnedNote : ''));
         } elseif ($action === 'reject') {
             $request->validate(['rejection_note' => 'required|string|max:1000']);
