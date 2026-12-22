@@ -109,8 +109,10 @@ class OpportunityReportController extends Controller
             ->paginate(15)
             ->withQueryString();
 
-        // Dropdowns for filtering
-        $users = User::orderBy('name')->get();
+        // Dropdowns for filtering: chỉ nhân viên có cơ hội (Sales thường chỉ thấy chính mình)
+        $users = $isManager
+            ? User::whereHas('opportunities')->orderBy('name')->get()
+            : collect([$user]);
         $customers = Customer::orderBy('name')->get();
         $activityTypes = Opportunity::ACTIVITY_TYPES;
         $statuses = Opportunity::STATUSES;

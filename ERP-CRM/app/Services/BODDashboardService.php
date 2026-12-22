@@ -1096,7 +1096,10 @@ class BODDashboardService
             ->pluck('department')
             ->toArray();
 
-        $salesUsers = User::whereNotNull('employee_code')
+        // Bộ lọc Sales PIC: chỉ người có đơn bán hoặc phụ trách dự án (bộ lọc áp vào sales.user_id / projects.manager_id)
+        $salesUsers = User::where(fn ($q) => $q
+                ->whereIn('id', Sale::select('user_id')->whereNotNull('user_id'))
+                ->orWhereIn('id', Project::select('manager_id')->whereNotNull('manager_id')))
             ->select('id', 'name', 'department', 'employee_code')
             ->orderBy('name')
             ->get();

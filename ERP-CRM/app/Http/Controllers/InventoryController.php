@@ -197,7 +197,12 @@ class InventoryController extends Controller
         // Get filter options
         $warehouses = Warehouse::active()->get();
         $vendors = \App\Models\Supplier::orderBy('name')->get(['id', 'name', 'code']);
-        $salesUsers = \App\Models\User::where('status', 'active')->orderBy('name')->get(['id', 'name', 'employee_code']);
+        // Bộ lọc Sales: chỉ người có đơn bán, tạo yêu cầu đặt hàng hoặc đang giữ hàng (khớp điều kiện lọc ProductItem::salesFilterSql)
+        $salesUsers = \App\Models\User::where(fn ($q) => $q
+                ->whereIn('id', DB::table('sales')->select('user_id')->whereNotNull('user_id'))
+                ->orWhereIn('id', DB::table('sale_order_requests')->select('created_by')->whereNotNull('created_by'))
+                ->orWhereIn('name', DB::table('product_items')->select('borrower')->whereNotNull('borrower')->where('borrower', '!=', '')))
+            ->orderBy('name')->get(['id', 'name', 'employee_code']);
         // Chỉ liệt kê dự án đang có hàng trong kho (và dự án đang lọc)
         $stockedOrders = fn () => DB::table('product_items as pi')
             ->join('imports as i', fn ($join) => $join->on('i.id', '=', 'pi.import_id')->where('i.reference_type', 'purchase_order'))

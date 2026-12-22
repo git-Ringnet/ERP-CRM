@@ -2618,8 +2618,11 @@ class ProjectController extends Controller
         ];
 
         $vendors = Supplier::orderBy('name')->get();
-        // Load all users with PM/PO role/department and all managers/sales
-        $managers = User::orderBy('name')->get();
+        // Bộ lọc Sales: chỉ người phụ trách / P.I.C phụ của dự án
+        $managers = User::where(fn ($q) => $q
+                ->whereIn('id', Project::select('manager_id')->whereNotNull('manager_id'))
+                ->orWhereIn('id', Project::select('secondary_manager_id')->whereNotNull('secondary_manager_id')))
+            ->orderBy('name')->get();
         $pms = User::whereIn('department', ['PM', 'PO', 'PM Team', 'PO Team'])
             ->orWhereHas('roles', function($q) {
                 $q->whereIn('slug', ['purchase_manager', 'purchase_staff', 'pm_staff']);

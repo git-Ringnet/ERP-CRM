@@ -104,7 +104,8 @@ class InventoryIndexTest extends TestCase
     {
         $holder = User::factory()->create(['name' => 'Người Giữ']);
         $orderer = User::factory()->create(['name' => 'Trùng Tên', 'employee_code' => 'NV901']);
-        User::factory()->create(['name' => 'Trùng Tên', 'employee_code' => 'NV902']);
+        $sameName = User::factory()->create(['name' => 'Trùng Tên', 'employee_code' => 'NV902']);
+        $noData = User::factory()->create(['name' => 'Không Có Hàng']);
         $supplier = Supplier::create(['code' => 'S1', 'name' => 'Sup', 'email' => 's@example.com', 'phone' => '0900000000']);
         $customer = Customer::create(['code' => 'C1', 'name' => 'Cus', 'email' => 'c@example.com', 'phone' => '0900000001', 'type' => 'normal', 'tax_code' => '0101']);
         $project = Project::create(['code' => 'DA-1', 'name' => 'Dự án có hàng', 'eu_province' => 'Hà Nội']);
@@ -115,7 +116,7 @@ class InventoryIndexTest extends TestCase
         $po = PurchaseOrder::create(['code' => 'PO1', 'supplier_id' => $supplier->id, 'order_date' => '2026-12-01', 'status' => 'received', 'created_by' => $holder->id]);
         $import = Import::create(['code' => 'IMP1', 'warehouse_id' => $this->warehouses['WH_RUNRATE'], 'date' => '2026-12-01', 'status' => 'completed',
             'reference_type' => 'purchase_order', 'reference_id' => $po->id, 'supplier_id' => $supplier->id]);
-        foreach ([[$orderer, $project], [User::factory()->create(), null]] as $i => [$user, $saleProject]) {
+        foreach ([[$orderer, $project], [$sameName, null]] as $i => [$user, $saleProject]) {
             $sale = Sale::create(['code' => "SO-{$i}", 'type' => 'project', 'customer_id' => $customer->id, 'customer_name' => 'Cus', 'date' => '2026-12-01',
                 'user_id' => $user->id, 'status' => 'approved', 'pl_status' => 'approved', 'total' => 1000, 'project_id' => $saleProject?->id]);
             $sor = SaleOrderRequest::create(['code' => "SOR{$i}", 'sale_id' => $sale->id, 'created_by' => $user->id, 'status' => 'completed']);
@@ -148,7 +149,10 @@ class InventoryIndexTest extends TestCase
         $license = $this->get(route('inventory.index', ['tab' => 'license', 'project_id' => $project->id]))->assertOk();
         $this->assertSame(['PO-0-WH_LICENSE'], $license->viewData('licenseItems')->pluck('sku')->all());
 
-        $page = $this->get(route('inventory.index', ['project_id' => $empty->id]))->assertOk()->assertSee('Trùng Tên (NV901)');
+        $page = $this->get(route('inventory.index', ['project_id' => $empty->id]))->assertOk()->assertSee('Trùng Tên (NV901)')->assertSee('Trùng Tên (NV902)');
+        // Bộ lọc Sales chỉ liệt kê người có đơn / đang giữ hàng
+        $this->assertNotContains($noData->id, $page->viewData('salesUsers')->pluck('id')->all());
+        $this->assertContains($holder->id, $page->viewData('salesUsers')->pluck('id')->all());
         $this->assertCount(0, $page->viewData('runrateModelRows'));
         $this->assertSame(0, $page->viewData('tabCounts')['runrate']);
         $this->assertSame([$project->id], $this->get(route('inventory.index'))->viewData('projects')->pluck('id')->all());

@@ -204,10 +204,8 @@ class TechnicalDashboardController extends Controller
         $customers = Customer::orderBy('name')->get();
         $suppliers = Supplier::orderBy('name')->get();
         $projects = Project::orderBy('name')->get();
-        $salesUsers = User::where('status', 'active')
-            ->whereHas('roles', function($q) {
-                $q->whereIn('slug', ['sales_manager', 'sales_staff', 'super_admin', 'director']);
-            })
+        // Bộ lọc Sales tạo ticket: chỉ người đã tạo ticket kỹ thuật
+        $salesUsers = User::whereIn('id', TechnicalTicket::select('created_by')->whereNotNull('created_by'))
             ->orderBy('name')
             ->get();
 
