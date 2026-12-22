@@ -125,7 +125,35 @@ class Warehouse extends Model
      */
     public function hasInventory(): bool
     {
-        return $this->inventories()->exists();
+        // Dòng tồn kho = 0 được tạo tự động cho mọi kho khi đồng bộ tồn (resyncStockFromItems),
+        // nên chỉ tính là còn hàng khi có tồn thực sự hoặc còn serial/lô đang nằm trong kho (kể cả hàng hỏng / chờ thanh lý).
+        return $this->inventories()->where('stock', '>', 0)->exists()
+            || ProductItem::where('warehouse_id', $this->id)
+                ->whereIn('status', self::PHYSICAL_ITEM_STATUSES)
+                ->exists();
+    }
+
+    /** Trạng thái thiết bị còn nằm thực tế trong kho. */
+    public const PHYSICAL_ITEM_STATUSES = [
+        ProductItem::STATUS_IN_STOCK,
+        ProductItem::STATUS_DAMAGED,
+        ProductItem::STATUS_LIQUIDATION,
+    ];
+
+    /**
+     * Chứng từ bị xóa dây chuyền (ON DELETE CASCADE) nếu xóa kho: phiếu xuất, phiếu chuyển kho, phân bổ chi phí vận chuyển.
+     */
+    public function cascadingDocumentCounts(): array
+    {
+        $counts = [
+            'phiếu xuất' => $this->exports()->count(),
+            'phiếu chuyển kho' => Transfer::where('from_warehouse_id', $this->id)
+                ->orWhere('to_warehouse_id', $this->id)->count(),
+            'phân bổ chi phí vận chuyển' => \Illuminate\Support\Facades\DB::table('shipping_allocations')
+                ->where('warehouse_id', $this->id)->count(),
+        ];
+
+        return array_filter($counts);
     }
 
     /**

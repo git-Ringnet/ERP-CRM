@@ -92,7 +92,7 @@
         <td></td>
     </tr>
     <tr>
-        <td>- Xuất tại kho: {{ $export->warehouse->name ?? 'Kho Chính HCM' }} &nbsp;&nbsp;&nbsp;&nbsp; Địa điểm: {{ $export->warehouse->address ?? '123 Nguyễn Văn Linh, Quận 7, TP.HCM' }}</td>
+        <td>- Xuất tại kho: {{ $export->warehouse_label }} &nbsp;&nbsp;&nbsp;&nbsp; Địa điểm: {{ $export->warehouse->address ?? '' }}</td>
         <td></td>
         <td></td>
         <td></td>

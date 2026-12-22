@@ -100,13 +100,13 @@ class WarehouseJournalService
         $totalAmount = 0;
         foreach ($export->items as $item) {
             $inventory = Inventory::where('product_id', $item->product_id)
-                ->where('warehouse_id', $export->warehouse_id)
+                ->where('warehouse_id', $item->warehouse_id ?: $export->warehouse_id)
                 ->first();
             $avgCost = $inventory ? $inventory->avg_cost : 0;
             $totalAmount += $avgCost * $item->quantity;
         }
 
-        $warehouseName = $export->warehouse ? $export->warehouse->name : '';
+        $warehouseName = $export->warehouse ? $export->warehouse->name : 'Nhiều kho';
         $projectName = $export->project ? $export->project->name : '';
         $customerName = $export->customer ? $export->customer->name : '';
 

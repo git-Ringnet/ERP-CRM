@@ -2416,7 +2416,8 @@ class PurchaseOrderController extends Controller
             $hasUnprocessed = $import->items()->whereNull('processed_at')->exists();
 
             $import->update([
-                'warehouse_id' => $mainImportWarehouseId ?? $import->warehouse_id,
+                // Nhiều kho → kho phiếu để trống ("Nhiều kho"); còn dòng chưa có kho thì giữ kho phiếu làm mặc định
+                'warehouse_id' => $mainImportWarehouseId ?? ($import->items()->whereNull('warehouse_id')->exists() ? $import->warehouse_id : null),
                 'total_qty' => $import->items()->sum('quantity'),
                 'status' => $hasUnprocessed ? 'pending' : 'completed',
             ]);

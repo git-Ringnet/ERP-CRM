@@ -43,18 +43,18 @@ class ExcelImportService
         $sheet->getStyle('A1:S1')->getFont()->getColor()->setRGB('FFFFFF');
 
         $examples = [
-            [1, 'PO2026-0001', 'ST4000VN006', 2, 1, 'WW67EWKA', '12/3/2025', 'WH0001', 'Công ty Maxlink 2', 'Seagate IronWolf 4TB', 'A', 'Cái', 36, 1200000, 50000, 0, 0, 0, 'Nhập bên Maxlink 2'],
-            [2, 'PO2026-0001', 'ST4000VN006', '', 1, 'WW67H60T', '12/3/2025', 'WH0001', 'Công ty Maxlink 2', '', '', '', '', 1200000, 0, 0, 0, 0, ''],
-            [3, '', 'XGS2220-30F-US0101F', 4, 1, 'S242L02014561', '12/4/2025', 'Kho Hà Nội', 'Zyxel Vietnam', 'Zyxel XGS2220-30F Switch', 'A', 'Cái', 24, 5000000, 100000, 20000, 0, 0, ''],
-            [4, '', 'XGS2220-30F-US0101F', '', 1, 'S242L02014573', '12/4/2025', 'Kho Hà Nội', 'Zyxel Vietnam', '', '', '', '', 5000000, 0, 0, 0, 0, ''],
-            [5, 'PO2026-0002', 'XGS2220-30F-US0101F', '', 1, 'S242L02014518', '12/4/2025', 'WH0002', 'Zyxel Vietnam', '', '', '', '', 5000000, 0, 0, 0, 0, ''],
-            [6, 'PO2026-0002', 'XGS2220-30F-US0101F', '', 1, 'S242L02014515', '12/4/2025', 'WH0002', 'Zyxel Vietnam', '', '', '', '', 5000000, 0, 0, 0, 0, ''],
-            [7, '', 'WAX510D-EU0101F', 28, 1, 'S252L14101325', '12/4/2025', 'WH0001', 'Zyxel Vietnam', 'Zyxel WAX510D Access Point', 'A', 'Cái', 12, 3500000, 0, 0, 0, 0, ''],
-            [8, '', 'WAX510D-EU0101F', '', 1, 'S252L14100502', '12/4/2025', 'WH0001', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
-            [9, '', 'WAX510D-EU0101F', '', 1, 'S252L14101273', '12/4/2025', 'Kho Đà Nẵng', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
-            [10, '', 'WAX510D-EU0101F', '', 1, 'S252L14101019', '12/4/2025', 'Kho Đà Nẵng', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
-            [11, '', 'WAX510D-EU0101F', '', 1, 'S252L14101012', '12/4/2025', 'WH0003', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
-            [12, '', 'WAX510D-EU0101F', '', 1, 'S252L14100702', '12/4/2025', 'WH0003', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
+            [1, 'PO2026-0001', 'ST4000VN006', 2, 1, 'WW67EWKA', '12/3/2025', 'WH_PROJECT', 'Công ty Maxlink 2', 'Seagate IronWolf 4TB', 'A', 'Cái', 36, 1200000, 50000, 0, 0, 0, 'Nhập bên Maxlink 2'],
+            [2, 'PO2026-0001', 'ST4000VN006', '', 1, 'WW67H60T', '12/3/2025', 'WH_PROJECT', 'Công ty Maxlink 2', '', '', '', '', 1200000, 0, 0, 0, 0, ''],
+            [3, '', 'XGS2220-30F-US0101F', 4, 1, 'S242L02014561', '12/4/2025', 'Kho runrate', 'Zyxel Vietnam', 'Zyxel XGS2220-30F Switch', 'A', 'Cái', 24, 5000000, 100000, 20000, 0, 0, ''],
+            [4, '', 'XGS2220-30F-US0101F', '', 1, 'S242L02014573', '12/4/2025', 'Kho runrate', 'Zyxel Vietnam', '', '', '', '', 5000000, 0, 0, 0, 0, ''],
+            [5, 'PO2026-0002', 'XGS2220-30F-US0101F', '', 1, 'S242L02014518', '12/4/2025', 'WH_RUNRATE', 'Zyxel Vietnam', '', '', '', '', 5000000, 0, 0, 0, 0, ''],
+            [6, 'PO2026-0002', 'XGS2220-30F-US0101F', '', 1, 'S242L02014515', '12/4/2025', 'WH_RUNRATE', 'Zyxel Vietnam', '', '', '', '', 5000000, 0, 0, 0, 0, ''],
+            [7, '', 'WAX510D-EU0101F', 28, 1, 'S252L14101325', '12/4/2025', 'WH_PROJECT', 'Zyxel Vietnam', 'Zyxel WAX510D Access Point', 'A', 'Cái', 12, 3500000, 0, 0, 0, 0, ''],
+            [8, '', 'WAX510D-EU0101F', '', 1, 'S252L14100502', '12/4/2025', 'WH_PROJECT', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
+            [9, '', 'WAX510D-EU0101F', '', 1, 'S252L14101273', '12/4/2025', 'Kho dự án', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
+            [10, '', 'WAX510D-EU0101F', '', 1, 'S252L14101019', '12/4/2025', 'Kho dự án', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
+            [11, '', 'WAX510D-EU0101F', '', 1, 'S252L14101012', '12/4/2025', 'WH_PROJECT', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
+            [12, '', 'WAX510D-EU0101F', '', 1, 'S252L14100702', '12/4/2025', 'WH_PROJECT', 'Zyxel Vietnam', '', '', '', '', 3500000, 0, 0, 0, 0, ''],
         ];
 
         $row = 2;
@@ -94,9 +94,9 @@ class ExcelImportService
         $sheet->getStyle('A1:E1')->getFont()->getColor()->setRGB('FFFFFF');
 
         $examples = [
-            [1, 'ST4000VN006', 'WH0001', "WW67EWKA\nWW67H60T", 'Cập nhật 2 serial cho lô không serial (xuống dòng hoặc phẩy)'],
-            [2, 'XGS2220-30F-US0101F', 'Kho Hà Nội', 'S242L02014561', 'Hoặc mỗi dòng 1 serial'],
-            [3, 'WAX510D-EU0101F', 'WH0002', 'S252L14101325, S252L14100502', ''],
+            [1, 'ST4000VN006', 'WH_PROJECT', "WW67EWKA\nWW67H60T", 'Cập nhật 2 serial cho lô không serial (xuống dòng hoặc phẩy)'],
+            [2, 'XGS2220-30F-US0101F', 'Kho runrate', 'S242L02014561', 'Hoặc mỗi dòng 1 serial'],
+            [3, 'WAX510D-EU0101F', 'WH_RUNRATE', 'S252L14101325, S252L14100502', ''],
         ];
 
         $row = 2;

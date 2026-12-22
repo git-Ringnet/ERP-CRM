@@ -115,11 +115,12 @@ class ReportController extends Controller
 
         // Filter by warehouse
         if ($request->filled('warehouse_id')) {
+            // Phiếu nhiều kho (kho phiếu để trống) lọc theo kho của từng dòng
             if ($importsQuery) {
-                $importsQuery->where('warehouse_id', $request->warehouse_id);
+                $importsQuery->byWarehouse((int) $request->warehouse_id);
             }
             if ($exportsQuery) {
-                $exportsQuery->where('warehouse_id', $request->warehouse_id);
+                $exportsQuery->byWarehouse((int) $request->warehouse_id);
             }
             if ($transfersQuery) {
                 $transfersQuery->where(function ($q) use ($request) {
@@ -350,11 +351,12 @@ class ReportController extends Controller
 
         // Filter by warehouse
         if ($request->filled('warehouse_id')) {
+            // Phiếu nhiều kho (kho phiếu để trống) lọc theo kho của từng dòng
             if ($importsQuery) {
-                $importsQuery->where('warehouse_id', $request->warehouse_id);
+                $importsQuery->byWarehouse((int) $request->warehouse_id);
             }
             if ($exportsQuery) {
-                $exportsQuery->where('warehouse_id', $request->warehouse_id);
+                $exportsQuery->byWarehouse((int) $request->warehouse_id);
             }
             if ($transfersQuery) {
                 $transfersQuery->where(function ($q) use ($request) {

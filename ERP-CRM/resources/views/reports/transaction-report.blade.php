@@ -186,7 +186,7 @@
                                         <span class="text-gray-400">→</span> {{ $transaction->toWarehouse->name }}
                                     @endif
                                 @else
-                                    {{ $transaction->warehouse->name ?? 'N/A' }}
+                                    {{ $transaction->warehouse->name ?? 'Nhiều kho' }}
                                 @endif
                             </td>
                             <td class="px-4 py-3 text-sm text-gray-600">{{ $transaction->date->format('d/m/Y') }}</td>

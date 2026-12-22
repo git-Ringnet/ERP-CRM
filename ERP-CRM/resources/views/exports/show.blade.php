@@ -156,6 +156,9 @@
                         <form action="{{ route('exports.update-warehouse', $export->id) }}" method="POST" class="mt-1 flex items-center gap-2">
                             @csrf
                             <select name="warehouse_id" required class="text-xs border border-gray-300 rounded px-2 py-1 focus:ring-orange-500 focus:border-orange-500">
+                                @if(!$export->warehouse_id)
+                                    <option value="" selected disabled>Nhiều kho</option>
+                                @endif
                                 @foreach(\App\Models\Warehouse::where('status', 'active')->get() as $wh)
                                     <option value="{{ $wh->id }}" {{ $export->warehouse_id == $wh->id ? 'selected' : '' }}>
                                         {{ $wh->name }}
@@ -167,7 +170,7 @@
                             </button>
                         </form>
                     @else
-                        <p class="font-medium text-gray-900">{{ $export->warehouse->name ?? 'N/A' }}</p>
+                        <p class="font-medium text-gray-900">{{ $export->warehouse->name ?? 'Nhiều kho' }}</p>
                     @endif
                 </div>
             </div>
@@ -285,7 +288,7 @@
                     // New vouchers retain their source warehouse per line.
                     // Legacy vouchers derive it from the selected serial.
                     $warehouseId = $item->warehouse_id ?: $export->warehouse_id;
-                    $warehouseName = \App\Models\Warehouse::find($warehouseId)?->name ?? ($export->warehouse->name ?? 'N/A');
+                    $warehouseName = \App\Models\Warehouse::find($warehouseId)?->name ?? ($export->warehouse->name ?? 'Chưa xác định kho');
                     
                     // Try to get warehouse from serials
                     if (!$item->warehouse_id && $export->status === 'completed') {

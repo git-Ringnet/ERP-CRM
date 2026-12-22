@@ -651,6 +651,7 @@ async function loadStockInfo(itemIdx) {
     if (totalStock === 0) {
         stockSummary.innerHTML = `<span class="text-red-600">Hết hàng</span>`;
         serialSection.classList.add('hidden');
+        clearHiddenSerials(itemIdx);
     } else {
         let summaryHtml = `<span class="text-green-600">${totalStock} sản phẩm</span>`;
         if (serialItems.length > 0) summaryHtml += ` (<span class="text-blue-600">${serialItems.length} có serial</span>`;
@@ -680,10 +681,18 @@ async function loadStockInfo(itemIdx) {
             updateSerialSection(itemIdx, data);
         } else {
             serialSection.classList.add('hidden');
+            clearHiddenSerials(itemIdx);
         }
     }
     
     validateExportSerials(itemIdx);
+}
+
+// Sản phẩm/kho không có hàng serial: xóa serial còn sót trong ô đã ẩn (VD chọn serial rồi đổi sản phẩm/kho),
+// tránh lưu bị chặn vì serial không nhìn thấy
+function clearHiddenSerials(itemIdx) {
+    const textarea = document.querySelector(`[name="items[${itemIdx}][serial_list]"]`);
+    if (textarea) textarea.value = '';
 }
 
 function formatNumber(num) {

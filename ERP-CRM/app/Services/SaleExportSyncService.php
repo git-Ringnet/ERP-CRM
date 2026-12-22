@@ -54,13 +54,16 @@ class SaleExportSyncService
                 // If export was completed, we need to revert inventory
                 if ($export->status === 'completed') {
                     foreach ($export->items as $item) {
-                        // 1. Re-add stock to inventory
-                        $this->inventoryService->updateStock(
-                            $item->product_id,
-                            $export->warehouse_id,
-                            $item->quantity,
-                            'add'
-                        );
+                        // 1. Re-add stock to inventory (kho của dòng; kho phiếu chỉ là mặc định / có thể để trống khi nhiều kho)
+                        $itemWarehouseId = $item->warehouse_id ?: $export->warehouse_id;
+                        if ($itemWarehouseId) {
+                            $this->inventoryService->updateStock(
+                                $item->product_id,
+                                (int) $itemWarehouseId,
+                                $item->quantity,
+                                'add'
+                            );
+                        }
 
                         // 2. Revert ProductItems (if any were marked as sold)
                         \App\Models\ProductItem::where('export_id', $export->id)
@@ -427,9 +430,10 @@ class SaleExportSyncService
 
                 // Update exportItem serial_number if changed
                 $serialJson = !empty($allocatedIds) ? json_encode(array_values($allocatedIds)) : null;
+                // Không gán được hàng: giữ kho sẵn có của dòng, chỉ dòng chưa có kho mới lấy kho phiếu
                 $allocatedWarehouseId = !empty($allocatedIds)
                     ? \App\Models\ProductItem::whereIn('id', $allocatedIds)->value('warehouse_id')
-                    : $warehouseId;
+                    : ($exportItem->warehouse_id ?: $warehouseId);
 
                 if ($exportItem->serial_number !== $serialJson || (int) $exportItem->warehouse_id !== (int) $allocatedWarehouseId) {
                     $exportItem->update([
@@ -438,6 +442,8 @@ class SaleExportSyncService
                     ]);
                 }
             }
+
+            $export->syncWarehouseFromItems();
         }
     }
 

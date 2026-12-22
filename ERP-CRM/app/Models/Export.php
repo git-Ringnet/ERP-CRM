@@ -110,7 +110,42 @@ class Export extends Model
      */
     public function scopeByWarehouse($query, int $warehouseId)
     {
-        return $query->where('warehouse_id', $warehouseId);
+        // Phiếu nhiều kho (kho phiếu để trống) vẫn lọc ra được theo kho của từng dòng
+        return $query->where(fn ($q) => $q->where('warehouse_id', $warehouseId)
+            ->orWhereHas('items', fn ($iq) => $iq->where('warehouse_id', $warehouseId)));
+    }
+
+    /**
+     * Tên kho để in phiếu: kho phiếu, hoặc phiếu nhiều kho thì liệt kê kho của các dòng.
+     */
+    public function getWarehouseLabelAttribute(): string
+    {
+        if ($this->warehouse) {
+            return $this->warehouse->name;
+        }
+
+        $ids = $this->items->pluck('warehouse_id')->filter()->unique();
+
+        return $ids->isEmpty() ? '' : Warehouse::whereIn('id', $ids)->orderBy('name')->pluck('name')->implode(', ');
+    }
+
+    /**
+     * Đồng bộ kho của phiếu theo kho các dòng hàng: cùng 1 kho → kho đó; nhiều kho → để trống ("Nhiều kho").
+     * Còn dòng chưa có kho thì giữ nguyên: kho phiếu đang là kho mặc định khi duyệt cho dòng đó.
+     */
+    public function syncWarehouseFromItems(): void
+    {
+        $itemWarehouseIds = $this->items()->pluck('warehouse_id');
+        if ($itemWarehouseIds->isEmpty() || $itemWarehouseIds->contains(fn ($id) => empty($id))) {
+            return;
+        }
+
+        $distinct = $itemWarehouseIds->map(fn ($id) => (int) $id)->unique();
+        $headerWarehouseId = $distinct->count() === 1 ? $distinct->first() : null;
+        $current = $this->warehouse_id === null ? null : (int) $this->warehouse_id;
+        if ($current !== $headerWarehouseId) {
+            $this->update(['warehouse_id' => $headerWarehouseId]);
+        }
     }
 
     /**

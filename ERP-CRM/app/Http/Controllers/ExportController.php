@@ -82,7 +82,7 @@ class ExportController extends Controller
 
         // Filter by warehouse
         if ($request->filled('warehouse_id')) {
-            $query->where('warehouse_id', $request->warehouse_id);
+            $query->byWarehouse((int) $request->warehouse_id);
         }
 
         // Filter by project
@@ -375,6 +375,7 @@ class ExportController extends Controller
             }
 
             $export->update(['total_qty' => $totalQty]);
+            $export->syncWarehouseFromItems();
 
             $newSerials = $serialSkusByProduct($export->items()->get());
             $serialChanges = [];
@@ -833,8 +834,10 @@ class ExportController extends Controller
                 $q->where('status', 'completed');
                 if (!empty($filters['date_from'])) $q->whereDate('date', '>=', $filters['date_from']);
                 if (!empty($filters['date_to'])) $q->whereDate('date', '<=', $filters['date_to']);
-                if (!empty($filters['warehouse_id'])) $q->where('warehouse_id', $filters['warehouse_id']);
-            });
+            })
+            // Lọc theo kho của từng dòng (phiếu nhiều kho để trống kho phiếu)
+            ->when(!empty($filters['warehouse_id']), fn ($q) => $q->where(fn ($w) => $w->where('warehouse_id', $filters['warehouse_id'])
+                ->orWhere(fn ($n) => $n->whereNull('warehouse_id')->whereHas('export', fn ($e) => $e->where('warehouse_id', $filters['warehouse_id'])))));
 
         return \Excel::download(new \App\Exports\MisaInventoryExport($query->get(), 'export'), 'phieu-xuat-kho-' . date('Ymd') . '.xlsx');
     }
@@ -1152,7 +1155,16 @@ class ExportController extends Controller
             return back()->with('error', 'Không thể thay đổi kho cho phiếu xuất đã hoàn thành hoặc hủy.');
         }
 
-        $export->update(['warehouse_id' => $request->warehouse_id]);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($export, $request) {
+            $export->update(['warehouse_id' => $request->warehouse_id]);
+            // Phiếu theo đơn bán: dòng chưa gán hàng (chưa có S/N) xuất theo kho vừa chọn, như trước đây lần đồng bộ
+            // S/N sau đó gán lại theo kho phiếu; dòng đã gán giữ kho của hàng đã gán.
+            if ($export->reference_type === 'sale') {
+                $export->items()
+                    ->where(fn ($q) => $q->whereNull('serial_number')->orWhere('serial_number', '')->orWhere('serial_number', '[]'))
+                    ->update(['warehouse_id' => $request->warehouse_id]);
+            }
+        });
 
         return back()->with('success', 'Đã cập nhật kho xuất hàng thành công!');
     }

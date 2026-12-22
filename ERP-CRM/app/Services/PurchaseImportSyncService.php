@@ -119,8 +119,9 @@ class PurchaseImportSyncService
 
             $importItemsWarehouseIds = $import->items()->pluck('warehouse_id')->filter()->unique();
             $mainImportWarehouseId = $importItemsWarehouseIds->count() === 1 ? $importItemsWarehouseIds->first() : null;
+            // Nhiều kho → kho phiếu để trống ("Nhiều kho"); chỉ lấy kho mặc định khi còn dòng chưa có kho
             $import->update([
-                'warehouse_id' => $mainImportWarehouseId ?? $warehouseId,
+                'warehouse_id' => $mainImportWarehouseId ?? ($import->items()->whereNull('warehouse_id')->exists() ? $warehouseId : null),
                 'total_qty' => $totalQty
             ]);
 
@@ -334,8 +335,9 @@ class PurchaseImportSyncService
             $mainImportWarehouseId = $importItemsWarehouseIds->count() === 1 ? $importItemsWarehouseIds->first() : null;
             $hasUnprocessed = $import->items()->whereNull('processed_at')->exists();
 
+            // Nhiều kho → kho phiếu để trống ("Nhiều kho"); chỉ lấy kho mặc định khi còn dòng chưa có kho
             $import->update([
-                'warehouse_id' => $mainImportWarehouseId ?? $warehouseId,
+                'warehouse_id' => $mainImportWarehouseId ?? ($import->items()->whereNull('warehouse_id')->exists() ? $warehouseId : null),
                 'total_qty' => $import->items()->sum('quantity'),
                 'status' => $hasUnprocessed ? ($autoComplete ? 'completed' : 'pending') : 'completed',
             ]);

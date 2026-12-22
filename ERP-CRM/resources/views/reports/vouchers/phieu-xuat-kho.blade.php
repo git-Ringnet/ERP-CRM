@@ -58,7 +58,7 @@
         <tr><td>- Địa chỉ giao hàng: {{ $printDelivery['address'] }}</td></tr>
         @endif
         <tr><td>- Lý do xuất kho: {{ $export->note ?? 'Xuất kho cho khách hàng / dự án' }}</td></tr>
-        <tr><td>- Xuất tại kho: {{ $export->warehouse->name ?? '.......................' }} Địa điểm: {{ $export->warehouse->address ?? '........................................' }}</td></tr>
+        <tr><td>- Xuất tại kho: {{ $export->warehouse_label ?: '.......................' }} Địa điểm: {{ $export->warehouse->address ?? '........................................' }}</td></tr>
     </table>
 
     <table class="items-table">

@@ -65,7 +65,7 @@
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-2 text-sm">
                             <a href="{{ route('exports.show', $export) }}" class="font-semibold text-orange-600 hover:underline">{{ $export->code }}</a>
                             <span class="text-xs text-gray-500">
-                                {{ $export->date?->format('d/m/Y') }} · Kho: {{ $export->warehouse->name ?? '-' }} · SL: {{ number_format($export->total_qty) }}
+                                {{ $export->date?->format('d/m/Y') }} · Kho: {{ $export->warehouse->name ?? 'Nhiều kho' }} · SL: {{ number_format($export->total_qty) }}
                             </span>
                         </div>
                         @include('exports.partials.delivery-info', ['export' => $export, 'deliverySale' => $sale])

@@ -156,6 +156,14 @@ class WarehouseController extends Controller
                 ->with('error', 'Không thể xóa kho đang có hàng tồn kho.');
         }
 
+        // Xóa kho sẽ xóa luôn các chứng từ này (khóa ngoại CASCADE), nên chặn lại
+        if ($documents = $warehouse->cascadingDocumentCounts()) {
+            $detail = collect($documents)->map(fn ($n, $label) => "{$n} {$label}")->implode(', ');
+
+            return redirect()->route('warehouses.index')
+                ->with('error', "Không thể xóa kho vì đang gắn với {$detail}. Hãy chuyển kho sang Ngừng hoạt động để ẩn khỏi các màn hình chọn kho.");
+        }
+
         $warehouse->delete();
 
         return redirect()->route('warehouses.index')

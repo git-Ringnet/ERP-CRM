@@ -35,7 +35,7 @@ class TransactionReportExport implements FromCollection, WithHeadings, WithStyle
                 default => $transaction->status,
             };
 
-            $warehouse = $transaction->warehouse->name ?? '';
+            $warehouse = $transaction->warehouse->name ?? 'Nhiều kho';
             if ($transaction->type === 'transfer' && $transaction->toWarehouse) {
                 $warehouse .= ' → ' . $transaction->toWarehouse->name;
             }

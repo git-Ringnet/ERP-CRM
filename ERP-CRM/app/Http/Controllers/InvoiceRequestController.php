@@ -804,6 +804,8 @@ class InvoiceRequestController extends Controller
 
                 // Gán sẵn hàng (S/N / không serial) cho phiếu để kho duyệt được ngay, không cần mở trang chi tiết trước
                 app(\App\Services\SaleExportSyncService::class)->syncExportSerialsFromSale($sale);
+                // Kho phiếu theo kho các dòng (license nằm Kho license, hàng dự án nằm Kho dự án → "Nhiều kho")
+                $exportCreated->refresh()->syncWarehouseFromItems();
             }
 
             // Update linked exports to pending if pending_invoice

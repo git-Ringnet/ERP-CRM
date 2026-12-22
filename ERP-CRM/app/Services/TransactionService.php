@@ -553,6 +553,7 @@ class TransactionService
                     $totalQty += $item['quantity'];
                 }
                 $transaction->update(['total_qty' => $totalQty]);
+                $transaction->syncWarehouseFromItems();
             }
 
             // Update inventory and product items when approving

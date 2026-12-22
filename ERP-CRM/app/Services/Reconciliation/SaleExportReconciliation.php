@@ -207,7 +207,7 @@ class SaleExportReconciliation
                     'export_id' => $export->id,
                     'export_code' => $export->code,
                     'sale_code' => $sale?->code ?? 'N/A',
-                    'warehouse_name' => $export->warehouse?->name ?? 'N/A',
+                    'warehouse_name' => $export->warehouse?->name ?? 'Nhiều kho',
                     'date' => $export->date?->format('d/m/Y'),
                     'status' => $export->status,
                     'status_label' => $export->status_label,

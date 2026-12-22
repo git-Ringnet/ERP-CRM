@@ -107,18 +107,19 @@ class InventoryReconciliation
             $warehouseId = $inventory->warehouse_id;
 
             // Total imported (completed imports)
-            $totalImported = ImportItem::whereHas('import', function ($q) use ($warehouseId) {
-                $q->where('warehouse_id', $warehouseId)
-                    ->where('status', 'completed');
-            })
+            // Kho theo từng dòng; dòng chưa có kho mới lấy kho phiếu (phiếu nhiều kho để trống kho phiếu)
+            $totalImported = ImportItem::whereHas('import', fn ($q) => $q->where('status', 'completed'))
+                ->where(fn ($q) => $q->where('warehouse_id', $warehouseId)
+                    ->orWhere(fn ($n) => $n->whereNull('warehouse_id')
+                        ->whereHas('import', fn ($i) => $i->where('warehouse_id', $warehouseId))))
                 ->where('product_id', $productId)
                 ->sum('quantity');
 
             // Total exported (completed exports)
-            $totalExported = ExportItem::whereHas('export', function ($q) use ($warehouseId) {
-                $q->where('warehouse_id', $warehouseId)
-                    ->where('status', 'completed');
-            })
+            $totalExported = ExportItem::whereHas('export', fn ($q) => $q->where('status', 'completed'))
+                ->where(fn ($q) => $q->where('warehouse_id', $warehouseId)
+                    ->orWhere(fn ($n) => $n->whereNull('warehouse_id')
+                        ->whereHas('export', fn ($e) => $e->where('warehouse_id', $warehouseId))))
                 ->where('product_id', $productId)
                 ->sum('quantity');
 

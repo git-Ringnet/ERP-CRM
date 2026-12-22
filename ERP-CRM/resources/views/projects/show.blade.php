@@ -1659,7 +1659,7 @@
                             </a>
                         </td>
                         <td class="px-4 py-3 text-sm text-gray-700">{{ $export->date->format('d/m/Y') }}</td>
-                        <td class="px-4 py-3 text-sm text-gray-700">{{ $export->warehouse->name ?? '-' }}</td>
+                        <td class="px-4 py-3 text-sm text-gray-700">{{ $export->warehouse->name ?? 'Nhiều kho' }}</td>
                         <td class="px-4 py-3 text-center">
                             <span class="px-2 py-1 text-sm font-semibold bg-orange-100 text-orange-800 rounded">
                                 {{ number_format($export->total_qty) }}

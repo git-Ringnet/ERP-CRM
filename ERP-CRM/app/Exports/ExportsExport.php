@@ -26,7 +26,7 @@ class ExportsExport implements FromCollection, WithHeadings, WithMapping, WithSt
 
         // Apply filters
         if (!empty($this->filters['warehouse_id'])) {
-            $query->where('warehouse_id', $this->filters['warehouse_id']);
+            $query->byWarehouse((int) $this->filters['warehouse_id']);
         }
         if (!empty($this->filters['status'])) {
             $query->where('status', $this->filters['status']);
@@ -74,7 +74,7 @@ class ExportsExport implements FromCollection, WithHeadings, WithMapping, WithSt
         return [
             $export->code,
             $export->date->format('d/m/Y'),
-            $export->warehouse->name ?? '',
+            $export->warehouse->name ?? 'Nhiều kho',
             $projectOrCustomer,
             $export->employee->name ?? '',
             $export->total_qty,

@@ -3146,7 +3146,7 @@
                                                     {{ $export->code }}
                                                 </a>
                                             </td>
-                                            <td class="px-4 py-3 text-gray-600">{{ $export->warehouse->name ?? 'N/A' }}</td>
+                                            <td class="px-4 py-3 text-gray-600">{{ $export->warehouse->name ?? 'Nhiều kho' }}</td>
                                             <td class="px-4 py-3 text-gray-500">{{ $export->created_at->format('d/m/Y H:i') }}</td>
                                             <td class="px-4 py-3 font-medium">{{ number_format($export->total_qty) }}</td>
                                             <td class="px-4 py-3 text-xs text-gray-500 max-w-xs truncate" title="{{ $export->note }}">{{ $export->note ?: '-' }}</td>
