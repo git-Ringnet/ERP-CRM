@@ -1036,6 +1036,8 @@ class ProjectController extends Controller
         ];
 
         if ($status === 'registered') {
+            // Lưu trạng thái trước tiếp nhận để PO/PM hoàn tác nếu bấm nhầm "Đã đăng ký"
+            $updateData['return_undo_snapshot'] = $this->buildProjectReturnSnapshot($project);
             $updateData['vendor_submitted_at'] = $now;
             // 3 Working days SLA for Vendor response
             $updateData['vendor_due_at'] = Project::addWorkingDays($now, 3);
@@ -1154,6 +1156,8 @@ class ProjectController extends Controller
             'initial_processed_by' => $project->initial_processed_by,
             'duplicate_sales_info' => $project->duplicate_sales_info,
             'duplicate_vendor_sales_info' => $project->duplicate_vendor_sales_info,
+            'vendor_submitted_at' => $project->vendor_submitted_at?->toIso8601String(),
+            'vendor_due_at' => $project->vendor_due_at?->toIso8601String(),
             'returned_by' => Auth::id(),
             'returned_at' => now()->toIso8601String(),
         ];
@@ -1169,7 +1173,10 @@ class ProjectController extends Controller
 
         $reason = $validated['reason'] ?? 'PO/PM Team đã hoàn trả / mở khóa để Sales điều chỉnh lại thông tin dự án.';
 
-        $snapshot = $this->buildProjectReturnSnapshot($project);
+        // Đang ở Yêu cầu chỉnh sửa (đã có bản chụp): chỉ cập nhật lại ghi chú, giữ bản chụp cũ để vẫn hoàn tác được về trạng thái gốc
+        $snapshot = ($project->intake_status === 'incomplete' && !empty($project->return_undo_snapshot))
+            ? $project->return_undo_snapshot
+            : $this->buildProjectReturnSnapshot($project);
 
         $updateData = [
             'intake_status' => 'incomplete',
@@ -1207,12 +1214,22 @@ class ProjectController extends Controller
         $this->authorize('processIntake', $project);
 
         $snapshot = $project->return_undo_snapshot;
-        if (empty($snapshot) || !is_array($snapshot) || !in_array($project->intake_status, ['incomplete', 'duplicate'], true)) {
-            return back()->with('error', 'Không thể hoàn tác trả về vì Sales đã chỉnh sửa hoặc gửi lại dự án.');
+        if (!$project->canUndoReturn()) {
+            return back()->with('error', $project->intake_status === 'registered'
+                ? 'Không thể hoàn tác vì dự án đã được xử lý tiếp với Hãng (báo giá / hoàn tất ĐKDA).'
+                : 'Không thể hoàn tác trả về vì Sales đã chỉnh sửa hoặc gửi lại dự án.');
+        }
+
+        $vendorDates = [];
+        foreach (['vendor_submitted_at', 'vendor_due_at'] as $field) {
+            // Bản chụp cũ chưa có 2 trường này: giữ nguyên giá trị hiện tại
+            if (array_key_exists($field, $snapshot)) {
+                $vendorDates[$field] = !empty($snapshot[$field]) ? \Carbon\Carbon::parse($snapshot[$field]) : null;
+            }
         }
 
         $old = $project->getAttributes();
-        $project->update([
+        $project->update($vendorDates + [
             'intake_status' => $snapshot['intake_status'] ?? 'pending',
             'registration_status' => $snapshot['registration_status'] ?? 'pending',
             'status' => $snapshot['status'] ?? 'planning',

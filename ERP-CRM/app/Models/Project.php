@@ -828,6 +828,24 @@ class Project extends Model
         ], true) && !in_array($this->status, ['completed', 'cancelled'], true);
     }
 
+    /**
+     * Còn hoàn tác được kết quả tiếp nhận (Trả về / Dự án trùng / Đã đăng ký) về trạng thái trước đó.
+     * Đã đăng ký: chỉ khi dự án chưa đi tiếp bước nào sau tiếp nhận (chưa có báo giá hãng, chưa hoàn tất ĐKDA).
+     */
+    public function canUndoReturn(): bool
+    {
+        if (empty($this->return_undo_snapshot) || !is_array($this->return_undo_snapshot)) {
+            return false;
+        }
+
+        if (in_array($this->intake_status, ['incomplete', 'duplicate'], true)) {
+            return true;
+        }
+
+        return $this->intake_status === 'registered'
+            && in_array($this->registration_status, ['update_status', 'vendor_processing'], true);
+    }
+
     public function scopeActiveForecast(Builder $query): Builder
     {
         return $query
