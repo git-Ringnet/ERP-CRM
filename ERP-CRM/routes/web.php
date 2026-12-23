@@ -244,6 +244,10 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/sales/{sale}/milestones/{index}', [SaleController::class, 'deleteMilestone'])->name('sales.milestones.delete');
     Route::post('/sales/{sale}/milestones/{index}/approve-exception', [SaleController::class, 'approveMilestoneException'])->name('sales.milestones.approveException');
     Route::post('/sales/{sale}/delegate-payment-exception', [SaleController::class, 'delegateSaleException'])->name('sales.delegatePaymentException');
+    // Sales gửi yêu cầu BOD duyệt ngoại lệ (toàn đơn / từng đợt); BOD từ chối yêu cầu
+    Route::post('/sales/{sale}/request-payment-exception', [SaleController::class, 'requestPaymentException'])->name('sales.requestPaymentException');
+    Route::post('/sales/{sale}/milestones/{index}/request-exception', [SaleController::class, 'requestMilestoneException'])->name('sales.milestones.requestException');
+    Route::post('/payment-exception-requests/{exceptionRequest}/reject', [SaleController::class, 'rejectPaymentExceptionRequest'])->name('sales.paymentExceptionRequests.reject');
     Route::post('/sales/{sale}/milestones/{index}/delegate-exception', [SaleController::class, 'delegateMilestoneException'])->name('sales.milestones.delegateException');
     Route::post('/sales/{sale}/update-delivery-date', [SaleController::class, 'updateDeliveryDate'])->name('sales.updateDeliveryDate');
     Route::post('/sales/{sale}/exports/create', [SaleController::class, 'createPartialExport'])->name('sales.exports.create');

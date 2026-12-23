@@ -46,6 +46,12 @@ class SalePolicy extends BasePolicy
             return true;
         }
 
+        // Người được BOD ủy quyền duyệt ngoại lệ thanh toán (toàn đơn hoặc một đợt) phải xem được đơn để duyệt
+        if ((int) $sale->payment_exception_delegated_to === (int) $user->id
+            || $sale->paymentSchedules()->where('delegated_to_id', $user->id)->exists()) {
+            return true;
+        }
+
         // 3. Sales Manager hoặc Trưởng nhóm (hoặc có view_group_sales): xem đơn của bản thân và các sales thuộc nhóm mình quản lý
         if ($this->checkPermission($user, 'view_group_sales') || $user->hasRole('sales_manager') || $user->leadingGroups()->where('status', 'active')->exists()) {
             $managedIds = $user->getLeadGroupMemberIds();

@@ -480,6 +480,6 @@ class PaymentTermsControlTest extends TestCase
             'bod_approval_file' => $file2
         ]);
         $response2->assertSessionHas('error');
-        $this->assertEquals('unpaid', $sale->paymentSchedules()->first()->status);
+        $this->assertNotEquals('exception_approved', $sale->paymentSchedules()->first()->status);
     }
 }

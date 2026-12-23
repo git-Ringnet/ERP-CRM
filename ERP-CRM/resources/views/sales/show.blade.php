@@ -1514,11 +1514,15 @@
                 </div>
             </div>
 
-            <!-- Phê duyệt ngoại lệ cấp Đơn hàng bởi Giám đốc (BOD) -->
+            <!-- Phê duyệt ngoại lệ cấp Đơn hàng bởi Giám đốc (BOD): Sales gửi yêu cầu, BOD / người được ủy quyền duyệt -->
             @php
-                $canApproveSaleException = $isBOD || ($sale->payment_exception_delegated_to === auth()->id()) || ($sale->user_id === auth()->id()) || auth()->user()->hasRole('sales');
+                $canApproveSaleException = $sale->canApprovePaymentException($currentUser);
+                $canRequestSaleException = $sale->canRequestPaymentException($currentUser);
+                $saleExceptionRequest = $sale->paymentExceptionRequests->whereNull('schedule_id')->first();
+                $pendingSaleExceptionRequest = $saleExceptionRequest && $saleExceptionRequest->status === 'pending' ? $saleExceptionRequest : null;
+                $rejectedSaleExceptionRequest = $saleExceptionRequest && $saleExceptionRequest->status === 'rejected' ? $saleExceptionRequest : null;
             @endphp
-            @if($sale->isPnlApproved() && (!$payStatus['eligible_for_order'] || !$payStatus['eligible_for_export']) && $canApproveSaleException && !$sale->is_payment_exception)
+            @if($sale->isPnlApproved() && (!$payStatus['eligible_for_order'] || !$payStatus['eligible_for_export']) && ($canApproveSaleException || $canRequestSaleException) && !$sale->is_payment_exception)
                 <div class="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
                     <div class="flex flex-col md:flex-row md:items-center justify-between border-b border-red-100 pb-2 mb-3">
                         <h4 class="text-xs font-bold text-red-700 uppercase tracking-wider flex items-center">
@@ -1554,7 +1558,45 @@
                         @endif
                     @endif
 
-                    <p class="text-xs text-red-600 mb-4">Chức năng này dành cho Giám đốc/BOD hoặc người được ủy quyền để cho phép đặt hàng preload hoặc xuất hàng trước khi thanh toán.</p>
+                    <p class="text-xs text-red-600 mb-4">Sales nhập lý do và gửi yêu cầu; Giám đốc/BOD hoặc người được ủy quyền duyệt để cho phép đặt hàng preload hoặc xuất hàng trước khi thanh toán.</p>
+                    @if($pendingSaleExceptionRequest)
+                        <div class="bg-amber-50 border border-amber-300 rounded-lg p-3 mb-3 text-xs text-amber-900">
+                            <div class="font-bold mb-1"><i class="fas fa-hourglass-half mr-1"></i>Đang chờ BOD duyệt</div>
+                            <div>{{ $pendingSaleExceptionRequest->requester->name ?? 'Sales' }} gửi lúc {{ $pendingSaleExceptionRequest->created_at->format('d/m/Y H:i') }}:</div>
+                            <div class="italic mt-0.5">"{{ $pendingSaleExceptionRequest->reason }}"</div>
+                            @foreach($pendingSaleExceptionRequest->attachment_paths ?? [] as $i => $path)
+                                <a href="{{ asset('storage/' . $path) }}" target="_blank" class="inline-flex items-center mt-1.5 mr-1 px-2 py-0.5 bg-white border border-amber-300 rounded text-amber-800 hover:bg-amber-100"><i class="fas fa-paperclip mr-1"></i>File {{ $i + 1 }}</a>
+                            @endforeach
+                        </div>
+                    @elseif($rejectedSaleExceptionRequest)
+                        <div class="bg-white border border-red-200 rounded-lg p-3 mb-3 text-xs text-red-700">
+                            <i class="fas fa-times-circle mr-1"></i>Lần gửi trước bị {{ $rejectedSaleExceptionRequest->decider->name ?? 'BOD' }} từ chối ({{ $rejectedSaleExceptionRequest->decided_at?->format('d/m/Y H:i') }}):
+                            <span class="italic">"{{ $rejectedSaleExceptionRequest->decision_note }}"</span>
+                        </div>
+                    @endif
+
+                    @if(!$canApproveSaleException)
+                        @if(!$pendingSaleExceptionRequest)
+                            <form action="{{ route('sales.requestPaymentException', $sale->id) }}" method="POST" enctype="multipart/form-data" class="space-y-3">
+                                @csrf
+                                <div>
+                                    <label class="block text-xs font-bold text-red-700 uppercase tracking-wider mb-2">Lý do cần duyệt ngoại lệ <span class="text-red-500">*</span></label>
+                                    <textarea name="note" rows="2" required placeholder="VD: Khách đã chuyển cọc, đang chờ kế toán xác nhận / đơn cũ đặt lại..."
+                                              class="block w-full text-xs text-gray-900 border border-gray-300 rounded-lg p-2.5 bg-white focus:ring-red-500 focus:border-red-500"></textarea>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-red-700 uppercase tracking-wider mb-2">Tệp đính kèm <span class="text-gray-400 font-normal">(Tùy chọn)</span></label>
+                                    <input type="file" name="payment_exception_files[]" multiple data-accumulate-files
+                                           class="block w-full text-xs text-gray-900 border border-gray-300 rounded-lg cursor-pointer bg-white focus:outline-none file:mr-4 file:py-2 file:px-4 file:rounded-l-lg file:border-0 file:text-xs file:font-semibold file:bg-red-100 file:text-red-700 hover:file:bg-red-200">
+                                </div>
+                                <button type="submit" class="inline-flex items-center px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg shadow-sm">
+                                    <i class="fas fa-paper-plane mr-1.5"></i> Gửi BOD duyệt
+                                </button>
+                            </form>
+                        @else
+                            <p class="text-xs text-amber-800 font-semibold"><i class="fas fa-info-circle mr-1"></i>Yêu cầu đã gửi. Đơn sẽ được mở khóa khi BOD duyệt.</p>
+                        @endif
+                    @else
                     @if(!$sale->isPnlApproved())
                         <div class="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 mb-3">
                             <i class="fas fa-lock mr-1"></i>{{ \App\Models\Sale::PNL_NOT_APPROVED_PAYMENT_MESSAGE }}
@@ -1563,7 +1605,7 @@
                     <form action="{{ route('sales.approvePaymentException', $sale->id) }}" method="POST" enctype="multipart/form-data" class="space-y-3">
                         @csrf
                         <div>
-                            <label class="block text-xs font-bold text-red-700 uppercase tracking-wider mb-2">Ghi chú / Lý do ngoại lệ preload <span class="text-gray-400 font-normal">(bắt buộc nếu không có tệp đính kèm)</span></label>
+                            <label class="block text-xs font-bold text-red-700 uppercase tracking-wider mb-2">{{ $pendingSaleExceptionRequest ? 'Ghi chú của BOD' : 'Ghi chú / Lý do ngoại lệ preload' }} <span class="text-gray-400 font-normal">{{ $pendingSaleExceptionRequest ? '(Tùy chọn)' : '(bắt buộc nếu không có tệp đính kèm)' }}</span></label>
                             <textarea name="note" rows="2" placeholder="Nhập lý do ngoại lệ duyệt preload / cho phép đặt hàng trước thanh toán..."
                                       class="block w-full text-xs text-gray-900 border border-gray-300 rounded-lg p-2.5 bg-white focus:ring-red-500 focus:border-red-500"></textarea>
                         </div>
@@ -1578,6 +1620,20 @@
                             </button>
                         </div>
                     </form>
+                    @if($pendingSaleExceptionRequest)
+                        <form action="{{ route('sales.paymentExceptionRequests.reject', $pendingSaleExceptionRequest->id) }}" method="POST" class="mt-3 pt-3 border-t border-red-100 flex flex-col md:flex-row gap-2 md:items-end">
+                            @csrf
+                            <div class="flex-1">
+                                <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Lý do từ chối <span class="text-red-500">*</span></label>
+                                <input type="text" name="rejection_reason" required maxlength="1000" placeholder="Nhập lý do để Sales biết..."
+                                       class="block w-full text-xs border border-gray-300 rounded-lg p-2 bg-white">
+                            </div>
+                            <button type="submit" class="inline-flex items-center px-4 py-2 text-xs font-bold text-red-700 bg-white border border-red-300 hover:bg-red-50 rounded-lg">
+                                <i class="fas fa-times mr-1.5"></i> Từ chối
+                            </button>
+                        </form>
+                    @endif
+                    @endif
                 </div>
             @endif
 
@@ -1697,9 +1753,10 @@
                 </div>
                 <form id="exceptionForm" method="POST" enctype="multipart/form-data" class="p-6 space-y-4">
                     @csrf
+                    <div id="exceptionRequestInfo" class="hidden bg-amber-50 border border-amber-300 rounded-lg p-3 text-xs text-amber-900"></div>
                     <div>
-                        <label class="block text-xs font-bold text-red-800 uppercase tracking-wider mb-2">Ghi chú / Lý do ngoại lệ đợt <span class="text-gray-400 font-normal">(bắt buộc nếu không có tệp)</span></label>
-                        <textarea name="exception_reason" rows="2" placeholder="Nhập lý do duyệt ngoại lệ đợt thanh toán này..."
+                        <label id="exceptionReasonLabel" class="block text-xs font-bold text-red-800 uppercase tracking-wider mb-2">Ghi chú / Lý do ngoại lệ đợt <span class="text-gray-400 font-normal">(bắt buộc nếu không có tệp)</span></label>
+                        <textarea id="exceptionReasonInput" name="exception_reason" rows="2" placeholder="Nhập lý do duyệt ngoại lệ đợt thanh toán này..."
                                   class="w-full text-xs border border-gray-300 rounded-lg p-2 focus:ring-red-500 focus:border-red-500"></textarea>
                     </div>
                     <div>
@@ -1709,7 +1766,29 @@
                     </div>
                     <div class="flex justify-end space-x-2 pt-2">
                         <button type="button" onclick="closeExceptionModal()" class="btn-secondary text-xs px-4 py-2">Hủy</button>
-                        <button type="submit" class="btn-primary text-xs px-4 py-2 bg-red-600 hover:bg-red-700 border-none font-bold text-white shadow-sm rounded-lg">Duyệt Ngoại Lệ</button>
+                        <button type="submit" id="exceptionSubmitBtn" class="btn-primary text-xs px-4 py-2 bg-red-600 hover:bg-red-700 border-none font-bold text-white shadow-sm rounded-lg">Duyệt Ngoại Lệ</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- 2b. BOD từ chối yêu cầu duyệt ngoại lệ đợt -->
+        <div id="exceptionRejectModal" class="fixed inset-0 bg-gray-900 bg-opacity-50 z-50 flex items-center justify-center hidden">
+            <div class="bg-white rounded-xl shadow-lg w-full max-w-md overflow-hidden">
+                <div class="px-6 py-4 bg-red-50 border-b border-red-100 flex justify-between items-center">
+                    <h3 class="text-sm font-bold text-red-800" id="exceptionRejectModalTitle">Từ chối yêu cầu duyệt ngoại lệ</h3>
+                    <button type="button" onclick="document.getElementById('exceptionRejectModal').classList.add('hidden')" class="text-red-400 hover:text-red-600"><i class="fas fa-times"></i></button>
+                </div>
+                <form id="exceptionRejectForm" method="POST" class="p-6 space-y-4">
+                    @csrf
+                    <div>
+                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Lý do từ chối <span class="text-red-500">*</span></label>
+                        <textarea name="rejection_reason" rows="3" required maxlength="1000" placeholder="Nhập lý do để Sales biết..."
+                                  class="w-full text-xs border border-gray-300 rounded-lg p-2 focus:ring-red-500 focus:border-red-500"></textarea>
+                    </div>
+                    <div class="flex justify-end space-x-2 pt-2">
+                        <button type="button" onclick="document.getElementById('exceptionRejectModal').classList.add('hidden')" class="btn-secondary text-xs px-4 py-2">Hủy</button>
+                        <button type="submit" class="text-xs px-4 py-2 bg-red-600 hover:bg-red-700 font-bold text-white shadow-sm rounded-lg">Từ chối</button>
                     </div>
                 </form>
             </div>
@@ -1914,6 +1993,28 @@
             window._isSaleInvoiced = {{ ($sale->invoiceRequests->where('status', 'official_issued')->isNotEmpty() || !empty($sale->invoice_date)) ? 'true' : 'false' }};
             window._currentUserId = {{ $currentUser->id }};
             window._salePaymentDelegatedTo = {{ $sale->payment_exception_delegated_to ? (int)$sale->payment_exception_delegated_to : 'null' }};
+            @php
+                // Theo thứ tự đợt (cùng chỉ số với danh sách đợt): ai được duyệt, yêu cầu đang chờ / bị từ chối gần nhất
+                $milestoneExceptionInfo = $sale->paymentSchedules->values()->map(function ($schedule) use ($sale, $currentUser) {
+                    $req = $sale->paymentExceptionRequests->where('schedule_id', $schedule->id)->first();
+                    return [
+                        'can_approve' => $sale->canApprovePaymentException($currentUser, $schedule),
+                        'pending' => $req && $req->status === 'pending' ? [
+                            'id' => $req->id,
+                            'reason' => $req->reason,
+                            'requester' => $req->requester->name ?? 'Sales',
+                            'at' => $req->created_at->format('d/m/Y H:i'),
+                            'files' => collect($req->attachment_paths ?? [])->map(fn ($p) => asset('storage/' . $p))->values(),
+                        ] : null,
+                        'rejected' => $req && $req->status === 'rejected' ? [
+                            'by' => $req->decider->name ?? 'BOD',
+                            'note' => $req->decision_note,
+                        ] : null,
+                    ];
+                });
+            @endphp
+            window._milestoneExceptions = @json($milestoneExceptionInfo);
+            window._canRequestException = {{ $sale->canRequestPaymentException($currentUser) ? 'true' : 'false' }};
             window._allUsers = @json(\App\Models\User::orderBy('name')->get(['id', 'name']));
             window._baseUrl = "{{ url('/') }}";
             window._saleId = {{ $sale->id }};
@@ -2061,10 +2162,7 @@
                                             `
                                         ) : ''}
                                     `}
-                                    <button type="button" onclick="openExceptionModal(${idx}, '${name.replace(/'/g, "\\'")}')"
-                                            class="px-2 py-0.5 text-[11px] bg-red-600 hover:bg-red-700 text-white font-bold rounded shadow-xs" title="Phê duyệt ngoại lệ BOD">
-                                        <i class="fas fa-shield-alt mr-0.5"></i> Duyệt
-                                    </button>
+                                    ${renderMilestoneExceptionActions(idx, name)}
                                 ` : ''}
                                 ${status === 'pending_finance' ? `
                                     ${ms.proof_file_path
@@ -2403,16 +2501,77 @@
             }
             const SALE_PNL_APPROVED = @json($sale->isPnlApproved());
             const PNL_NOT_APPROVED_PAYMENT_MESSAGE = @json(\App\Models\Sale::PNL_NOT_APPROVED_PAYMENT_MESSAGE);
-            function openExceptionModal(index, name) {
+            function escapeExceptionHtml(text) {
+                return String(text ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m]));
+            }
+            // Nút ngoại lệ của một đợt: BOD / người được ủy quyền duyệt hoặc từ chối; Sales gửi yêu cầu BOD duyệt
+            function renderMilestoneExceptionActions(idx, name) {
+                const info = (window._milestoneExceptions || [])[idx] || {};
+                const safeName = String(name).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                if (info.pending) {
+                    let html = `<span class="px-1.5 py-0.5 text-[10px] bg-amber-100 text-amber-800 font-bold rounded border border-amber-300"
+                                      title="${escapeExceptionHtml(info.pending.requester)} gửi lúc ${escapeExceptionHtml(info.pending.at)}: ${escapeExceptionHtml(info.pending.reason)}">
+                                    <i class="fas fa-hourglass-half mr-0.5"></i> Chờ BOD duyệt</span>`;
+                    if (info.can_approve) {
+                        html += `<button type="button" onclick="openExceptionModal(${idx}, '${safeName}', 'approve')"
+                                         class="px-2 py-0.5 text-[11px] bg-red-600 hover:bg-red-700 text-white font-bold rounded shadow-xs" title="Duyệt yêu cầu ngoại lệ">
+                                     <i class="fas fa-shield-alt mr-0.5"></i> Duyệt</button>
+                                 <button type="button" onclick="openExceptionRejectModal(${info.pending.id}, '${safeName}')"
+                                         class="px-2 py-0.5 text-[11px] bg-white border border-red-300 text-red-700 font-bold rounded hover:bg-red-50" title="Từ chối yêu cầu ngoại lệ">
+                                     <i class="fas fa-times mr-0.5"></i> Từ chối</button>`;
+                    }
+                    return html;
+                }
+                const rejectedTitle = info.rejected ? ` title="Lần trước bị ${escapeExceptionHtml(info.rejected.by)} từ chối: ${escapeExceptionHtml(info.rejected.note)}"` : '';
+                if (info.can_approve) {
+                    return `<button type="button" onclick="openExceptionModal(${idx}, '${safeName}', 'approve')"
+                                    class="px-2 py-0.5 text-[11px] bg-red-600 hover:bg-red-700 text-white font-bold rounded shadow-xs" title="Phê duyệt ngoại lệ BOD">
+                                <i class="fas fa-shield-alt mr-0.5"></i> Duyệt</button>`;
+                }
+                if (window._canRequestException) {
+                    return `<button type="button" onclick="openExceptionModal(${idx}, '${safeName}', 'request')"${rejectedTitle || ' title="Gửi yêu cầu BOD duyệt ngoại lệ đợt này"'}
+                                    class="px-2 py-0.5 text-[11px] bg-red-600 hover:bg-red-700 text-white font-bold rounded shadow-xs">
+                                <i class="fas fa-paper-plane mr-0.5"></i> Gửi BOD duyệt</button>
+                            ${info.rejected ? `<span class="text-[10px] text-red-600 font-semibold"${rejectedTitle}><i class="fas fa-times-circle"></i> BOD từ chối</span>` : ''}`;
+                }
+                return '';
+            }
+            function openExceptionModal(index, name, mode = 'approve') {
                 if (!SALE_PNL_APPROVED) { alert(PNL_NOT_APPROVED_PAYMENT_MESSAGE); return; }
                 const modal = document.getElementById('exceptionModal');
                 const form = document.getElementById('exceptionForm');
                 const title = document.getElementById('exceptionModalTitle');
-                if (modal && form) {
-                    title.innerText = `Duyệt ngoại lệ BOD: ${name}`;
-                    form.action = `{{ url('/') }}/sales/{{ $sale->id }}/milestones/${index}/approve-exception`;
-                    modal.classList.remove('hidden');
+                if (!modal || !form) return;
+                const info = (window._milestoneExceptions || [])[index] || {};
+                const isRequest = mode === 'request';
+                const pending = !isRequest ? info.pending : null;
+                const reasonInput = document.getElementById('exceptionReasonInput');
+                const infoBox = document.getElementById('exceptionRequestInfo');
+
+                title.innerText = isRequest ? `Gửi BOD duyệt ngoại lệ: ${name}` : `Duyệt ngoại lệ BOD: ${name}`;
+                form.action = `{{ url('/') }}/sales/{{ $sale->id }}/milestones/${index}/${isRequest ? 'request-exception' : 'approve-exception'}`;
+                document.getElementById('exceptionSubmitBtn').innerText = isRequest ? 'Gửi BOD duyệt' : 'Duyệt Ngoại Lệ';
+                document.getElementById('exceptionReasonLabel').innerHTML = isRequest
+                    ? 'Lý do cần duyệt ngoại lệ <span class="text-red-500">*</span>'
+                    : (pending ? 'Ghi chú của BOD <span class="text-gray-400 font-normal">(Tùy chọn)</span>' : 'Ghi chú / Lý do ngoại lệ đợt <span class="text-gray-400 font-normal">(bắt buộc nếu không có tệp)</span>');
+                reasonInput.required = isRequest;
+                reasonInput.value = '';
+                reasonInput.placeholder = isRequest ? 'VD: Khách đã chuyển cọc, đang chờ kế toán xác nhận...' : 'Nhập lý do duyệt ngoại lệ đợt thanh toán này...';
+
+                if (pending) {
+                    infoBox.innerHTML = `<div class="font-bold mb-1"><i class="fas fa-hourglass-half mr-1"></i>Yêu cầu của ${escapeExceptionHtml(pending.requester)} (${escapeExceptionHtml(pending.at)})</div>
+                        <div class="italic">"${escapeExceptionHtml(pending.reason)}"</div>
+                        ${(pending.files || []).map((url, i) => `<a href="${escapeExceptionHtml(url)}" target="_blank" class="inline-flex items-center mt-1.5 mr-1 px-2 py-0.5 bg-white border border-amber-300 rounded hover:bg-amber-100"><i class="fas fa-paperclip mr-1"></i>File ${i + 1}</a>`).join('')}`;
+                    infoBox.classList.remove('hidden');
+                } else {
+                    infoBox.classList.add('hidden');
                 }
+                modal.classList.remove('hidden');
+            }
+            function openExceptionRejectModal(requestId, name) {
+                document.getElementById('exceptionRejectModalTitle').innerText = `Từ chối yêu cầu ngoại lệ: ${name}`;
+                document.getElementById('exceptionRejectForm').action = `{{ url('/') }}/payment-exception-requests/${requestId}/reject`;
+                document.getElementById('exceptionRejectModal').classList.remove('hidden');
             }
             function closeExceptionModal() {
                 document.getElementById('exceptionModal').classList.add('hidden');
@@ -2868,6 +3027,8 @@
                                 @elseif($log->action === 'finance_confirmed') bg-green-100 text-green-700
                                 @elseif($log->action === 'finance_rejected') bg-red-100 text-red-700
                                 @elseif($log->action === 'bod_exception_approved') bg-purple-100 text-purple-700
+                                @elseif($log->action === 'exception_requested') bg-amber-100 text-amber-700
+                                @elseif($log->action === 'bod_exception_rejected') bg-red-100 text-red-700
                                 @elseif($log->action === 'delegated') bg-indigo-100 text-indigo-700
                                 @elseif($log->action === 'delegation_revoked') bg-yellow-100 text-yellow-700
                                 @else bg-gray-100 text-gray-700 @endif">
@@ -2875,6 +3036,8 @@
                                 @elseif($log->action === 'finance_confirmed') <i class="fas fa-check text-[10px]"></i>
                                 @elseif($log->action === 'finance_rejected') <i class="fas fa-times text-[10px]"></i>
                                 @elseif($log->action === 'bod_exception_approved') <i class="fas fa-shield-alt text-[10px]"></i>
+                                @elseif($log->action === 'exception_requested') <i class="fas fa-paper-plane text-[10px]"></i>
+                                @elseif($log->action === 'bod_exception_rejected') <i class="fas fa-times text-[10px]"></i>
                                 @elseif($log->action === 'delegated') <i class="fas fa-user-shield text-[10px]"></i>
                                 @elseif($log->action === 'delegation_revoked') <i class="fas fa-user-slash text-[10px]"></i>
                                 @else <i class="fas fa-info text-[10px]"></i> @endif
@@ -2888,7 +3051,9 @@
                                     @if($log->action === 'proof_uploaded') Đã tải lên UNC thanh toán đợt "{{ $log->schedule->milestone_name ?? 'N/A' }}"
                                     @elseif($log->action === 'finance_confirmed') Finance đã xác nhận thanh toán đợt "{{ $log->schedule->milestone_name ?? 'N/A' }}"
                                     @elseif($log->action === 'finance_rejected') Finance đã từ chối xác nhận thanh toán đợt "{{ $log->schedule->milestone_name ?? 'N/A' }}"
-                                    @elseif($log->action === 'bod_exception_approved') Đã duyệt ngoại lệ đợt "{{ $log->schedule->milestone_name ?? 'N/A' }}"
+                                    @elseif($log->action === 'bod_exception_approved') Đã duyệt ngoại lệ {{ $log->schedule ? 'đợt "' . $log->schedule->milestone_name . '"' : 'toàn đơn' }}
+                                    @elseif($log->action === 'exception_requested') Gửi BOD duyệt ngoại lệ {{ $log->schedule ? 'đợt "' . $log->schedule->milestone_name . '"' : 'toàn đơn' }}
+                                    @elseif($log->action === 'bod_exception_rejected') BOD từ chối duyệt ngoại lệ {{ $log->schedule ? 'đợt "' . $log->schedule->milestone_name . '"' : 'toàn đơn' }}
                                     @elseif($log->action === 'delegated') Đã ủy quyền duyệt ngoại lệ cho "{{ $log->new_value }}"
                                     @elseif($log->action === 'delegation_revoked') Đã hủy ủy quyền duyệt ngoại lệ
                                     @else Thay đổi trạng thái

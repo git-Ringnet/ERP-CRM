@@ -191,6 +191,55 @@ class Sale extends Model
         return $this->hasMany(PaymentApprovalLog::class, 'sale_id')->orderBy('performed_at', 'desc');
     }
 
+    public function paymentExceptionRequests()
+    {
+        return $this->hasMany(PaymentExceptionRequest::class, 'sale_id')->latest('id');
+    }
+
+    /** Vai trò BOD được duyệt ngoại lệ thanh toán. */
+    public const PAYMENT_EXCEPTION_APPROVER_ROLES = ['director', 'super_admin', 'admin'];
+
+    /**
+     * Người được duyệt ngoại lệ thanh toán: BOD, người được BOD ủy quyền cho đơn, hoặc cho đúng đợt đó.
+     * Sales phụ trách đơn không tự duyệt được mà gửi yêu cầu cho BOD.
+     */
+    public function canApprovePaymentException(?User $user, ?SalePaymentSchedule $schedule = null): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $user->hasAnyRole(self::PAYMENT_EXCEPTION_APPROVER_ROLES)
+            || ($this->payment_exception_delegated_to && (int) $this->payment_exception_delegated_to === (int) $user->id)
+            || ($schedule && $schedule->delegated_to_id && (int) $schedule->delegated_to_id === (int) $user->id);
+    }
+
+    /** Người được gửi yêu cầu duyệt ngoại lệ: Sales phụ trách / P.I.C phụ của đơn, quản lý Sales. */
+    public function canRequestPaymentException(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return in_array((int) $user->id, array_map('intval', array_filter([$this->user_id, $this->secondary_user_id])), true)
+            || $user->hasRole('sales_manager');
+    }
+
+    /** Người nhận thông báo khi có yêu cầu: Giám đốc, admin đang hoạt động và người được ủy quyền. */
+    public function paymentExceptionApproverIds(?SalePaymentSchedule $schedule = null): array
+    {
+        $ids = User::where('status', 'active')
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['director', 'admin']))
+            ->pluck('id')
+            ->all();
+
+        return array_values(array_unique(array_filter(array_map('intval', [
+            ...$ids,
+            $this->payment_exception_delegated_to,
+            $schedule?->delegated_to_id,
+        ]))));
+    }
+
     public function paymentExceptionDelegatedTo()
     {
         return $this->belongsTo(User::class, 'payment_exception_delegated_to');

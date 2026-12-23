@@ -1207,7 +1207,7 @@ class SaleController extends Controller
             $sale->update(['status' => 'shipping']);
         }
 
-        $sale->load(['items.product', 'items.project', 'customer', 'expenses', 'project', 'orderRequests.items', 'orderRequests.attachments', 'user', 'secondaryUser', 'marginBeneficiary']);
+        $sale->load(['items.product', 'items.project', 'customer', 'expenses', 'project', 'orderRequests.items', 'orderRequests.attachments', 'user', 'secondaryUser', 'marginBeneficiary', 'paymentExceptionRequests.requester', 'paymentExceptionRequests.decider']);
         $currencies = $this->currencyService->getActiveCurrencies();
         $baseCurrencyId = Currency::getBaseCurrencyId();
         $suppliers = Supplier::select('id', 'code', 'name')->orderByRaw("CASE WHEN name = 'Other' THEN 1 ELSE 0 END, name")->get();
@@ -5586,15 +5586,9 @@ class SaleController extends Controller
     public function approvePaymentException(Request $request, Sale $sale)
     {
         $user = auth()->user();
-        $isAuthorized = $user->hasRole('director') || 
-                        $user->hasRole('super_admin') || 
-                        $user->hasRole('admin') || 
-                        ($sale->payment_exception_delegated_to === $user->id) ||
-                        ($sale->user_id === $user->id) ||
-                        $user->hasRole('sales');
-
-        if (!$isAuthorized) {
-            return back()->with('error', 'Bạn không có quyền duyệt ngoại lệ thanh toán.');
+        // Chỉ BOD / người được ủy quyền duyệt; Sales gửi yêu cầu qua requestPaymentException
+        if (!$sale->canApprovePaymentException($user)) {
+            return back()->with('error', 'Chỉ BOD hoặc người được BOD ủy quyền mới duyệt được ngoại lệ thanh toán. Sales vui lòng dùng nút "Gửi BOD duyệt".');
         }
 
         if (!$sale->isPnlApproved()) {
@@ -5620,6 +5614,13 @@ class SaleController extends Controller
         }
 
         $note = trim((string)($request->input('note') ?? $request->input('reason') ?? ''));
+        // Duyệt theo yêu cầu Sales đã gửi: dùng lý do và tệp của yêu cầu (BOD có thể ghi chú thêm)
+        $pendingRequest = $sale->paymentExceptionRequests()->whereNull('schedule_id')->pending()->first();
+        $decisionNote = $note;
+        if ($pendingRequest) {
+            $paths = array_merge($pendingRequest->attachment_paths ?? [], $paths);
+            $note = trim($pendingRequest->reason . ($decisionNote !== '' ? ' | BOD: ' . $decisionNote : ''));
+        }
         if (empty($paths) && empty($note)) {
             return back()->with('error', 'Vui lòng nhập ghi chú lý do duyệt ngoại lệ hoặc đính kèm tệp phê duyệt.');
         }
@@ -5642,6 +5643,10 @@ class SaleController extends Controller
             'performed_by' => $user->id,
             'performed_at' => now(),
         ]);
+
+        if ($pendingRequest) {
+            $this->closePaymentExceptionRequest($pendingRequest, \App\Models\PaymentExceptionRequest::STATUS_APPROVED, $decisionNote);
+        }
 
         // Create notification for Sales
         $salesPerson = $sale->user;
@@ -6886,16 +6891,9 @@ class SaleController extends Controller
             return back()->with('error', 'Mốc thanh toán không tồn tại.');
         }
 
-        $isAuthorized = $user->hasRole('director') || 
-                        $user->hasRole('super_admin') || 
-                        $user->hasRole('admin') || 
-                        ($schedule->delegated_to_id === $user->id) ||
-                        ($sale->payment_exception_delegated_to === $user->id) ||
-                        ($sale->user_id === $user->id) ||
-                        $user->hasRole('sales');
-
-        if (!$isAuthorized) {
-            return back()->with('error', 'Bạn không có quyền duyệt ngoại lệ thanh toán.');
+        // Chỉ BOD / người được ủy quyền (cho đơn hoặc đợt này) duyệt; Sales gửi yêu cầu qua requestMilestoneException
+        if (!$sale->canApprovePaymentException($user, $schedule)) {
+            return back()->with('error', 'Chỉ BOD hoặc người được BOD ủy quyền mới duyệt được ngoại lệ thanh toán. Sales vui lòng dùng nút "Gửi BOD duyệt".');
         }
 
         if (!$sale->isPnlApproved()) {
@@ -6921,6 +6919,13 @@ class SaleController extends Controller
         }
 
         $note = trim((string)($request->input('exception_reason') ?? $request->input('reason') ?? ''));
+        // Duyệt theo yêu cầu Sales đã gửi cho đợt này: dùng lý do và tệp của yêu cầu (BOD có thể ghi chú thêm)
+        $pendingRequest = $sale->paymentExceptionRequests()->where('schedule_id', $schedule->id)->pending()->first();
+        $decisionNote = $note;
+        if ($pendingRequest) {
+            $paths = array_merge($pendingRequest->attachment_paths ?? [], $paths);
+            $note = trim($pendingRequest->reason . ($decisionNote !== '' ? ' | BOD: ' . $decisionNote : ''));
+        }
         if (empty($paths) && empty($note)) {
             return back()->with('error', 'Vui lòng nhập ghi chú lý do duyệt ngoại lệ hoặc đính kèm tệp phê duyệt.');
         }
@@ -6946,6 +6951,10 @@ class SaleController extends Controller
             'performed_by' => $user->id,
             'performed_at' => now(),
         ]);
+
+        if ($pendingRequest) {
+            $this->closePaymentExceptionRequest($pendingRequest, \App\Models\PaymentExceptionRequest::STATUS_APPROVED, $decisionNote);
+        }
 
             // Notify Sales
             $salesPerson = $sale->user;
@@ -6990,6 +6999,177 @@ class SaleController extends Controller
             }
 
             return back()->with('success', 'Đã duyệt ngoại lệ thanh toán đợt thành công!');
+    }
+
+    /**
+     * Sales gửi yêu cầu BOD duyệt ngoại lệ thanh toán toàn đơn (preload / xuất hàng trước thanh toán).
+     */
+    public function requestPaymentException(Request $request, Sale $sale)
+    {
+        if ($sale->is_payment_exception) {
+            return back()->with('error', 'Đơn hàng đã được duyệt ngoại lệ thanh toán.');
+        }
+
+        return $this->storePaymentExceptionRequest($request, $sale, null);
+    }
+
+    /**
+     * Sales gửi yêu cầu BOD duyệt ngoại lệ cho một đợt thanh toán.
+     */
+    public function requestMilestoneException(Request $request, Sale $sale, $index)
+    {
+        $schedule = $sale->paymentSchedules()->skip($index)->first();
+        if (!$schedule) {
+            return back()->with('error', 'Mốc thanh toán không tồn tại.');
+        }
+        if (in_array($schedule->status, ['paid', 'waived', 'exception_approved'], true)) {
+            return back()->with('error', 'Đợt "' . $schedule->milestone_name . '" đã thanh toán hoặc đã được duyệt ngoại lệ.');
+        }
+
+        return $this->storePaymentExceptionRequest($request, $sale, $schedule);
+    }
+
+    private function storePaymentExceptionRequest(Request $request, Sale $sale, ?\App\Models\SalePaymentSchedule $schedule)
+    {
+        $user = auth()->user();
+        if (!$sale->canRequestPaymentException($user) && !$sale->canApprovePaymentException($user, $schedule)) {
+            return back()->with('error', 'Chỉ Sales phụ trách đơn hoặc quản lý Sales mới gửi được yêu cầu duyệt ngoại lệ.');
+        }
+        if (!$sale->isPnlApproved()) {
+            return back()->with('error', Sale::PNL_NOT_APPROVED_PAYMENT_MESSAGE);
+        }
+
+        // Dùng chung form cũ: toàn đơn (note, payment_exception_files[]), từng đợt (exception_reason, bod_approval_files[])
+        $request->validate([
+            'note' => 'nullable|string|max:1000',
+            'exception_reason' => 'nullable|string|max:1000',
+            'payment_exception_files' => 'nullable|array',
+            'payment_exception_files.*' => 'file|max:20480',
+            'bod_approval_files' => 'nullable|array',
+            'bod_approval_files.*' => 'file|max:20480',
+        ]);
+        $reason = trim((string) ($request->input('note') ?? $request->input('exception_reason') ?? ''));
+        if ($reason === '') {
+            return back()->with('error', 'Vui lòng nhập lý do cần duyệt ngoại lệ để BOD xem xét.');
+        }
+
+        $exists = $sale->paymentExceptionRequests()->pending()
+            ->when($schedule, fn ($q) => $q->where('schedule_id', $schedule->id), fn ($q) => $q->whereNull('schedule_id'))
+            ->exists();
+        if ($exists) {
+            return back()->with('error', 'Đã có yêu cầu duyệt ngoại lệ đang chờ BOD xử lý.');
+        }
+
+        $paths = [];
+        foreach (array_merge($request->file('payment_exception_files', []), $request->file('bod_approval_files', [])) as $file) {
+            $paths[] = $file->store('payment-exception-requests/' . $sale->id, 'public');
+        }
+
+        $exceptionRequest = $sale->paymentExceptionRequests()->create([
+            'schedule_id' => $schedule?->id,
+            'requested_by' => $user->id,
+            'reason' => $reason,
+            'attachment_paths' => $paths ?: null,
+            'status' => \App\Models\PaymentExceptionRequest::STATUS_PENDING,
+        ]);
+
+        $target = $schedule ? 'đợt "' . $schedule->milestone_name . '"' : 'toàn đơn';
+        \App\Models\PaymentApprovalLog::create([
+            'schedule_id' => $schedule?->id,
+            'sale_id' => $sale->id,
+            'action' => 'exception_requested',
+            'new_value' => 'pending',
+            'reason' => "Gửi BOD duyệt ngoại lệ {$target}. Lý do: {$reason}",
+            'attachment_path' => $paths ? (count($paths) === 1 ? $paths[0] : json_encode($paths)) : null,
+            'performed_by' => $user->id,
+            'performed_at' => now(),
+        ]);
+
+        foreach ($sale->paymentExceptionApproverIds($schedule) as $approverId) {
+            if ($approverId === (int) $user->id) {
+                continue;
+            }
+            \App\Models\Notification::create([
+                'user_id' => $approverId,
+                'type' => 'payment_exception_request',
+                'title' => "Yêu cầu duyệt ngoại lệ thanh toán ({$sale->code})",
+                'message' => "{$user->name} gửi yêu cầu duyệt ngoại lệ {$target} của đơn {$sale->code}: \"{$reason}\"",
+                'link' => route('sales.show', $sale->id),
+                'icon' => 'fas fa-shield-alt',
+                'color' => 'red',
+            ]);
+        }
+
+        return back()->with('success', 'Đã gửi yêu cầu duyệt ngoại lệ cho BOD. Đơn sẽ được mở khóa khi BOD duyệt.');
+    }
+
+    /**
+     * BOD / người được ủy quyền từ chối yêu cầu duyệt ngoại lệ của Sales.
+     */
+    public function rejectPaymentExceptionRequest(Request $request, \App\Models\PaymentExceptionRequest $exceptionRequest)
+    {
+        $sale = $exceptionRequest->sale;
+        $schedule = $exceptionRequest->schedule;
+        if (!$sale->canApprovePaymentException(auth()->user(), $schedule)) {
+            return back()->with('error', 'Chỉ BOD hoặc người được BOD ủy quyền mới từ chối được yêu cầu duyệt ngoại lệ.');
+        }
+        if ($exceptionRequest->status !== \App\Models\PaymentExceptionRequest::STATUS_PENDING) {
+            return back()->with('error', 'Yêu cầu này đã được xử lý.');
+        }
+
+        $validated = $request->validate(['rejection_reason' => 'required|string|max:1000'], [
+            'rejection_reason.required' => 'Vui lòng nhập lý do từ chối để Sales biết.',
+        ]);
+
+        $target = $schedule ? 'đợt "' . $schedule->milestone_name . '"' : 'toàn đơn';
+        \App\Models\PaymentApprovalLog::create([
+            'schedule_id' => $schedule?->id,
+            'sale_id' => $sale->id,
+            'action' => 'bod_exception_rejected',
+            'old_value' => 'pending',
+            'new_value' => 'rejected',
+            'reason' => "Từ chối duyệt ngoại lệ {$target}. Lý do: {$validated['rejection_reason']}",
+            'performed_by' => auth()->id(),
+            'performed_at' => now(),
+        ]);
+
+        $this->closePaymentExceptionRequest($exceptionRequest, \App\Models\PaymentExceptionRequest::STATUS_REJECTED, $validated['rejection_reason']);
+
+        return back()->with('success', 'Đã từ chối yêu cầu duyệt ngoại lệ và báo cho Sales.');
+    }
+
+    /**
+     * Chốt yêu cầu (duyệt / từ chối) và báo cho người gửi + Sales phụ trách.
+     */
+    private function closePaymentExceptionRequest(\App\Models\PaymentExceptionRequest $exceptionRequest, string $status, ?string $note): void
+    {
+        $exceptionRequest->update([
+            'status' => $status,
+            'decided_by' => auth()->id(),
+            'decided_at' => now(),
+            'decision_note' => $note !== '' ? $note : null,
+        ]);
+
+        $sale = $exceptionRequest->sale;
+        $target = $exceptionRequest->schedule ? 'đợt "' . $exceptionRequest->schedule->milestone_name . '"' : 'toàn đơn';
+        $approved = $status === \App\Models\PaymentExceptionRequest::STATUS_APPROVED;
+        $recipients = array_unique(array_filter(array_map('intval', [$exceptionRequest->requested_by, $sale->user_id])));
+        foreach ($recipients as $userId) {
+            // Sales phụ trách đã có thông báo "được duyệt ngoại lệ" riêng
+            if ($userId === (int) auth()->id() || ($approved && $userId === (int) $sale->user_id)) {
+                continue;
+            }
+            \App\Models\Notification::create([
+                'user_id' => $userId,
+                'type' => 'payment_exception_request',
+                'title' => $approved ? "BOD đã duyệt ngoại lệ ({$sale->code})" : "BOD từ chối duyệt ngoại lệ ({$sale->code})",
+                'message' => ($approved ? "Yêu cầu duyệt ngoại lệ {$target} của đơn {$sale->code} đã được duyệt." : "Yêu cầu duyệt ngoại lệ {$target} của đơn {$sale->code} bị từ chối.")
+                    . ($note ? " Ghi chú: \"{$note}\"" : ''),
+                'link' => route('sales.show', $sale->id),
+                'icon' => $approved ? 'fas fa-check-circle' : 'fas fa-times-circle',
+                'color' => $approved ? 'green' : 'red',
+            ]);
+        }
     }
 
     /**
