@@ -2503,7 +2503,9 @@ class ProjectController extends Controller
     {
         $this->authorize('viewReport', Project::class);
 
-        $query = Project::with(['customer', 'vendor', 'manager', 'initialProcessedBy', 'vendorQuoteVersions']);
+        // Nạp sẵn dữ liệu bảng dùng cho từng dòng (lịch sử cập nhật, ghi chú, hàng bán) để không truy vấn lặp theo từng dự án
+        $query = Project::with(['customer', 'vendor', 'manager', 'initialProcessedBy', 'vendorQuoteVersions',
+            'statusUpdates', 'notes.user.roles', 'saleItems.product']);
 
         // Filters
         if ($request->filled('quarter')) {
@@ -2609,12 +2611,16 @@ class ProjectController extends Controller
             'cancelled_no_update' => $cancelledByNoUpdateCount,
         ];
 
+        // Cộng doanh thu / lợi nhuận / công nợ của đơn bán trong một truy vấn (cùng công thức total_revenue, profit, total_debt của Project)
+        $saleSums = \App\Models\Sale::whereIn('project_id', $projects->modelKeys())
+            ->selectRaw('COALESCE(SUM(total), 0) as revenue, COALESCE(SUM(margin), 0) as profit, COALESCE(SUM(debt_amount), 0) as debt')
+            ->first();
         $totals = [
             'budget' => $projects->sum('budget'),
-            'revenue' => $projects->sum(fn($p) => $p->total_revenue),
-            'cost' => $projects->sum(fn($p) => $p->total_cost),
-            'profit' => $projects->sum(fn($p) => $p->profit),
-            'debt' => $projects->sum(fn($p) => $p->total_debt),
+            'revenue' => (float) $saleSums->revenue,
+            'cost' => (float) $saleSums->revenue - (float) $saleSums->profit,
+            'profit' => (float) $saleSums->profit,
+            'debt' => (float) $saleSums->debt,
         ];
 
         $vendors = Supplier::orderBy('name')->get();
