@@ -707,7 +707,7 @@ class PurchaseOrderRequestController extends Controller
                 }
 
                 // Giá mua thực tế mặc định = Giá list * (1 - Discount / 100)
-                $unitPrice = round($warehousePrice * (1 - ($discountPercent / 100)), 4);
+                $unitPrice = round($warehousePrice * (1 - ($discountPercent / 100)), 2); // 2 số lẻ giống file PO của hãng
 
                 // Tạo Purchase Order Item
                 $itemTotal = round($itemData['quantity'] * $unitPrice, 2);
@@ -836,7 +836,7 @@ class PurchaseOrderRequestController extends Controller
                     $warehousePrice = (float) ($saleItem->usd_price ?? 0);
                     $discountPercent = (float) ($saleItem->discount_rate ?? 0);
                 }
-                $unitPrice = round($warehousePrice * (1 - ($discountPercent / 100)), 4);
+                $unitPrice = round($warehousePrice * (1 - ($discountPercent / 100)), 2); // 2 số lẻ giống file PO của hãng
                 $itemTotal = round($itemData['quantity'] * $unitPrice, 2);
 
                 $prSerials = [];

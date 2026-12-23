@@ -212,9 +212,11 @@ class PurchaseOrderController extends Controller
             'items.*.discount_percent' => 'nullable|numeric|min:0|max:100',
         ], [
             'code.unique' => 'Mã PO ":input" đã tồn tại, vui lòng nhập mã khác.',
-        ], [
+        ] + self::itemValidationMessages(), [
             'code' => 'Mã PO',
             'cpq_number' => 'CPQ đơn hàng',
+            'supplier_id' => 'Nhà cung cấp',
+            'order_date' => 'Ngày tạo',
         ]);
 
         // Chặn tạo PO cho đơn bán đang chờ BOD duyệt hủy / đã hủy
@@ -400,10 +402,13 @@ class PurchaseOrderController extends Controller
             'currency_id' => 'nullable|exists:currencies,id',
         ], [
             'code.unique' => 'Mã PO ":input" đã tồn tại, vui lòng nhập mã khác.',
-        ], [
+        ] + self::itemValidationMessages(), [
             'code' => 'Mã PO',
             'cpq_number' => 'CPQ đơn hàng',
             'sale_id' => 'Đơn hàng bán',
+            'order_date' => 'Ngày tạo',
+            'expected_delivery' => 'Ngày giao dự kiến',
+            'currency_id' => 'Tiền tệ',
         ]);
 
         // Dòng đang có được cập nhật tại chỗ (giữ trạng thái, SL đã nhận, license, serial, mã dòng
@@ -1797,6 +1802,38 @@ class PurchaseOrderController extends Controller
 
         return back()->with('success', 'Đã cập nhật thông tin theo dõi đơn hàng.');
     }
+    /**
+     * Thông báo lỗi dòng sản phẩm PO kèm số dòng (thay cho tên biến items.0.product_name).
+     */
+    private static function itemValidationMessages(): array
+    {
+        $qty = 'Dòng :position: Số lượng phải là số nguyên từ 1 trở lên.';
+        $price = 'Dòng :position: Giá mua phải là số không âm.';
+        $listPrice = 'Dòng :position: Giá list phải là số không âm.';
+        $discount = 'Dòng :position: Discount phải từ 0 đến 100%.';
+
+        return [
+            'items.required' => 'PO cần ít nhất 1 dòng sản phẩm.',
+            'items.min' => 'PO cần ít nhất 1 dòng sản phẩm.',
+            'items.*.product_name.required' => 'Dòng :position: chưa nhập Sản phẩm.',
+            'items.*.product_name.string' => 'Dòng :position: tên Sản phẩm không hợp lệ.',
+            'items.*.product_id.exists' => 'Dòng :position: sản phẩm đã chọn không còn trên hệ thống, vui lòng chọn lại.',
+            'items.*.sale_order_request_item_id.exists' => 'Dòng :position: yêu cầu đặt hàng gốc không còn trên hệ thống.',
+            'items.*.quantity.required' => $qty,
+            'items.*.quantity.integer' => $qty,
+            'items.*.quantity.min' => $qty,
+            'items.*.unit.max' => 'Dòng :position: Đơn vị tối đa 255 ký tự.',
+            'items.*.unit_price.required' => $price,
+            'items.*.unit_price.numeric' => $price,
+            'items.*.unit_price.min' => $price,
+            'items.*.warehouse_unit_price.numeric' => $listPrice,
+            'items.*.warehouse_unit_price.min' => $listPrice,
+            'items.*.discount_percent.numeric' => $discount,
+            'items.*.discount_percent.min' => $discount,
+            'items.*.discount_percent.max' => $discount,
+        ];
+    }
+
     /**
      * Get PR items for a specific vendor that haven't been fully ordered
      */

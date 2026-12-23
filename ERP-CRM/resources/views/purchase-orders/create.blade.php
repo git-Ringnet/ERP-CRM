@@ -64,7 +64,7 @@
                 <select name="supplier_id" id="supplierSelect" required class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg" {{ $quotation ? 'disabled' : '' }}>
                     <option value="">Tìm và chọn nhà cung cấp...</option>
                     @foreach($suppliers as $supplier)
-                        <option value="{{ $supplier->id }}" data-name="{{ $supplier->name }}" {{ ($quotation && $quotation->supplier_id == $supplier->id) ? 'selected' : '' }}>{{ $supplier->code }} - {{ $supplier->name }}</option>
+                        <option value="{{ $supplier->id }}" data-name="{{ $supplier->name }}" {{ (string) old('supplier_id', $quotation->supplier_id ?? '') === (string) $supplier->id ? 'selected' : '' }}>{{ $supplier->code }} - {{ $supplier->name }}</option>
                     @endforeach
                 </select>
                 @if($quotation)
@@ -105,11 +105,9 @@
             <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">Điều khoản thanh toán</label>
                 <select name="payment_terms" class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg">
-                    <option value="immediate">Thanh toán ngay</option>
-                    <option value="cod">COD - Thanh toán khi nhận hàng</option>
-                    <option value="net15">Net 15 - Thanh toán trong 15 ngày</option>
-                    <option value="net30" selected>Net 30 - Thanh toán trong 30 ngày</option>
-                    <option value="net45">Net 45 - Thanh toán trong 45 ngày</option>
+                    @foreach(['immediate' => 'Thanh toán ngay', 'cod' => 'COD - Thanh toán khi nhận hàng', 'net15' => 'Net 15 - Thanh toán trong 15 ngày', 'net30' => 'Net 30 - Thanh toán trong 30 ngày', 'net45' => 'Net 45 - Thanh toán trong 45 ngày'] as $termValue => $termLabel)
+                        <option value="{{ $termValue }}" @selected(old('payment_terms', 'net30') === $termValue)>{{ $termLabel }}</option>
+                    @endforeach
                 </select>
             </div>
             <div>
@@ -175,14 +173,33 @@
                 </div>
             </div>
             <div id="itemsContainer" class="space-y-3">
-                @if($quotation && $quotation->items->count() > 0)
-                    @foreach($quotation->items as $index => $item)
+                @php
+                    // Lưu bị lỗi: hiện lại đúng các dòng đã nhập thay vì dòng trống
+                    $oldItems = old('items');
+                    $formItems = is_array($oldItems) && count($oldItems) > 0
+                        ? collect($oldItems)->values()->map(fn ($i) => (object) [
+                            'product_name' => $i['product_name'] ?? '',
+                            'product_id' => $i['product_id'] ?? '',
+                            'sale_order_request_item_id' => $i['sale_order_request_item_id'] ?? '',
+                            'quantity' => $i['quantity'] ?? 1,
+                            'warehouse_unit_price' => is_numeric($i['warehouse_unit_price'] ?? null) ? (float) $i['warehouse_unit_price'] : 0,
+                            'discount_percent' => is_numeric($i['discount_percent'] ?? null) ? (float) $i['discount_percent'] : 0,
+                            'unit_price' => is_numeric($i['unit_price'] ?? null) ? (float) $i['unit_price'] : 0,
+                            'vat_percent' => $i['vat_percent'] ?? 8,
+                        ])
+                        : ($quotation ? $quotation->items : collect());
+                @endphp
+                @if($formItems->count() > 0)
+                    @foreach($formItems as $index => $item)
                     <div class="item-row grid grid-cols-12 gap-2 items-end p-3 bg-gray-50 rounded-lg border border-gray-200 relative">
                         <div class="col-span-2 relative product-autocomplete">
                             <label class="block text-xs font-medium text-gray-600 mb-1">Sản phẩm</label>
                             <input type="text" name="items[{{ $index }}][product_name]" value="{{ $item->product_name }}"
                                 class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 product-name-input" autocomplete="off" placeholder="Nhập tên sản phẩm...">
                             <input type="hidden" name="items[{{ $index }}][product_id]" value="{{ $item->product_id ?? '' }}" class="product-id">
+                            @if(!empty($item->sale_order_request_item_id))
+                                <input type="hidden" name="items[{{ $index }}][sale_order_request_item_id]" value="{{ $item->sale_order_request_item_id }}">
+                            @endif
                             <ul class="absolute z-50 w-full bg-white border border-gray-300 rounded-md shadow-lg max-h-60 overflow-y-auto hidden suggestions-list top-full left-0 mt-1"></ul>
                         </div>
                         <div class="col-span-1">
@@ -207,12 +224,12 @@
                         </div>
                         <div class="col-span-1">
                             <label class="block text-xs font-medium text-gray-600 mb-1">VAT %</label>
-                            <input type="number" name="items[{{ $index }}][vat_percent]" value="8" min="0" step="0.1"
+                            <input type="number" name="items[{{ $index }}][vat_percent]" value="{{ $item->vat_percent ?? 8 }}" min="0" step="0.1"
                                 class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-vat" onchange="calculateRow(this)">
                         </div>
                         <div class="col-span-2">
                             <label class="block text-xs font-medium text-gray-600 mb-1">Thành tiền</label>
-                            @php $totalVal = $item->quantity * $item->unit_price; @endphp
+                            @php $totalVal = round((is_numeric($item->quantity) ? (float) $item->quantity : 0) * (float) $item->unit_price, 2); @endphp
                             <input type="text" class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded bg-gray-100 item-total" readonly
                                 value="{{ floor($totalVal) == $totalVal ? number_format($totalVal, 0, '.', ',') : number_format($totalVal, 2, '.', ',') }}">
                         </div>
@@ -575,7 +592,14 @@ function setupProductAutocomplete(row) {
 
 document.querySelectorAll('.item-row').forEach(row => setupProductAutocomplete(row));
 
-let itemIndex = {{ $quotation ? $quotation->items->count() : 1 }};
+let itemIndex = {{ max(1, $formItems->count()) }};
+
+// Làm tròn tiền 2 số lẻ giống Excel (617.435 -> 617.44). toFixed/Math.round thường làm tròn sai
+// vì 882.05 * 0.7 trong máy là 617.43499999...
+function roundMoney(value) {
+    const n = Number(value) || 0;
+    return Number(Math.round(Number(n.toFixed(10) + 'e2')) + 'e-2');
+}
 
 function calculateRow(input) {
     const row = input.closest('.item-row');
@@ -610,20 +634,20 @@ function calculateRow(input) {
     if (input.classList.contains('item-discount')) {
         // Người dùng nhập Discount (%)
         if (listPrice > 0) {
-            price = listPrice * (1 - discount / 100);
+            price = roundMoney(listPrice * (1 - discount / 100));
             if (priceInput) priceInput.value = price % 1 === 0 ? price.toFixed(0) : price.toFixed(2);
         } else if (price > 0) {
             // Nếu chưa nhập giá list (đang là 0) nhưng đã nhập giá mua trước đó:
             // Tự động gán giá mua trước đó làm giá list và tính giá mua sau chiết khấu
             listPrice = price;
             if (listPriceInput) listPriceInput.value = listPrice % 1 === 0 ? listPrice.toFixed(0) : listPrice.toFixed(2);
-            price = listPrice * (1 - discount / 100);
+            price = roundMoney(listPrice * (1 - discount / 100));
             if (priceInput) priceInput.value = price % 1 === 0 ? price.toFixed(0) : price.toFixed(2);
         }
     } else if (input.classList.contains('item-list-price')) {
         // Người dùng nhập Giá list
         if (discount > 0) {
-            price = listPrice * (1 - discount / 100);
+            price = roundMoney(listPrice * (1 - discount / 100));
             if (priceInput) priceInput.value = price % 1 === 0 ? price.toFixed(0) : price.toFixed(2);
         } else if (price > 0 && listPrice >= price) {
             // Đã có giá mua và giá list >= giá mua, tự tính discount %
@@ -642,7 +666,7 @@ function calculateRow(input) {
     }
     
     const qty = parseNum(row.querySelector('.item-qty') ? row.querySelector('.item-qty').value : 1);
-    const itemTotal = Math.round((qty * price) * 100) / 100;
+    const itemTotal = roundMoney(qty * price);
     const itemTotalEl = row.querySelector('.item-total');
     if (itemTotalEl) {
         itemTotalEl.value = itemTotal.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: itemTotal % 1 === 0 ? 0 : 2 });
@@ -656,12 +680,12 @@ function calculateTotal() {
     document.querySelectorAll('.item-row').forEach(row => {
         const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
         const price = parseFloat(row.querySelector('.item-price').value) || 0;
-        subtotal += Math.round((qty * price) * 100) / 100;
+        subtotal += roundMoney(qty * price);
     });
 
     const discountInput = document.querySelector('input[name="discount_percent"]');
     const discountPercent = discountInput ? (parseFloat(discountInput.value) || 0) : 0;
-    const discountAmount = Math.round((subtotal * (discountPercent / 100)) * 100) / 100;
+    const discountAmount = roundMoney(subtotal * (discountPercent / 100));
     
     const afterDiscount = subtotal - discountAmount;
     
@@ -673,7 +697,7 @@ function calculateTotal() {
     
     const beforeVat = afterDiscount + shippingCost + otherCost;
 
-    const total = Math.round((afterDiscount + shippingCost + otherCost) * 100) / 100;
+    const total = roundMoney(afterDiscount + shippingCost + otherCost);
 
     const select = document.getElementById('currencySelect');
     const option = select ? poCurrencyOption() : null;
@@ -956,7 +980,7 @@ function addItemsToOrder(items) {
     items.forEach(item => {
         const listPriceRaw = isBase ? (item.list_price_vnd || 0) : (item.list_price_usd || 0);
         const discountRaw = Math.max(0, item.discount_percent || 0);
-        const defaultPriceRaw = listPriceRaw * (1 - discountRaw / 100);
+        const defaultPriceRaw = roundMoney(listPriceRaw * (1 - discountRaw / 100));
         
         const listPrice = listPriceRaw % 1 === 0 ? listPriceRaw.toFixed(0) : listPriceRaw.toFixed(2);
         const discount = discountRaw % 1 === 0 ? discountRaw.toFixed(0) : discountRaw.toFixed(2);
@@ -1021,6 +1045,7 @@ function addItemsToOrder(items) {
     calculateTotal();
 }
 </script>
+@include('purchase-orders.partials.item-validation-script')
 @include('purchase-orders.partials.code-check-script', ['ignoreId' => null])
 @endpush
 @endsection

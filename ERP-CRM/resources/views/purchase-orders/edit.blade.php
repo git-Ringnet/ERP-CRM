@@ -14,7 +14,7 @@
         </a>
     </div>
     
-    <form action="{{ route('purchase-orders.update', $purchaseOrder) }}" method="POST" class="p-4">
+    <form action="{{ route('purchase-orders.update', $purchaseOrder) }}" method="POST" id="orderForm" class="p-4">
         @csrf
         @method('PUT')
         
@@ -156,7 +156,28 @@
                 </button>
             </div>
             <div id="itemsContainer" class="space-y-3">
-                @foreach($purchaseOrder->items as $index => $item)
+                @php
+                    // Lưu bị lỗi: hiện lại đúng các dòng đã sửa thay vì dữ liệu cũ của PO
+                    $oldItems = old('items');
+                    $formItems = is_array($oldItems) && count($oldItems) > 0
+                        ? collect($oldItems)->values()->map(function ($i) {
+                            $qty = is_numeric($i['quantity'] ?? null) ? (float) $i['quantity'] : 0;
+                            $unitPrice = is_numeric($i['unit_price'] ?? null) ? (float) $i['unit_price'] : 0;
+                            return (object) [
+                                'id' => $i['id'] ?? '',
+                                'product_name' => $i['product_name'] ?? '',
+                                'product_id' => $i['product_id'] ?? '',
+                                'sale_order_request_item_id' => $i['sale_order_request_item_id'] ?? '',
+                                'quantity' => $i['quantity'] ?? 1,
+                                'warehouse_unit_price' => is_numeric($i['warehouse_unit_price'] ?? null) ? (float) $i['warehouse_unit_price'] : 0,
+                                'discount_percent' => is_numeric($i['discount_percent'] ?? null) ? (float) $i['discount_percent'] : 0,
+                                'unit_price' => $unitPrice,
+                                'total' => round($qty * $unitPrice, 2),
+                            ];
+                        })
+                        : $purchaseOrder->items;
+                @endphp
+                @foreach($formItems as $index => $item)
                 <div class="item-row grid grid-cols-12 gap-2 items-end p-3 bg-gray-50 rounded-lg border border-gray-200 relative">
                     <div class="col-span-2 relative product-autocomplete">
                         <label class="block text-xs font-medium text-gray-600 mb-1">Sản phẩm</label>
@@ -384,7 +405,14 @@ function setupProductAutocomplete(row) {
 
 document.querySelectorAll('.item-row').forEach(row => setupProductAutocomplete(row));
 
-let itemIndex = {{ $purchaseOrder->items->count() }};
+let itemIndex = {{ max(1, $formItems->count()) }};
+
+// Làm tròn tiền 2 số lẻ giống Excel (617.435 -> 617.44). toFixed/Math.round thường làm tròn sai
+// vì 882.05 * 0.7 trong máy là 617.43499999...
+function roundMoney(value) {
+    const n = Number(value) || 0;
+    return Number(Math.round(Number(n.toFixed(10) + 'e2')) + 'e-2');
+}
 
 function calculateRow(input) {
     const row = input.closest('.item-row');
@@ -413,7 +441,7 @@ function calculateRow(input) {
     
     // If the change came from list price or discount, calculate price
     if (input.classList.contains('item-list-price') || input.classList.contains('item-discount')) {
-        price = listPrice * (1 - discount / 100);
+        price = roundMoney(listPrice * (1 - discount / 100));
         priceInput.value = price % 1 === 0 ? price.toFixed(0) : price.toFixed(2);
     } else if (input.classList.contains('item-price')) {
         // If price is edited directly, recalculate discount percent based on list price
@@ -424,7 +452,7 @@ function calculateRow(input) {
     }
     
     const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
-    const itemTotal = Math.round((qty * price) * 100) / 100;
+    const itemTotal = roundMoney(qty * price);
     row.querySelector('.item-total').value = itemTotal.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: itemTotal % 1 === 0 ? 0 : 2 });
     
     // Add logic to calculate VND
@@ -445,7 +473,7 @@ function calculateTotal() {
         const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
         const priceStr = String(row.querySelector('.item-price').value).replace(/\s+/g, '').replace(',', '.');
         const price = parseFloat(priceStr) || 0;
-        subtotal += Math.round((qty * price) * 100) / 100;
+        subtotal += roundMoney(qty * price);
     });
 
     const parseVal = (sel) => {
@@ -455,7 +483,7 @@ function calculateTotal() {
     };
 
     const discountPercent = parseVal('input[name="discount_percent"]');
-    const discountAmount = Math.round((subtotal * (discountPercent / 100)) * 100) / 100;
+    const discountAmount = roundMoney(subtotal * (discountPercent / 100));
     
     const afterDiscount = subtotal - discountAmount;
     
@@ -464,7 +492,7 @@ function calculateTotal() {
     
     const beforeVat = afterDiscount + shippingCost + otherCost;
 
-    const total = Math.round((beforeVat) * 100) / 100;
+    const total = roundMoney(beforeVat);
 
     const select = document.getElementById('currencySelect');
     const option = select ? poCurrencyOption() : null;
@@ -613,6 +641,7 @@ function updateRemoveButtons() {
     });
 }
 </script>
+@include('purchase-orders.partials.item-validation-script')
 @include('purchase-orders.partials.code-check-script', ['ignoreId' => $purchaseOrder->id])
 @endpush
 @endsection
