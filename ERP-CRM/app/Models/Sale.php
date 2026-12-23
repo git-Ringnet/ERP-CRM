@@ -717,7 +717,14 @@ class Sale extends Model
             if (!$triggerDate) {
                 // Chưa tới mốc (VD: chưa giao hàng / chưa xuất HĐ / P&L bị mở lại để sửa)
                 if ($schedule->due_date && $schedule->due_base === 'contract_date') {
-                    $schedule->update(['due_date' => null, 'trigger_date' => null]);
+                    $schedule->update([
+                        'due_date' => null,
+                        'trigger_date' => null,
+                        // Không còn hạn thì không còn "Quá hạn"
+                        'status' => $schedule->status === 'overdue'
+                            ? ((float) $schedule->paid_amount > 0 ? 'partially_paid' : 'pending')
+                            : $schedule->status,
+                    ]);
                 }
                 continue;
             }
