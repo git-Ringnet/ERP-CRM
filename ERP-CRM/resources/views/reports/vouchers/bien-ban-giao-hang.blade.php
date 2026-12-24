@@ -20,6 +20,10 @@
         .toolbar .save { background: #059669; color: #fff; }
         .toolbar .status { margin-left: auto; color: #d1d5db; font-size: 12px; }
         .toolbar .status.dirty { color: #fbbf24; font-weight: 600; }
+        .toolbar .save:disabled { opacity: .7; cursor: wait; }
+        .toast { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 12px 22px; border-radius: 6px; background: #059669; color: #fff; font: 600 15px Arial, sans-serif; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); opacity: 0; pointer-events: none; transition: opacity .2s; }
+        .toast.show { opacity: 1; }
+        .toast.error { background: #dc2626; }
         .sheet { width: 21cm; min-height: 29.7cm; box-sizing: border-box; margin: 16px auto; padding: 1.2cm 1.5cm; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
         .sheet [contenteditable]:hover { outline: 1px dashed #93c5fd; }
         .sheet [contenteditable]:focus { outline: 1px solid #2563eb; background: #eff6ff; }
@@ -49,7 +53,7 @@
         .signatures .dots { margin-top: 90px; }
         @media print {
             body { background: #fff; }
-            .toolbar { display: none; }
+            .toolbar, .toast { display: none; }
             .sheet { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
             .sheet [contenteditable]:hover, .sheet [contenteditable]:focus { outline: none; background: none; }
         }
@@ -58,7 +62,7 @@
 <body>
     <div class="toolbar">
         <button class="primary" type="button" onclick="printDeliveryNote()">In biên bản</button>
-        <button class="save" type="button" onclick="saveDeliveryNote()">Lưu biên bản</button>
+        <button class="save" id="deliveryNoteSaveBtn" type="button" onclick="saveDeliveryNote()">Lưu biên bản</button>
         <button class="secondary" type="button" onclick="undoDeliveryNoteEdits()">Hoàn tác chỉnh sửa</button>
         <button class="secondary" type="button" onclick="resetDeliveryNote()" title="Bỏ bản đã lưu, lấy lại nội dung theo dữ liệu phiếu xuất">Lấy lại mẫu gốc</button>
         <span>Bấm vào nội dung để sửa trực tiếp. Bản đã lưu (hoặc đã in) sẽ được mở lại cho lần in sau của phiếu này.</span>
@@ -70,6 +74,8 @@
             @endif
         </span>
     </div>
+
+    <div class="toast" id="deliveryNoteToast" role="status"></div>
 
     <div class="sheet" id="deliveryNoteSheet">
     @if($savedHtml)
@@ -176,7 +182,18 @@
         const statusEl = document.getElementById('deliveryNoteStatus');
         const saveUrl = @js(route('exports.delivery-note.save', $export));
         const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        const saveBtn = document.getElementById('deliveryNoteSaveBtn');
+        const toastEl = document.getElementById('deliveryNoteToast');
         let dirty = false;
+        let toastTimer;
+
+        function showToast(message, isError = false) {
+            clearTimeout(toastTimer);
+            toastEl.textContent = message;
+            toastEl.classList.toggle('error', isError);
+            toastEl.classList.add('show');
+            toastTimer = setTimeout(() => toastEl.classList.remove('show'), isError ? 8000 : 3000);
+        }
 
         (function () {
             // Người liên hệ Bên B: nhớ trên máy cho các phiếu chưa có bản lưu
@@ -201,6 +218,8 @@
         });
 
         async function saveDeliveryNote(silent = false) {
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Đang lưu...';
             try {
                 const res = await fetch(saveUrl, {
                     method: 'POST',
@@ -212,10 +231,14 @@
                 dirty = false;
                 statusEl.textContent = data.message;
                 statusEl.classList.remove('dirty');
+                if (!silent) showToast('✓ ' + data.message);
                 return true;
             } catch (err) {
-                if (!silent) alert('Không lưu được biên bản: ' + err.message);
+                if (!silent) showToast('Không lưu được biên bản: ' + err.message, true);
                 return false;
+            } finally {
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Lưu biên bản';
             }
         }
 
