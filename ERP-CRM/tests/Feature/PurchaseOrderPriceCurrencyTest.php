@@ -232,4 +232,48 @@ class PurchaseOrderPriceCurrencyTest extends TestCase
         $this->getJson(route('api.exchange-rate', ['config' => 1, 'currency_id' => $this->usd->id, 'date' => '2027-01-05']))
             ->assertOk()->assertJson(['rate' => 26000, 'source' => 'previous_period']);
     }
+
+    public function test_submit_and_approve_keep_order_date_and_rate_of_creation(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow('2026-12-18 09:00:00');
+        $usd = $this->storePo('PO-DRAFT', 'USD', '2026-12-18', 100);
+        $vnd = $this->storePo('PO-DRAFT-VND', 'VND', '2026-12-18', 2600000);
+
+        // Tuần sau mới gửi duyệt và duyệt, tỷ giá tuần đó là 26.000: PO vẫn giữ ngày và tỷ giá lúc tạo
+        \Illuminate\Support\Carbon::setTestNow('2026-12-22 09:00:00');
+        foreach ([$usd, $vnd] as $po) {
+            $this->post(route('purchase-orders.submit-approval', $po));
+            $this->assertSame('pending_approval', $po->refresh()->status);
+            $this->post(route('purchase-orders.approve', $po));
+            $this->assertSame('approved', $po->refresh()->status);
+            $this->assertSame('2026-12-18', $po->order_date->toDateString());
+            $this->assertEquals(25000, (float) $po->usd_rate);
+        }
+        $this->assertEquals(2500000, (float) $usd->total);
+        $this->assertEquals(2600000, (float) $vnd->total);
+        \Illuminate\Support\Carbon::setTestNow();
+    }
+
+    public function test_ledger_lists_costs_so_rows_add_up_to_po_total(): void
+    {
+        $this->post(route('purchase-orders.store'), [
+            'code' => 'PO-COST', 'supplier_id' => $this->supplier->id, 'order_date' => '2026-12-22', 'price_currency' => 'USD',
+            'discount_percent' => 10, 'shipping_cost' => 30, 'other_cost' => 100,
+            'items' => [['product_name' => 'License', 'quantity' => 2, 'unit_price' => 600]],
+        ])->assertSessionHasNoErrors();
+        $plain = $this->storePo('PO-PLAIN', 'USD', '2026-12-22', 100);
+        PurchaseOrder::query()->update(['status' => 'approved']);
+
+        $rows = collect((new \App\Exports\PurchaseOrderLedgerExport('2026-12-01', '2026-12-31'))->data()['sheets'][0]['rows'])->whereNotNull('values');
+        $this->assertSame(['License', 'Chiết khấu (10%)', 'Phí vận chuyển', 'Chi phí khác', 'License'], $rows->pluck('values.I')->values()->all());
+        $expected = PurchaseOrder::sum('total_foreign');
+        $this->assertEquals(1310, (float) $expected);
+        $this->assertEquals($expected, $rows->sum('values.P'));
+
+        $sheet = (new \App\Exports\PurchaseOrderLedgerExport('2026-12-01', '2026-12-31'))->build()->getSheet(0);
+        $this->assertEquals(-120, $sheet->getCell('P7')->getValue());
+
+        $this->get(route('purchase-reports.po-ledger', ['date_from' => '2026-12-01', 'date_to' => '2026-12-31']))
+            ->assertOk()->assertSee('Bitdefender (2)')->assertSee('-$120.00')->assertSee('Chi phí khác');
+    }
 }

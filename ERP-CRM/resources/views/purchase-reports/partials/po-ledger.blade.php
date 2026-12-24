@@ -13,14 +13,14 @@
             return '-';
         }
 
-        return $isVnd ? number_format($value) . ' ₫' : '$' . number_format($value, 2);
+        return ($value < 0 ? '-' : '') . ($isVnd ? number_format(abs($value)) . ' ₫' : '$' . number_format(abs($value), 2));
     };
 @endphp
 
 <div class="flex flex-wrap gap-1.5 mb-3">
     @foreach($sheets as $i => $sheet)
         <button type="button" class="po-ledger-btn {{ $i === 0 ? 'is-active' : '' }}" data-ledger-sheet="{{ $i }}">
-            {{ $sheet['title'] }} ({{ collect($sheet['rows'])->whereNotNull('values')->count() }})
+            {{ $sheet['title'] }} ({{ collect($sheet['rows'])->whereNotNull('values')->where('is_cost', '!=', true)->count() }})
         </button>
     @endforeach
     <button type="button" class="po-ledger-btn" data-ledger-sheet="note">Note ({{ count($notes) }})</button>
@@ -43,7 +43,7 @@
                         @if(isset($row['quarter']))
                             <tr class="excel-group-row"><td colspan="{{ count(Ledger::HEADERS) }}"><span>{{ $row['quarter'] }}</span></td></tr>
                         @else
-                            <tr>
+                            <tr @class(['italic text-gray-600' => !empty($row['is_cost'])])>
                                 @foreach(Ledger::HEADERS as $col => $header)
                                     @php
                                         $value = $row['values'][$col];

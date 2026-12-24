@@ -75,7 +75,7 @@
             // Đổi ngày hoặc đổi loại tiền thì khi lưu phần mềm lấy lại tỷ giá, nên không hiện tỷ giá đã chốt
             if (lockedRate && date === lockedDate && select.value === lockedCurrency) {
                 rateInput.value = lockedRate;
-                info.textContent = `1 USD = ${fmtRate(lockedRate)}đ (đã chốt theo ngày tạo PO ${fmtDate(lockedDate)})`;
+                info.textContent = `1 USD = ${fmtRate(lockedRate)}đ (đã chốt lúc tạo PO)`;
                 return lockedRate;
             }
             if (!usdId) { info.textContent = 'Chưa có loại tiền USD trong danh mục tiền tệ.'; return null; }

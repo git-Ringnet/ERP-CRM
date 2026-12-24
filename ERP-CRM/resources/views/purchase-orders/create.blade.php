@@ -1020,6 +1020,7 @@ function addItemsToOrder(items) {
     calculateTotal();
 }
 </script>
+@include('purchase-orders.partials.money-input')
 @include('purchase-orders.partials.item-validation-script')
 @include('purchase-orders.partials.code-check-script', ['ignoreId' => null])
 @endpush

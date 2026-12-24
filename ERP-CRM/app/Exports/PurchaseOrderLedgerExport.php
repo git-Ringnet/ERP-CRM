@@ -303,9 +303,39 @@ class PurchaseOrderLedgerExport
                     'fully_stocked' => $receivedMark === '✓',
                 ];
             }
+
+            foreach ($this->costLines($po) as [$label, $amount]) {
+                $rows[] = [
+                    'po_id' => $po->id,
+                    'values' => ['G' => $po->code, 'H' => $date?->copy()->startOfDay(), 'I' => $label, 'P' => $amount]
+                        + array_fill_keys(array_keys(self::HEADERS), null),
+                    'is_vnd' => $poIsVnd,
+                    'fully_stocked' => false,
+                    'is_cost' => true,
+                ];
+            }
         }
 
         return $rows;
+    }
+
+    /**
+     * Chiết khấu, phí vận chuyển, chi phí khác tính trên cả PO: thêm thành dòng riêng để cộng cột Thành Tiền
+     * ra đúng tổng PO (chưa VAT). Đang lọc theo sản phẩm thì bảng chỉ có một phần PO nên không thêm.
+     */
+    private function costLines(PurchaseOrder $po): array
+    {
+        if ($this->productIds) {
+            return [];
+        }
+
+        $discount = (float) $po->discount_percent;
+
+        return array_values(array_filter([
+            ['Chiết khấu' . ($discount ? ' (' . $this->num($discount) . '%)' : ''), -1 * (float) $po->discount_amount],
+            ['Phí vận chuyển', (float) $po->shipping_cost],
+            ['Chi phí khác', (float) $po->other_cost],
+        ], fn ($line) => round($line[1], 2) != 0));
     }
 
     private function fillVendorSheet(Worksheet $sheet, string $heading, array $rows): void
@@ -358,6 +388,9 @@ class PurchaseOrderLedgerExport
             $sheet->getStyle("O{$row}:P{$row}")->getNumberFormat()->setFormatCode($money);
             $sheet->getStyle("N{$row}")->getNumberFormat()->setFormatCode('0.00%');
             $sheet->getStyle("H{$row}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');
+            if (!empty($line['is_cost'])) {
+                $sheet->getStyle("G{$row}:P{$row}")->getFont()->setItalic(true);
+            }
             if ($line['fully_stocked']) {
                 $sheet->getStyle("E{$row}")->getFont()->setBold(true)->getColor()->setRGB('15803D');
             }

@@ -634,6 +634,7 @@ function updateRemoveButtons() {
     });
 }
 </script>
+@include('purchase-orders.partials.money-input')
 @include('purchase-orders.partials.item-validation-script')
 @include('purchase-orders.partials.code-check-script', ['ignoreId' => $purchaseOrder->id])
 @endpush

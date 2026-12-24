@@ -600,9 +600,9 @@ class PurchaseOrderController extends Controller
             return back()->with('error', $blockedMsg);
         }
 
+        // Giữ nguyên ngày PO và tỷ giá đã chốt lúc tạo, không đổi theo ngày gửi duyệt
         $purchaseOrder->update([
             'status' => 'pending_approval',
-            'order_date' => now(),
         ]);
         $purchaseOrder->created_at = now();
         $purchaseOrder->save();

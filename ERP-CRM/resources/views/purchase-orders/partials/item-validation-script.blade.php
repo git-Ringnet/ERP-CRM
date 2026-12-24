@@ -19,6 +19,7 @@
 
     function markError(el, hasError) {
         if (!el) return;
+        el = el.moneyDisplay || el; // ô giá: báo lỗi ở ô hiển thị (partials/money-input)
         el.classList.toggle('border-red-500', hasError);
         el.classList.toggle('ring-1', hasError);
         el.classList.toggle('ring-red-400', hasError);
@@ -30,7 +31,7 @@
         const fail = (el, message) => {
             errors.push(message);
             markError(el, true);
-            if (!firstInvalid && el) firstInvalid = el;
+            if (!firstInvalid && el) firstInvalid = el.moneyDisplay || el;
         };
 
         const supplier = document.getElementById('supplierSelect');

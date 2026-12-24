@@ -961,7 +961,8 @@ class PurchaseOrderRequestController extends Controller
                 }
             }
 
-            // Cập nhật thông tin và đổi trạng thái sang pending_approval (chờ duyệt)
+            // Cập nhật thông tin và đổi trạng thái sang pending_approval (chờ duyệt);
+            // ngày PO và tỷ giá giữ nguyên như lúc tạo đơn nháp
             $prItemsForQuote = $po->items->map(fn ($it) => $it->saleOrderRequestItem)->filter();
             $updateData = [
                 'cpq_number' => $validated['cpq_number'],
@@ -971,7 +972,6 @@ class PurchaseOrderRequestController extends Controller
                     : $po->tradeup_id,
                 'note' => $validated['note'] ?: $po->note,
                 'status' => 'pending_approval',
-                'order_date' => now(), // Đặt ngày đặt hàng thực tế khi xác nhận
             ];
             if (!empty($validated['payment_terms'])) {
                 $updateData['payment_terms'] = $validated['payment_terms'];
