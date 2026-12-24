@@ -127,6 +127,17 @@ class SaleOrderRequestItem extends Model
         return $dates->isNotEmpty() ? $dates->min() : $this->exp_date;
     }
 
+    /**
+     * Dòng có tên gõ tay (VD Coterm "COTERM UTP FG-30E FROM ... TO ..."), không phải mã hàng chuẩn của hãng:
+     * PO Team được sửa nội dung tại Gom đơn. Mã chuẩn thì phải trả về Sales vì đổi mã là đổi sản phẩm.
+     */
+    public function hasFreeTextName(): bool
+    {
+        return !$this->product
+            || preg_match('/\s/u', trim((string) $this->product->code)) === 1
+            || $this->saleItem?->deal_item_type === 'coterm_invalid_sku';
+    }
+
     public function saleItem(): BelongsTo
     {
         return $this->belongsTo(SaleItem::class, 'sale_item_id');

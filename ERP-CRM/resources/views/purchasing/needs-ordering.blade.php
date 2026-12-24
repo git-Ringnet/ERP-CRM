@@ -421,6 +421,12 @@
                                                                                 @if(!empty($product['unit']))
                                                                                     <span class="text-gray-400 font-normal text-[9px]">({{ $product['unit'] }})</span>
                                                                                 @endif
+                                                                                @if($canEditEu && !empty($product['can_edit_name']))
+                                                                                    <button type="button" @click.stop onclick="event.stopPropagation(); openEditItemNameModal({{ $product['id'] }}, @js($product['part_number']))"
+                                                                                        class="ml-1 text-blue-500 hover:text-blue-700" title="Sửa nội dung sản phẩm (đồng bộ về đơn hàng)">
+                                                                                        <i class="fas fa-pen text-[10px]"></i>
+                                                                                    </button>
+                                                                                @endif
                                                                             </td>
                                                                             <td class="border-r border-gray-200 p-2 text-center">
                                                                                 {!! \App\Models\SaleItem::getDealItemTypeBadgeHtml($product['deal_item_type'] ?? null) !!}
@@ -850,6 +856,12 @@
                                                                             @if(!empty($product['unit']))
                                                                                 <span class="text-gray-400 font-normal text-[9px]">({{ $product['unit'] }})</span>
                                                                             @endif
+                                                                            @if($canEditEu && !empty($product['can_edit_name']))
+                                                                                <button type="button" @click.stop onclick="event.stopPropagation(); openEditItemNameModal({{ $product['id'] }}, @js($product['part_number']))"
+                                                                                    class="ml-1 text-blue-500 hover:text-blue-700" title="Sửa nội dung sản phẩm (đồng bộ về đơn hàng)">
+                                                                                    <i class="fas fa-pen text-[10px]"></i>
+                                                                                </button>
+                                                                            @endif
                                                                         </td>
                                                                         <td class="border-r border-gray-200 p-2 text-center">
                                                                             {!! \App\Models\SaleItem::getDealItemTypeBadgeHtml($product['deal_item_type'] ?? null) !!}
@@ -1182,6 +1194,12 @@
                                                                             @endif
                                                                             @if(!empty($product['unit']))
                                                                                 <span class="text-gray-400 font-normal text-[9px]">({{ $product['unit'] }})</span>
+                                                                            @endif
+                                                                            @if($canEditEu && !empty($product['can_edit_name']))
+                                                                                <button type="button" @click.stop onclick="event.stopPropagation(); openEditItemNameModal({{ $product['id'] }}, @js($product['part_number']))"
+                                                                                    class="ml-1 text-blue-500 hover:text-blue-700" title="Sửa nội dung sản phẩm (đồng bộ về đơn hàng)">
+                                                                                    <i class="fas fa-pen text-[10px]"></i>
+                                                                                </button>
                                                                             @endif
                                                                         </td>
                                                                         <td class="border-r border-gray-200 p-2 text-center">
@@ -2976,6 +2994,38 @@
                     form.action = @js(route('purchase-requests.update-eu', ['id' => '__ID__'])).replace('__ID__', prId);
                     const fields = { _token: @js(csrf_token()), ...r.value };
                     Object.entries(fields).forEach(([k, val]) => {
+                        const input = document.createElement('input');
+                        input.type = 'hidden'; input.name = k; input.value = val;
+                        form.appendChild(input);
+                    });
+                    document.body.appendChild(form);
+                    form.submit();
+                });
+            }
+
+            // Sửa nội dung sản phẩm gõ tay (Coterm...) tại Gom đơn, đồng bộ về dòng đơn bán
+            function openEditItemNameModal(itemId, name) {
+                Swal.fire({
+                    title: 'Sửa nội dung sản phẩm',
+                    html: '<p class="text-xs text-gray-500 mb-2">Nội dung mới được đồng bộ về Đơn hàng bán và Sales phụ trách sẽ nhận thông báo. S/N và ngày Exp không đổi theo.</p>'
+                        + '<textarea id="item_f_name" class="swal2-textarea" maxlength="191" rows="4"></textarea>',
+                    didOpen: () => { const el = document.getElementById('item_f_name'); el.value = name; el.focus(); },
+                    showCancelButton: true,
+                    confirmButtonText: 'Lưu & đồng bộ',
+                    cancelButtonText: 'Hủy',
+                    confirmButtonColor: '#2563eb',
+                    preConfirm: () => {
+                        const v = document.getElementById('item_f_name').value.replace(/\s+/g, ' ').trim();
+                        if (!v) { Swal.showValidationMessage('Vui lòng nhập nội dung sản phẩm'); return false; }
+                        if (v === name) { Swal.showValidationMessage('Nội dung chưa thay đổi'); return false; }
+                        return v;
+                    }
+                }).then((r) => {
+                    if (!r.isConfirmed) return;
+                    const form = document.createElement('form');
+                    form.method = 'POST';
+                    form.action = @js(route('purchase-requests.items.update-name', ['itemId' => '__ID__'])).replace('__ID__', itemId);
+                    Object.entries({ _token: @js(csrf_token()), part_number: r.value }).forEach(([k, val]) => {
                         const input = document.createElement('input');
                         input.type = 'hidden'; input.name = k; input.value = val;
                         form.appendChild(input);

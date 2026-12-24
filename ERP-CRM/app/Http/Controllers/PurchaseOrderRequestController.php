@@ -269,6 +269,139 @@ class PurchaseOrderRequestController extends Controller
         return back()->with('success', 'Đã cập nhật thông tin EU và đồng bộ về Đơn hàng bán / Yêu cầu đặt hàng.');
     }
 
+    /**
+     * PO Team sửa nội dung (tên gõ tay) của dòng sản phẩm tại Gom đơn, đồng bộ về dòng đơn bán và báo Sales.
+     * Chỉ dòng tên gõ tay (Coterm...), chưa lên PO và đơn chưa có yêu cầu xuất hóa đơn.
+     */
+    public function updateItemName(Request $request, $itemId)
+    {
+        $user = auth()->user();
+        if (!$user->hasAnyRole(['super_admin', 'admin', 'purchase_manager', 'purchase_staff', 'order_management'])
+            && !in_array($user->department, ['PO', 'PO Team'], true)) {
+            abort(403, 'Chỉ PO Team được sửa nội dung sản phẩm tại Đặt hàng.');
+        }
+
+        $validated = $request->validate(
+            ['part_number' => 'required|string|max:191'],
+            [],
+            ['part_number' => 'Nội dung sản phẩm']
+        );
+        $newName = trim((string) preg_replace('/\s+/u', ' ', $validated['part_number']));
+
+        $error = DB::transaction(function () use ($itemId, $newName, $user) {
+            $item = SaleOrderRequestItem::with(['saleItem', 'product', 'saleOrderRequest.sale'])->lockForUpdate()->findOrFail($itemId);
+            $sale = $item->saleOrderRequest?->sale;
+            $saleItem = $item->saleItem;
+            $oldName = trim((string) $item->part_number);
+
+            if ($newName === $oldName) {
+                return 'Nội dung sản phẩm chưa thay đổi.';
+            }
+            if ($item->is_cancelled) {
+                return 'Sản phẩm này đã bị hủy, không thể sửa nội dung.';
+            }
+            if (!$item->hasFreeTextName()) {
+                return "{$oldName} là mã hàng chuẩn, không sửa nội dung tại đây được. Vui lòng hoàn trả về Sales để đổi sản phẩm.";
+            }
+
+            // Mọi dòng yêu cầu còn hiệu lực của cùng dòng đơn bán phải cùng nội dung
+            $requestItems = $saleItem
+                ? SaleOrderRequestItem::where('sale_item_id', $saleItem->id)->where('is_cancelled', false)->get()
+                : collect([$item]);
+            if ($requestItems->contains(fn ($i) => $i->ordered_quantity_total > 0)) {
+                return 'Sản phẩm đã lên PO, không thể sửa nội dung tại Gom đơn.';
+            }
+            if ($sale && $sale->invoiceRequests()->exists()) {
+                return "Đơn {$sale->code} đã có yêu cầu xuất hóa đơn, không thể sửa nội dung sản phẩm.";
+            }
+
+            $productId = $this->productIdForRenamedItem($item, $requestItems->modelKeys(), $newName);
+            foreach ($requestItems as $requestItem) {
+                $requestItem->update(['part_number' => $newName, 'product_id' => $productId]);
+            }
+
+            if ($saleItem) {
+                // Tên trên đơn bán có thể kèm ghi chú thêm (VD danh sách S/N): chỉ thay phần nội dung cũ
+                $swap = function (?string $text) use ($oldName, $newName) {
+                    $replaced = preg_replace_callback('/' . preg_quote($oldName, '/') . '/iu', fn () => $newName, (string) $text, -1, $count);
+
+                    return $count > 0 ? $replaced : null;
+                };
+                $customFields = $saleItem->custom_fields;
+                if (!empty($customFields['invoice_description']) && ($description = $swap($customFields['invoice_description']))) {
+                    $customFields['invoice_description'] = $description;
+                }
+                $saleItem->update([
+                    'product_name' => $swap($saleItem->product_name) ?? $newName,
+                    'product_id' => $productId,
+                    'custom_fields' => $customFields,
+                ]);
+            }
+
+            if ($sale) {
+                app(\App\Services\ActivityLogService::class)->log('updated', $sale, [
+                    'old' => ['product_name' => $oldName],
+                    'new' => ['product_name' => $newName],
+                    'changes' => ['product_name' => ['old' => $oldName, 'new' => $newName]],
+                ], "PO Team sửa nội dung sản phẩm trên đơn {$sale->code}: \"{$oldName}\" → \"{$newName}\"");
+
+                foreach ($sale->salesRecipientIds($user->id) as $userId) {
+                    Notification::create([
+                        'user_id' => $userId,
+                        'type' => 'order_request_item_renamed',
+                        'title' => 'PO Team đã sửa nội dung sản phẩm',
+                        'message' => "{$user->name} đã sửa sản phẩm trên đơn {$sale->code}: \"{$oldName}\" → \"{$newName}\". Đơn hàng bán đã được cập nhật theo.",
+                        'link' => route('sales.show', $sale->id),
+                        'icon' => 'fas fa-edit',
+                        'color' => 'blue',
+                    ]);
+                }
+            }
+
+            return null;
+        });
+
+        return $error
+            ? back()->with('error', $error)
+            : back()->with('success', 'Đã cập nhật nội dung sản phẩm và đồng bộ về Đơn hàng bán.');
+    }
+
+    /**
+     * Sản phẩm danh mục cho nội dung mới: đã có mã trùng thì dùng lại; mã gõ tay chỉ dòng này dùng thì đổi tên tại chỗ;
+     * còn lại (đơn khác / kho / PO khác đang dùng) tạo mã mới để không đổi tên hàng của nơi khác.
+     */
+    private function productIdForRenamedItem(SaleOrderRequestItem $item, array $requestItemIds, string $newName): int
+    {
+        $product = $item->product;
+        $existing = \App\Models\Product::where('code', mb_strtoupper($newName))->first();
+        if ($existing && $existing->id !== $product?->id) {
+            return $existing->id;
+        }
+
+        $isFreeTextCode = $product && preg_match('/\s/u', trim((string) $product->code)) === 1;
+        if ($isFreeTextCode) {
+            $usedElsewhere = SaleOrderRequestItem::where('product_id', $product->id)->whereNotIn('id', $requestItemIds)->exists()
+                || \App\Models\SaleItem::where('product_id', $product->id)->when($item->sale_item_id, fn ($q, $id) => $q->where('id', '!=', $id))->exists();
+            foreach (['purchase_order_items', 'product_items', 'inventories', 'import_items', 'export_items', 'ticket_items', 'transfer_items',
+                'quotation_items', 'supplier_quotation_items', 'price_list_items', 'purchase_request_items', 'shipping_allocation_items', 'damaged_goods'] as $table) {
+                $usedElsewhere = $usedElsewhere || DB::table($table)->where('product_id', $product->id)->exists();
+            }
+            if (!$usedElsewhere) {
+                $product->update(['code' => $newName, 'name' => $newName]);
+
+                return $product->id;
+            }
+        }
+
+        return \App\Models\Product::create([
+            'code' => $newName,
+            'name' => $newName,
+            'unit' => $item->unit ?: 'Cái',
+            'category' => $isFreeTextCode ? ($product->category ?: 'Z') : 'Z',
+            'brand' => $product?->brand,
+        ])->id;
+    }
+
     public function updateNote(Request $request, $id)
     {
         $pr = SaleOrderRequest::findOrFail($id);
@@ -433,6 +566,7 @@ class PurchaseOrderRequestController extends Controller
                 $currentGroup['sales_orders'][$soKey]['products'][] = [
                     'id' => $item->id,
                     'part_number' => $item->part_number,
+                    'can_edit_name' => !$item->is_cancelled && $ordered <= 0 && $item->hasFreeTextName(),
                     'vendor_name' => $item->vendor?->name ?? $item->vendor ?? '',
                     'unit' => $item->unit,
                     'requested' => $item->quantity,
@@ -542,6 +676,7 @@ class PurchaseOrderRequestController extends Controller
                 $preloadVendorGroups[$vId]['sales_orders'][$soKey]['products'][] = [
                     'id' => $item->id,
                     'part_number' => $item->part_number,
+                    'can_edit_name' => !$item->is_cancelled && $ordered <= 0 && $item->hasFreeTextName(),
                     'vendor_name' => $item->vendor?->name ?? $item->vendor ?? '',
                     'unit' => $item->unit,
                     'requested' => $item->quantity,
