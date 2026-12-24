@@ -466,7 +466,6 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/purchase-orders/draft/merge', [\App\Http\Controllers\PurchaseOrderRequestController::class, 'mergeDraftPos'])->name('purchase-orders.draft.merge');
     Route::delete('/purchase-orders/draft/{id}', [\App\Http\Controllers\PurchaseOrderRequestController::class, 'destroyDraftPo'])->name('purchase-orders.draft.destroy');
     Route::delete('/purchase-orders/draft-items/{id}', [\App\Http\Controllers\PurchaseOrderRequestController::class, 'destroyDraftPoItem'])->name('purchase-orders.draft-items.destroy');
-    Route::post('/purchase-requests/items/{itemId}/update-name', [\App\Http\Controllers\PurchaseOrderRequestController::class, 'updateItemName'])->name('purchase-requests.items.update-name');
     Route::post('/purchase-requests/items/{itemId}/cancel', [\App\Http\Controllers\PurchaseOrderRequestController::class, 'cancelItem'])->name('purchase-requests.items.cancel');
     Route::post('/purchase-requests/items/{itemId}/restore', [\App\Http\Controllers\PurchaseOrderRequestController::class, 'restoreItem'])->name('purchase-requests.items.restore');
     Route::post('/purchase-requests/items/{itemId}/notify-sales', [\App\Http\Controllers\PurchaseOrderRequestController::class, 'notifySalesItemIssue'])->name('purchase-requests.items.notify-sales');
