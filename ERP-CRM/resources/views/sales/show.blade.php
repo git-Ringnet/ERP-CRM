@@ -17,9 +17,13 @@
             </button>
         </div>
     @endif
-<div class="space-y-4">
+@php
+    // Legal / BOD / Quản trị viên: phần P&L và những gì cần xem, duyệt nằm trên đầu trang (ngay dưới thanh thao tác), thông tin khác bên dưới
+    $isSaleReviewerView = auth()->user()?->hasAnyRole(['legal_team', 'director', 'super_admin', 'admin']) ?? false;
+@endphp
+<div class="{{ $isSaleReviewerView ? 'flex flex-col gap-4' : 'space-y-4' }}">
     <!-- Actions -->
-    <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-gray-200 shadow-xs">
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-gray-200 shadow-xs" @if($isSaleReviewerView) style="order: -1" @endif>
         <div class="flex flex-wrap items-center gap-2">
             <a href="{{ session('sales_list_url') ?: route('sales.index') }}" 
                class="inline-flex items-center px-3.5 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors shadow-xs">
@@ -1523,7 +1527,7 @@
                 $rejectedSaleExceptionRequest = $saleExceptionRequest && $saleExceptionRequest->status === 'rejected' ? $saleExceptionRequest : null;
             @endphp
             @if($sale->isPnlApproved() && (!$payStatus['eligible_for_order'] || !$payStatus['eligible_for_export']) && ($canApproveSaleException || $canRequestSaleException) && !$sale->is_payment_exception)
-                <div class="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
+                <div id="salePaymentExceptionPanel" style="scroll-margin-top: 1rem" class="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
                     <div class="flex flex-col md:flex-row md:items-center justify-between border-b border-red-100 pb-2 mb-3">
                         <h4 class="text-xs font-bold text-red-700 uppercase tracking-wider flex items-center">
                             <i class="fas fa-shield-alt mr-1"></i> Phê duyệt ngoại lệ thanh toán đơn hàng (BOD Approval)
@@ -1663,6 +1667,7 @@
             @endif
 
             <!-- Bảng chi tiết đợt thanh toán (Milestones Table) -->
+            <div id="saleMilestonesAnchor" style="scroll-margin-top: 1rem"></div>
             <form action="{{ route('sales.milestones.sync', $sale->id) }}" method="POST" id="syncMilestonesForm" onsubmit="return validateMilestonesSubmit(event)">
                 @csrf
                 <input type="hidden" name="template_id" id="selectedTemplateId" value="{{ $sale->payment_term_type ?? 'custom' }}">
@@ -2639,9 +2644,48 @@
 
     <!-- Tabs Header -->
     @php
-        $defaultSaleTab = auth()->user()?->hasAnyRole(['legal', 'bod', 'director']) ? 'pnl' : 'items';
+        $defaultSaleTab = $isSaleReviewerView ? 'pnl' : 'items';
+
+        // "Cần bạn duyệt": P&L đang chờ đúng cấp của người xem, yêu cầu ngoại lệ thanh toán Sales gửi lên
+        $reviewPnlPending = false;
+        if ($sale->pl_status === 'pending') {
+            $reviewPnlWorkflow = \App\Models\ApprovalWorkflow::getForDocumentType('sale_pnl');
+            $reviewPendingHist = $reviewPnlWorkflow ? \App\Models\ApprovalHistory::where('document_type', 'sale_pnl')
+                ->where('document_id', $sale->id)->where('action', 'pending')->orderBy('level')->first() : null;
+            $reviewPnlLevel = $reviewPendingHist ? $reviewPnlWorkflow->levels()->where('level', $reviewPendingHist->level)->first() : null;
+            $reviewPnlPending = $reviewPnlLevel && $reviewPnlLevel->canApprove(auth()->user(), $sale->total ?? 0);
+        }
+        $reviewSchedulesById = $sale->paymentSchedules->keyBy('id');
+        $reviewExceptionRequests = $sale->paymentExceptionRequests
+            ->where('status', 'pending')
+            ->filter(fn ($req) => $sale->canApprovePaymentException(auth()->user(), $req->schedule_id ? $reviewSchedulesById->get($req->schedule_id) : null));
+        $reviewSaleExceptionPending = $reviewExceptionRequests->whereNull('schedule_id')->isNotEmpty();
+        $reviewMilestoneExceptionCount = $reviewExceptionRequests->whereNotNull('schedule_id')->count();
     @endphp
-    <div x-data="{ activeTab: window.location.hash ? window.location.hash.substring(1) : '{{ $defaultSaleTab }}' }" x-init="$watch('activeTab', value => window.location.hash = value)">
+    <div @if($isSaleReviewerView) style="order: -1" @endif x-data="{ activeTab: window.location.hash ? window.location.hash.substring(1) : '{{ $defaultSaleTab }}' }" x-init="$watch('activeTab', value => window.location.hash = value)">
+        @if($reviewPnlPending || $reviewSaleExceptionPending || $reviewMilestoneExceptionCount > 0)
+            <div class="mb-4 flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 shadow-xs">
+                <span class="text-xs font-bold text-amber-900 uppercase tracking-wider mr-1"><i class="fas fa-bell mr-1"></i>Cần bạn duyệt:</span>
+                @if($reviewPnlPending)
+                    <button type="button" @click="activeTab = 'pnl'; $nextTick(() => document.getElementById('approveForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' }))"
+                            class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">
+                        <i class="fas fa-chart-line mr-1.5"></i> P&L chờ duyệt
+                    </button>
+                @endif
+                @if($reviewSaleExceptionPending)
+                    <button type="button" onclick="document.getElementById('salePaymentExceptionPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                            class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg">
+                        <i class="fas fa-shield-alt mr-1.5"></i> Ngoại lệ thanh toán toàn đơn
+                    </button>
+                @endif
+                @if($reviewMilestoneExceptionCount > 0)
+                    <button type="button" onclick="document.getElementById('saleMilestonesAnchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                            class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg">
+                        <i class="fas fa-shield-alt mr-1.5"></i> Ngoại lệ {{ $reviewMilestoneExceptionCount }} đợt thanh toán
+                    </button>
+                @endif
+            </div>
+        @endif
         <div class="border-b border-gray-200 bg-white rounded-t-lg shadow-sm">
             <nav class="flex -mb-px px-4 space-x-8" aria-label="Tabs">
                 <button @click="activeTab = 'items'"

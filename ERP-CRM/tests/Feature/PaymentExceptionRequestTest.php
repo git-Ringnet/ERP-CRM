@@ -131,7 +131,9 @@ class PaymentExceptionRequestTest extends TestCase
 
         // Trang đơn hàng hiển thị yêu cầu đang chờ cho cả Sales và BOD
         $this->actingAs($this->salesUser)->get(route('sales.show', $sale))->assertOk()->assertSee('Đang chờ BOD duyệt');
-        $this->actingAs($this->directorUser)->get(route('sales.show', $sale))->assertOk()->assertSee('Từ chối');
+        $this->actingAs($this->directorUser)->get(route('sales.show', $sale))->assertOk()->assertSee('Từ chối')
+            ->assertSee('Cần bạn duyệt:')->assertSee('Ngoại lệ thanh toán toàn đơn')->assertSee('flex flex-col gap-4', false);
+        $this->actingAs($this->salesUser)->get(route('sales.show', $sale))->assertDontSee('Cần bạn duyệt:');
 
         $this->actingAs($this->directorUser)
             ->post(route('sales.approvePaymentException', $sale), ['note' => 'Đồng ý'])
