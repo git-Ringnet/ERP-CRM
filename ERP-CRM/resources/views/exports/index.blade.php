@@ -107,6 +107,7 @@
                             <option value="pending" {{ request('status') == 'pending' ? 'selected' : '' }}>Sẵn sàng xuất kho</option>
                             <option value="completed" {{ request('status') == 'completed' ? 'selected' : '' }}>Hoàn thành</option>
                             <option value="rejected" {{ request('status') == 'rejected' ? 'selected' : '' }}>Đã từ chối</option>
+                            <option value="cancelled" {{ request('status') == 'cancelled' ? 'selected' : '' }}>Đã hủy</option>
                         </select>
                     </div>
 
@@ -192,7 +193,7 @@
                         <tr class="hover:bg-gray-50 cursor-pointer"
                             @click="if (!$event.target.closest('a, button, form')) expanded = (expanded === {{ $export->id }} ? null : {{ $export->id }})">
                             <td class="px-2 py-3 text-center">
-                                <button type="button" class="text-gray-400 hover:text-primary focus:outline-none" title="Xem nhanh chi tiết phiếu xuất, đơn hàng & PO">
+                                <button type="button" @click.stop="expanded = (expanded === {{ $export->id }} ? null : {{ $export->id }})" class="text-gray-400 hover:text-primary focus:outline-none" title="Xem nhanh chi tiết phiếu xuất, đơn hàng & PO">
                                     <i class="fas fa-chevron-right transition-transform duration-200" :class="expanded === {{ $export->id }} ? 'rotate-90 text-primary' : 'text-gray-400'"></i>
                                 </button>
                             </td>
@@ -201,6 +202,11 @@
                                     class="text-orange-600 hover:text-orange-800 font-medium">
                                     {{ $export->code }}
                                 </a>
+                                @if($exportWarehouses = $export->lineWarehouseNames($warehouseNames))
+                                    <div class="text-[11px] text-gray-500 mt-0.5" title="Kho xuất">
+                                        <i class="fas fa-warehouse text-[10px] mr-1"></i>{{ $exportWarehouses }}
+                                    </div>
+                                @endif
                             </td>
                             <td class="px-4 py-3 text-sm">
                                 @if($saleObj)
@@ -388,6 +394,12 @@
 
                                     <!-- Thông tin người nhận / giao hàng (Admin gửi qua yêu cầu xuất hóa đơn) -->
                                     @include('exports.partials.delivery-info', ['export' => $export, 'deliverySale' => $saleObj])
+
+                                    <!-- File license: xem / in / tải ngay tại danh sách -->
+                                    @include('exports.partials.license-files', [
+                                        'licenseFiles' => $saleObj ? $saleObj->licenseFiles() : [],
+                                        'isLicenseExport' => $export->isLicenseExport($licenseWarehouseIds),
+                                    ])
 
                                     <!-- 2. Thông tin cơ bản Đơn hàng bán (SO) & PO liên kết -->
                                     @if($saleObj || $linkedPos->isNotEmpty())

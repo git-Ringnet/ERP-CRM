@@ -76,83 +76,14 @@ class ExportController extends Controller
             'sale.contact',
             'sale.orderRequests.items.purchaseOrderItems.purchaseOrder.supplier',
             'sale.orderRequests.items.purchaseOrderItems.purchaseOrder.items.product',
+            'sale.orderRequests.items.purchaseOrderItems.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest',
+            'sale.orderRequests.items.purchaseOrderItems.purchaseOrder.items.purchaseOrder',
             'invoiceRequest',
             'contact',
         ])->forUser(auth()->user());
 
-        // Filter by warehouse
-        if ($request->filled('warehouse_id')) {
-            $query->byWarehouse((int) $request->warehouse_id);
-        }
-
-        // Filter by project
-        if ($request->filled('project_id')) {
-            $query->where('project_id', $request->project_id);
-        }
-
-        // Filter by customer
-        if ($request->filled('customer_id')) {
-            $query->where('customer_id', $request->customer_id);
-        }
-
-        // Filter by status
-        if ($request->filled('status')) {
-            $query->where('status', $request->status);
-        }
-
-        // Tình trạng hóa đơn: đã xuất HĐ / đã yêu cầu xuất HĐ / chưa yêu cầu (theo yêu cầu gắn phiếu, không có thì theo đơn bán)
-        if ($request->filled('invoice_status')) {
-            $invoiced = fn ($q) => $q->where(fn ($w) => $w->where('is_invoiced', true)->orWhere('status', 'official_issued'));
-            $anyRequest = function ($q) use ($invoiced, $request) {
-                $q->whereHas('invoiceRequest', fn ($r) => $request->invoice_status === 'invoiced' ? $invoiced($r) : $r)
-                  ->orWhere(fn ($w) => $w->whereDoesntHave('invoiceRequest')->where('reference_type', 'sale')
-                      ->whereHas('sale.invoiceRequests', fn ($r) => $request->invoice_status === 'invoiced' ? $invoiced($r) : $r));
-            };
-            match ($request->invoice_status) {
-                'invoiced' => $query->where($anyRequest),
-                'requested' => $query->where($anyRequest)->whereNot(function ($q) use ($invoiced) {
-                    $q->whereHas('invoiceRequest', $invoiced)
-                      ->orWhere(fn ($w) => $w->whereDoesntHave('invoiceRequest')->whereHas('sale.invoiceRequests', $invoiced));
-                }),
-                'none' => $query->where('reference_type', 'sale')->whereDoesntHave('invoiceRequest')->whereDoesntHave('sale.invoiceRequests'),
-                default => null,
-            };
-        }
-
-        // Lọc theo hãng của sản phẩm trên phiếu xuất
-        if ($request->filled('brand')) {
-            $query->whereHas('items.product', fn ($p) => $p->where('brand', $request->brand));
-        }
-
-        // Filter by date range
-        if ($request->filled('date_from')) {
-            $query->whereDate('date', '>=', $request->date_from);
-        }
-        if ($request->filled('date_to')) {
-            $query->whereDate('date', '<=', $request->date_to);
-        }
-
-        // Multi-criteria Search (Code, Sale Order SO, PO Number from linked Purchase Orders, Customer, Invoice Request ID)
-        if ($request->filled('search')) {
-            $search = trim($request->search);
-            $query->where(function($q) use ($search) {
-                $q->where('code', 'like', "%{$search}%")
-                  ->orWhere('note', 'like', "%{$search}%")
-                  ->orWhereHas('customer', function($cq) use ($search) {
-                      $cq->where('name', 'like', "%{$search}%")
-                        ->orWhere('code', 'like', "%{$search}%");
-                  })
-                  ->orWhereHas('sale', function($sq) use ($search) {
-                      $sq->where('code', 'like', "%{$search}%")
-                        ->orWhereHas('invoiceRequests', function($iq) use ($search) {
-                            $iq->where('id', 'like', "%{$search}%");
-                        })
-                        ->orWhereHas('orderRequests.items.purchaseOrderItems.purchaseOrder', function($poq) use ($search) {
-                            $poq->where('code', 'like', "%{$search}%");
-                        });
-                  });
-            });
-        }
+        // Cùng bộ lọc với file Excel (Export::scopeFilter)
+        $query->filter($request->query());
 
         $exports = $query->orderBy('date', 'desc')
             ->orderBy('created_at', 'desc')
@@ -165,7 +96,11 @@ class ExportController extends Controller
         $brands = \App\Models\Product::whereNotNull('brand')->where('brand', '!=', '')
             ->distinct()->orderBy('brand')->pluck('brand');
 
-        return view('exports.index', compact('exports', 'warehouses', 'projects', 'customers', 'brands'));
+        // Tên mọi kho (kể cả kho ngưng dùng) để hiện kho xuất trên từng phiếu
+        $warehouseNames = Warehouse::pluck('name', 'id');
+        $licenseWarehouseIds = Warehouse::licenseIds();
+
+        return view('exports.index', compact('exports', 'warehouses', 'projects', 'customers', 'brands', 'warehouseNames', 'licenseWarehouseIds'));
     }
 
     /**
@@ -276,7 +211,9 @@ class ExportController extends Controller
         // File license của các dòng PO thuộc đơn: kho in / gửi kèm khi giao hàng
         $licenseFiles = $linkedSale ? $linkedSale->licenseFiles() : [];
 
-        return view('exports.show', compact('export', 'exportedItems', 'linkedSale', 'licenseFiles'));
+        $isLicenseExport = $export->isLicenseExport(Warehouse::licenseIds());
+
+        return view('exports.show', compact('export', 'exportedItems', 'linkedSale', 'licenseFiles', 'isLicenseExport'));
     }
 
     /**
@@ -766,8 +703,7 @@ class ExportController extends Controller
     {
         $this->authorize('viewAny', Export::class);
 
-        $filters = $request->only(['warehouse_id', 'status', 'date_from', 'date_to']);
-        return \Excel::download(new \App\Exports\ExportsExport($filters), 'phieu-xuat-kho-' . date('Y-m-d') . '.xlsx');
+        return \Excel::download(new \App\Exports\ExportsExport($request->query()), 'phieu-xuat-kho-' . date('Y-m-d') . '.xlsx');
     }
 
     /**

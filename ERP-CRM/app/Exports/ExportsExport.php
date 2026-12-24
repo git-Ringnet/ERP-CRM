@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\Export;
+use App\Models\Warehouse;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
@@ -13,30 +14,23 @@ class ExportsExport implements FromCollection, WithHeadings, WithMapping, WithSt
 {
     protected $filters;
 
+    protected $warehouseNames;
+
     public function __construct($filters = [])
     {
         $this->filters = $filters;
+        $this->warehouseNames = Warehouse::pluck('name', 'id');
     }
 
     public function collection()
     {
-        $query = Export::with(['warehouse', 'employee', 'project', 'customer'])
+        $query = Export::with(['items', 'employee', 'project', 'customer'])
             ->forUser(auth()->user())
-            ->orderBy('date', 'desc');
+            ->orderBy('date', 'desc')
+            ->orderBy('created_at', 'desc');
 
-        // Apply filters
-        if (!empty($this->filters['warehouse_id'])) {
-            $query->byWarehouse((int) $this->filters['warehouse_id']);
-        }
-        if (!empty($this->filters['status'])) {
-            $query->where('status', $this->filters['status']);
-        }
-        if (!empty($this->filters['date_from'])) {
-            $query->whereDate('date', '>=', $this->filters['date_from']);
-        }
-        if (!empty($this->filters['date_to'])) {
-            $query->whereDate('date', '<=', $this->filters['date_to']);
-        }
+        // Cùng bộ lọc với màn hình danh sách
+        $query->filter($this->filters);
 
         return $query->get();
     }
@@ -74,11 +68,11 @@ class ExportsExport implements FromCollection, WithHeadings, WithMapping, WithSt
         return [
             $export->code,
             $export->date->format('d/m/Y'),
-            $export->warehouse->name ?? 'Nhiều kho',
+            $export->lineWarehouseNames($this->warehouseNames),
             $projectOrCustomer,
             $export->employee->name ?? '',
             $export->total_qty,
-            $statusLabels[$export->status] ?? $export->status,
+            $statusLabels[$export->status] ?? $export->status_label,
             $export->note ?? '',
         ];
     }

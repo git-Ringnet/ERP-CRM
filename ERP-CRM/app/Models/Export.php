@@ -125,6 +125,110 @@ class Export extends Model
     }
 
     /**
+     * Scope: phiếu có hàng thật sự xuất từ kho này. Tính theo kho của từng dòng; dòng chưa ghi kho
+     * (hoặc phiếu chưa có dòng) thì theo kho đầu phiếu.
+     */
+    public function scopeByLineWarehouse($query, int $warehouseId)
+    {
+        return $query->where(fn ($q) => $q
+            ->whereHas('items', fn ($iq) => $iq->where('warehouse_id', $warehouseId))
+            ->orWhere(fn ($h) => $h->where('warehouse_id', $warehouseId)
+                ->where(fn ($n) => $n->whereHas('items', fn ($iq) => $iq->whereNull('warehouse_id'))
+                    ->orWhereDoesntHave('items'))));
+    }
+
+    /**
+     * Tên các kho thật sự xuất hàng của phiếu (cùng cách tính với bộ lọc kho). Cần nạp sẵn items.
+     *
+     * @param  \Illuminate\Support\Collection<int, string>  $names  tên kho theo id
+     */
+    public function lineWarehouseNames(\Illuminate\Support\Collection $names): string
+    {
+        $ids = $this->items->isEmpty()
+            ? collect([$this->warehouse_id])
+            : $this->items->map(fn ($item) => $item->warehouse_id ?: $this->warehouse_id);
+
+        return $ids->filter()->unique()->map(fn ($id) => $names->get($id))->filter()->sort()->implode(', ');
+    }
+
+    /**
+     * Phiếu có dòng xuất từ kho license (kho ảo) không, theo kho của dòng, dòng chưa ghi kho thì theo đầu phiếu.
+     *
+     * @param  \Illuminate\Support\Collection<int, int>  $licenseWarehouseIds  Warehouse::licenseIds()
+     */
+    public function isLicenseExport(\Illuminate\Support\Collection $licenseWarehouseIds): bool
+    {
+        return $this->items->contains(fn ($item) => $licenseWarehouseIds->contains($item->warehouse_id ?: $this->warehouse_id));
+    }
+
+    /**
+     * Scope: bộ lọc của trang Danh sách phiếu xuất kho, dùng chung cho màn hình và file Excel.
+     */
+    public function scopeFilter($query, array $filters)
+    {
+        $value = fn (string $key) => is_scalar($filters[$key] ?? null) ? trim((string) $filters[$key]) : '';
+
+        if ($value('warehouse_id') !== '') {
+            $query->byLineWarehouse((int) $value('warehouse_id'));
+        }
+        foreach (['project_id', 'customer_id', 'status'] as $column) {
+            if ($value($column) !== '') {
+                $query->where($column, $value($column));
+            }
+        }
+
+        // Tình trạng hóa đơn: đã xuất HĐ / đã yêu cầu xuất HĐ / chưa yêu cầu (theo yêu cầu gắn phiếu, không có thì theo đơn bán)
+        if ($value('invoice_status') !== '') {
+            $invoiceStatus = $value('invoice_status');
+            $invoiced = fn ($q) => $q->where(fn ($w) => $w->where('is_invoiced', true)->orWhere('status', 'official_issued'));
+            $anyRequest = function ($q) use ($invoiced, $invoiceStatus) {
+                $q->whereHas('invoiceRequest', fn ($r) => $invoiceStatus === 'invoiced' ? $invoiced($r) : $r)
+                  ->orWhere(fn ($w) => $w->whereDoesntHave('invoiceRequest')->where('reference_type', 'sale')
+                      ->whereHas('sale.invoiceRequests', fn ($r) => $invoiceStatus === 'invoiced' ? $invoiced($r) : $r));
+            };
+            match ($invoiceStatus) {
+                'invoiced' => $query->where($anyRequest),
+                'requested' => $query->where($anyRequest)->whereNot(function ($q) use ($invoiced) {
+                    $q->whereHas('invoiceRequest', $invoiced)
+                      ->orWhere(fn ($w) => $w->whereDoesntHave('invoiceRequest')->whereHas('sale.invoiceRequests', $invoiced));
+                }),
+                'none' => $query->where('reference_type', 'sale')->whereDoesntHave('invoiceRequest')->whereDoesntHave('sale.invoiceRequests'),
+                default => null,
+            };
+        }
+
+        // Lọc theo hãng của sản phẩm trên phiếu xuất
+        if ($value('brand') !== '') {
+            $query->whereHas('items.product', fn ($p) => $p->where('brand', $value('brand')));
+        }
+
+        if ($value('date_from') !== '') {
+            $query->whereDate('date', '>=', $value('date_from'));
+        }
+        if ($value('date_to') !== '') {
+            $query->whereDate('date', '<=', $value('date_to'));
+        }
+
+        // Tìm theo mã phiếu, ghi chú, khách hàng, SO, PO (gắn thẳng đơn hoặc qua gom đơn), số yêu cầu / số hóa đơn
+        if ($value('search') !== '') {
+            $like = '%' . $value('search') . '%';
+            $invoice = fn ($q) => $q->where(fn ($w) => $w->where('invoice_requests.id', 'like', $like)->orWhere('invoice_requests.invoice_number', 'like', $like));
+            $query->where(function ($q) use ($like, $invoice) {
+                $q->where('code', 'like', $like)
+                  ->orWhere('note', 'like', $like)
+                  ->orWhereHas('customer', fn ($c) => $c->where(fn ($w) => $w->where('name', 'like', $like)->orWhere('code', 'like', $like)))
+                  ->orWhereHas('invoiceRequest', $invoice)
+                  ->orWhereHas('sale', fn ($s) => $s->where(fn ($w) => $w->where('code', 'like', $like)
+                      ->orWhereHas('invoiceRequests', $invoice)
+                      ->orWhereHas('purchaseOrders', fn ($po) => $po->where('code', 'like', $like))
+                      ->orWhereHas('orderRequests.items.purchaseOrderItems.purchaseOrder', fn ($po) => $po->where('code', 'like', $like))));
+            });
+        }
+
+        return $query;
+    }
+
+    /**
      * Tên kho để in phiếu: kho phiếu, hoặc phiếu nhiều kho thì liệt kê kho của các dòng.
      */
     public function getWarehouseLabelAttribute(): string

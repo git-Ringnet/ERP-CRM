@@ -210,6 +210,13 @@
             @include('exports.partials.delivery-info', ['export' => $export, 'deliverySale' => $linkedSale])
         </div>
 
+        <!-- File license của các dòng PO thuộc đơn: xem / in / tải -->
+        @if(!empty($licenseFiles) || $isLicenseExport)
+            <div class="mb-6">
+                @include('exports.partials.license-files')
+            </div>
+        @endif
+
         @if($linkedSale)
             @php
                 $payStatus = $linkedSale->getPaymentConditionStatus();
@@ -493,54 +500,6 @@
             </div>
             @endif
         </div>
-
-        <!-- File license của các dòng PO thuộc đơn: xem / in / tải -->
-        @if(!empty($licenseFiles))
-            <div class="mb-6 border border-purple-200 rounded-lg overflow-hidden">
-                <div class="px-4 py-2.5 bg-purple-50 border-b border-purple-200 flex items-center justify-between">
-                    <h3 class="text-sm font-bold text-purple-900"><i class="fas fa-key mr-1.5"></i>File license ({{ count($licenseFiles) }})</h3>
-                    <span class="text-xs text-purple-700">Bấm <b>In</b> để mở file và in, hoặc <b>Tải</b> để lưu về máy</span>
-                </div>
-                <table class="w-full text-sm">
-                    <thead class="bg-gray-50 text-xs text-gray-500 uppercase">
-                        <tr>
-                            <th class="px-4 py-2 text-left">Sản phẩm</th>
-                            <th class="px-4 py-2 text-left">PO</th>
-                            <th class="px-4 py-2 text-left">File</th>
-                            <th class="px-4 py-2 text-center w-40">Thao tác</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-gray-100">
-                        @foreach($licenseFiles as $lic)
-                            <tr>
-                                <td class="px-4 py-2 text-gray-800">{{ $lic['product_name'] }}</td>
-                                <td class="px-4 py-2 text-gray-600 whitespace-nowrap">{{ $lic['po_code'] }}</td>
-                                <td class="px-4 py-2 text-gray-700 break-all">{{ $lic['file_name'] }}</td>
-                                <td class="px-4 py-2 text-center whitespace-nowrap">
-                                    <button type="button" onclick="printLicenseFile(@js($lic['preview_url']))"
-                                            class="px-2.5 py-1 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded">
-                                        <i class="fas fa-print mr-1"></i>In
-                                    </button>
-                                    <a href="{{ $lic['download_url'] }}" class="px-2.5 py-1 text-xs font-semibold text-purple-700 bg-white border border-purple-300 hover:bg-purple-50 rounded">
-                                        <i class="fas fa-download mr-1"></i>Tải
-                                    </a>
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-            <script>
-                // Mở file license ở tab mới và bật hộp thoại in (PDF / ảnh); loại file trình duyệt không in được thì chỉ mở xem
-                function printLicenseFile(url) {
-                    const win = window.open(url, '_blank');
-                    if (!win) return;
-                    win.addEventListener('load', function () {
-                        setTimeout(function () { try { win.focus(); win.print(); } catch (e) {} }, 400);
-                    });
-                }
-            </script>
-        @endif
 
         <!-- Timestamps -->
         <div class="mt-6 pt-4 border-t border-gray-200">

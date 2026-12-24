@@ -90,6 +90,14 @@ class Warehouse extends Model
     }
 
     /**
+     * Id các kho license (cùng điều kiện với isLicense).
+     */
+    public static function licenseIds(): \Illuminate\Support\Collection
+    {
+        return static::where('code', 'WH_LICENSE')->orWhere('type', 'virtual')->pluck('id');
+    }
+
+    /**
      * Scope: Filter by type.
      */
     public function scopeByType($query, string $type)
