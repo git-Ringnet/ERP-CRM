@@ -168,5 +168,55 @@ class InvoiceRequest extends Model
 
         return $this->sale ? $this->sale->items : collect();
     }
-}
 
+    /**
+     * Các dòng hàng đề nghị xuất hóa đơn, dùng chung cho trang chi tiết và file Excel.
+     *
+     * @return array<int, array{code: string, name: string, content: string, quantity: float, price: float, vat_label: string,
+     *     subtotal: float, vat_amount: float, total: float, is_service: bool}>
+     */
+    public function invoiceLines(): array
+    {
+        $saleItems = $this->sale?->items ?? collect();
+        $lines = [];
+        foreach ($this->effective_items as $item) {
+            $isArr = is_array($item);
+            $productId = $isArr ? ($item['product_id'] ?? null) : $item->product_id;
+            $code = $isArr ? ($item['product_code'] ?? ($item['product_name'] ?? '')) : ($item->product->code ?? $item->product_name);
+            $name = $isArr ? ($item['product_name'] ?? '') : ($item->product->name ?? $item->product_name);
+
+            // Dòng đơn bán tương ứng để lấy VAT và giá bán: đúng dòng đã chọn, không có thì theo sản phẩm
+            $saleItem = ($isArr && !empty($item['sale_item_id']) ? $saleItems->firstWhere('id', $item['sale_item_id']) : null)
+                ?? $saleItems->where('product_id', $productId)->first();
+            $qty = (float) ($isArr ? ($item['quantity'] ?? 0) : $item->quantity);
+            $price = (float) ($isArr ? ($item['price'] ?? 0) : ($saleItem ? $saleItem->price : ($item->unit_price ?? 0)));
+            $vat = (float) ($isArr ? ($item['vat'] ?? ($saleItem ? $saleItem->vat : 8.0)) : ($saleItem ? $saleItem->vat : 8.0));
+
+            $descKey = $isArr ? ($item['sale_item_id'] ?? $productId) : ($saleItem ? $saleItem->id : $item->id);
+            // Nội dung xuất HĐ: Sales nhập ở yêu cầu → nội dung xuất HĐ trên đơn hàng → tên hàng
+            $content = collect([
+                $isArr ? ($item['custom_description'] ?? null) : null,
+                $this->item_descriptions[$descKey] ?? $this->item_descriptions[$productId] ?? null,
+                $saleItem?->custom_fields['invoice_description'] ?? null,
+                $name,
+            ])->first(fn ($v) => filled($v));
+
+            $subtotal = $qty * $price;
+            $vatAmount = $subtotal * max(0, $vat) / 100;
+            $lines[] = [
+                'code' => (string) $code,
+                'name' => (string) $name,
+                'content' => (string) $content,
+                'quantity' => $qty,
+                'price' => $price,
+                'vat_label' => $vat < 0 ? 'KCT' : $vat . '%',
+                'subtotal' => $subtotal,
+                'vat_amount' => $vatAmount,
+                'total' => $subtotal + $vatAmount,
+                'is_service' => (bool) ($isArr ? !empty($item['is_service']) : ($saleItem ? $saleItem->is_service : false)),
+            ];
+        }
+
+        return $lines;
+    }
+}

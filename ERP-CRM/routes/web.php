@@ -273,6 +273,7 @@ Route::middleware(['auth'])->group(function () {
     // Invoice Request routes
     Route::post('/sales/{sale}/invoice-requests', [\App\Http\Controllers\InvoiceRequestController::class, 'store'])->name('invoice-requests.store');
     Route::get('/invoice-requests/{invoiceRequest}', [\App\Http\Controllers\InvoiceRequestController::class, 'show'])->name('invoice-requests.show');
+    Route::get('/invoice-requests/{invoiceRequest}/excel', [\App\Http\Controllers\InvoiceRequestController::class, 'downloadExcel'])->name('invoice-requests.excel');
     Route::post('/invoice-requests/{invoiceRequest}/issue-draft', [\App\Http\Controllers\InvoiceRequestController::class, 'issueDraft'])->name('invoice-requests.issue-draft');
     Route::post('/invoice-requests/{invoiceRequest}/issue-official', [\App\Http\Controllers\InvoiceRequestController::class, 'issueOfficial'])->name('invoice-requests.issue-official');
     Route::post('/invoice-requests/{invoiceRequest}/confirm', [\App\Http\Controllers\InvoiceRequestController::class, 'confirm'])->name('invoice-requests.confirm');

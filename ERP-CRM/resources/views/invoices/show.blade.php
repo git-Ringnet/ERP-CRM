@@ -30,6 +30,12 @@
                 $isAdminRole = auth()->user()->hasAnyRole(['super_admin', 'admin', 'director', 'sales_manager', 'accountant']);
             @endphp
 
+            @can('view', $sale)
+                <a href="{{ route('invoice-requests.excel', $invoiceRequest->id) }}" class="px-3.5 py-2 bg-white text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-50 transition-all font-bold text-xs flex items-center gap-1.5" title="Tải file Excel nội dung yêu cầu xuất hóa đơn">
+                    <i class="fas fa-file-excel"></i> TẢI FILE XUẤT HĐ
+                </a>
+            @endcan
+
             {{-- Admin: Upload file HĐ nháp từ MISA --}}
             @if($isAdminRole && $invoiceRequest->needs_draft)
                 @if($invoiceRequest->status === 'rejected')
@@ -323,76 +329,40 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">
-                            @php 
-                                $totalInvoiceAmount = 0; 
-                                $itemsToRender = $invoiceRequest->effective_items;
-                            @endphp
-                            @foreach($itemsToRender as $index => $item)
-                                @php
-                                    $isArr = is_array($item);
-                                    $productId = $isArr ? ($item['product_id'] ?? null) : $item->product_id;
-                                    $productCode = $isArr ? ($item['product_code'] ?? ($item['product_name'] ?? '')) : ($item->product->code ?? $item->product_name);
-                                    $productName = $isArr ? ($item['product_name'] ?? '') : ($item->product->name ?? $item->product_name);
-                                    
-                                    // Tìm sale item tương ứng để lấy VAT và giá bán chính xác
-                                    $saleItem = $sale->items->where('product_id', $productId)->first();
-                                    $qty = $isArr ? ($item['quantity'] ?? 0) : $item->quantity;
-                                    $price = $isArr ? ($item['price'] ?? 0) : ($saleItem ? $saleItem->price : ($item->unit_price ?? 0));
-                                    $vat = $isArr ? ($item['vat'] ?? ($saleItem ? $saleItem->vat : 8.0)) : ($saleItem ? $saleItem->vat : 8.0);
-                                    $effectiveVat = $vat < 0 ? 0 : (float)$vat;
-                                    $subtotal = $qty * $price;
-                                    $itemTotal = $subtotal * (1 + $effectiveVat / 100);
-                                    $totalInvoiceAmount += $itemTotal;
-                                    $isService = $isArr ? !empty($item['is_service']) : ($saleItem ? $saleItem->is_service : false);
-                                @endphp
+                            @php $invoiceLines = $invoiceRequest->invoiceLines(); @endphp
+                            @foreach($invoiceLines as $index => $line)
                                 <tr class="hover:bg-gray-50/50 transition-colors">
                                     <td class="px-4 py-3 text-gray-500">{{ $index + 1 }}</td>
                                     <td class="px-4 py-3 font-semibold text-gray-800">
                                         <div class="flex items-center gap-1.5">
-                                            <span>{{ $productName }}</span>
-                                            @if($isService)
+                                            <span>{{ $line['name'] }}</span>
+                                            @if($line['is_service'])
                                                 <span class="text-[9px] font-bold px-1.5 py-0.2 bg-purple-100 text-purple-800 rounded">Dịch vụ</span>
                                             @endif
                                         </div>
-                                        @if($productCode)
-                                            <div class="text-xs font-mono text-indigo-600 font-normal">Mã: {{ $productCode }}</div>
+                                        @if($line['code'])
+                                            <div class="text-xs font-mono text-indigo-600 font-normal">Mã: {{ $line['code'] }}</div>
                                         @endif
-                                        @php
-                                            $customPartDesc = null;
-                                            if (!empty($invoiceRequest->item_descriptions)) {
-                                                $sId = $isArr ? ($item['sale_item_id'] ?? $productId) : ($saleItem ? $saleItem->id : $item->id);
-                                                $customPartDesc = $invoiceRequest->item_descriptions[$sId] ?? $invoiceRequest->item_descriptions[$productId] ?? null;
-                                            }
-                                        @endphp
-                                        @php
-                                            // Nội dung xuất HĐ: Sales nhập ở yêu cầu → nội dung xuất HĐ trên đơn hàng → tên hàng
-                                            $invoiceContent = collect([
-                                                $isArr ? ($item['custom_description'] ?? null) : null,
-                                                $customPartDesc,
-                                                $saleItem?->custom_fields['invoice_description'] ?? null,
-                                                $productName,
-                                            ])->first(fn ($v) => filled($v));
-                                        @endphp
                                     </td>
                                     <td class="px-4 py-3 text-xs text-gray-800 align-top">
                                         <div class="flex items-start gap-2">
-                                            <span class="invoice-content-text whitespace-pre-line flex-1">{{ $invoiceContent }}</span>
+                                            <span class="invoice-content-text whitespace-pre-line flex-1">{{ $line['content'] }}</span>
                                             <button type="button" onclick="copyInvoiceContent(this, this.previousElementSibling)" class="shrink-0 px-1.5 py-0.5 text-[10px] text-indigo-600 bg-white border border-indigo-200 rounded hover:bg-indigo-50" title="Sao chép nội dung xuất HĐ dòng này">
                                                 <i class="fas fa-copy"></i>
                                             </button>
                                         </div>
                                     </td>
-                                    <td class="px-4 py-3 text-right font-semibold">{{ number_format($qty) }}</td>
-                                    <td class="px-4 py-3 text-right font-medium text-gray-700">{{ number_format($price) }} đ</td>
-                                    <td class="px-4 py-3 text-center text-gray-600">{{ $vat == -1 ? 'KCT' : (float)$vat . '%' }}</td>
-                                    <td class="px-4 py-3 text-right font-bold text-gray-900">{{ number_format($itemTotal) }} đ</td>
+                                    <td class="px-4 py-3 text-right font-semibold">{{ number_format($line['quantity']) }}</td>
+                                    <td class="px-4 py-3 text-right font-medium text-gray-700">{{ number_format($line['price']) }} đ</td>
+                                    <td class="px-4 py-3 text-center text-gray-600">{{ $line['vat_label'] }}</td>
+                                    <td class="px-4 py-3 text-right font-bold text-gray-900">{{ number_format($line['total']) }} đ</td>
                                 </tr>
                             @endforeach
                             <tr class="bg-gray-50 font-bold text-gray-900 border-t-2 border-gray-150">
                                 <td colspan="3" class="px-4 py-3 text-right">Tổng tiền đề nghị xuất hóa đơn:</td>{{-- STT + Sản phẩm + Nội dung xuất HĐ --}}
                                 <td colspan="1" class="px-4 py-3 text-right"></td>
                                 <td colspan="2" class="px-4 py-3 text-right"></td>
-                                <td class="px-4 py-3 text-right text-indigo-700 text-base">{{ number_format($totalInvoiceAmount) }} đ</td>
+                                <td class="px-4 py-3 text-right text-indigo-700 text-base">{{ number_format(array_sum(array_column($invoiceLines, 'total'))) }} đ</td>
                             </tr>
                         </tbody>
                     </table>

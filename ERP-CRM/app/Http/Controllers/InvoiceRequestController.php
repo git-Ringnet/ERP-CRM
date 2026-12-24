@@ -623,6 +623,23 @@ class InvoiceRequestController extends Controller
     }
 
     /**
+     * Tải file Excel nội dung yêu cầu xuất hóa đơn
+     */
+    public function downloadExcel(InvoiceRequest $invoiceRequest)
+    {
+        abort_unless($invoiceRequest->sale, 404);
+        $this->authorize('view', $invoiceRequest->sale);
+
+        $invoiceRequest->load(['sale.items.product', 'requester', 'export.items.product']);
+        $export = new \App\Exports\InvoiceRequestExport($invoiceRequest);
+        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($export->build());
+
+        return response()->streamDownload(fn () => $writer->save('php://output'), $export->fileName(), [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /**
      * Admin notifies Accountant to issue official invoice
      */
     public function notifyAccountant(Request $request, InvoiceRequest $invoiceRequest)

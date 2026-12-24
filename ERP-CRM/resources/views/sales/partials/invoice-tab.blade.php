@@ -171,6 +171,10 @@
                                             </a>
                                         @endif
 
+                                        <a href="{{ route('invoice-requests.excel', $request->id) }}" class="inline-flex items-center text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 hover:bg-emerald-100" title="Tải file Excel nội dung yêu cầu xuất hóa đơn">
+                                            <i class="fas fa-file-excel mr-1"></i> Tải file xuất HĐ
+                                        </a>
+
                                         {{-- Official Invoice --}}
                                         @if($request->official_path)
                                             <a href="{{ asset('storage/' . $request->official_path) }}" target="_blank" class="inline-flex items-center text-[11px] font-bold text-emerald-600 hover:text-emerald-800">

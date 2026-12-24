@@ -64,7 +64,7 @@ class InvoiceRequestExportFlowTest extends TestCase
         ]);
         SaleItem::create([
             'sale_id' => $sale->id, 'product_id' => $product->id, 'product_name' => 'Firewall test',
-            'quantity' => 2, 'price' => 1000000, 'total' => 2000000, 'is_from_stock' => true, 'is_service' => false,
+            'quantity' => 2, 'price' => 1000000, 'total' => 2000000, 'vat' => 8, 'is_from_stock' => true, 'is_service' => false,
         ]);
 
         $this->actingAs($sales)->post(route('invoice-requests.store', $sale), [
@@ -78,6 +78,26 @@ class InvoiceRequestExportFlowTest extends TestCase
         $this->assertEquals(2, (int) $export->items()->sum('quantity'));
         $this->assertTrue(Notification::where('user_id', $accountant->id)->where('title', 'like', 'Yêu cầu xuất hóa đơn mới%')->exists());
         $this->assertTrue(Notification::where('user_id', $warehouseUser->id)->where('title', 'like', 'Chuẩn bị hàng%')->exists());
+
+        // File Excel tải được ngay khi có yêu cầu, đúng nội dung và số tiền trên trang chi tiết
+        $invoiceRequest->update(['requested_items' => array_map(
+            fn ($i) => ['custom_description' => '=Tường lửa FG-TEST'] + $i,
+            $invoiceRequest->requested_items
+        )]);
+        $this->actingAs($sales)->get(route('invoice-requests.show', $invoiceRequest))->assertOk()
+            ->assertSee(route('invoice-requests.excel', $invoiceRequest))->assertSee('=Tường lửa FG-TEST')->assertSee('2,160,000 đ');
+        $response = $this->get(route('invoice-requests.excel', $invoiceRequest))->assertOk();
+        $this->assertStringContainsString("YC-xuat-hoa-don-SO-FLOW-1-{$invoiceRequest->id}.xlsx", $response->headers->get('content-disposition'));
+        $file = tempnam(sys_get_temp_dir(), 'inv');
+        file_put_contents($file, $response->streamedContent());
+        $cells = \PhpOffice\PhpSpreadsheet\IOFactory::load($file)->getActiveSheet()->toArray(null, false, false);
+        unlink($file);
+        $text = json_encode($cells, JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('SO-FLOW-1', $text);
+        $this->assertStringContainsString('"0101010101"', $text);
+        $line = collect($cells)->firstWhere(1, 'FG-TEST');
+        $this->assertSame('=Tường lửa FG-TEST', $line[3]);
+        $this->assertEquals([2, 1000000, '8%', 2000000, 160000, 2160000], array_slice($line, 4));
 
         // Chưa xuất HĐ thì chưa tạo YC xuất hàng được
         $this->actingAs($sales)->post(route('invoice-requests.notify-warehouse', $invoiceRequest))->assertSessionHas('error');
