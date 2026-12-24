@@ -364,6 +364,7 @@
                                 </td>
                                 <td class="px-3 py-2">
                                     <div class="font-medium text-gray-900">{{ $item->product->name }}</div>
+                                    @include('inventory.partials.import-notes', ['notes' => \App\Models\ProductItem::importNotes(explode('#;#', (string) $item->import_comments))])
                                     <div class="text-xs text-gray-500 flex flex-col gap-y-1 mt-1">
                                         <span>Mã: {{ $item->product->code }}</span>
                                         @php
@@ -605,6 +606,7 @@
                                 </td>
                                 <td class="px-3 py-2">
                                     <div class="font-medium text-gray-900">{{ $item->product->name }}</div>
+                                    @include('inventory.partials.import-notes', ['notes' => \App\Models\ProductItem::importNotes(explode('#;#', (string) $item->import_comments))])
                                     <div class="text-xs text-gray-500 flex flex-col gap-y-1 mt-1">
                                         <span>Mã: {{ $item->product->code }}</span>
                                         @php

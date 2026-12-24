@@ -267,8 +267,7 @@
                         </th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="date" data-col-title="Ngày tạo" data-col-type="date">Ngày tạo / HĐ
                         </th>
-                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="total_amount" data-col-title="Tổng tiền" data-col-type="number">Tổng
-                            tiền</th>
+                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="total_amount" data-col-title="Tổng tiền (trước thuế)" data-col-type="number">Tổng tiền<div class="normal-case font-normal text-gray-400">(trước thuế)</div></th>
                         <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider" data-col="margin" data-col-title="Margin" data-col-type="number">Margin
                         </th>
                         <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider no-filter no-sort">Thanh
@@ -406,13 +405,13 @@
                             <td class="px-4 py-3 whitespace-nowrap text-sm text-right font-medium">
                                 @if($sale->currency && !$sale->currency->is_base)
                                     <div class="text-gray-900">
-                                        {{ $sale->currency->symbol }} {{ number_format($sale->total_foreign ?? ($sale->total / $sale->exchange_rate), $sale->currency->decimal_places ?? 2) }}
+                                        {{ $sale->currency->symbol }} {{ number_format($sale->total_before_tax_foreign, $sale->currency->decimal_places ?? 2) }}
                                     </div>
                                     <div class="text-xs text-gray-500 font-normal mt-0.5">
-                                        {{ number_format($sale->total) }} đ
+                                        {{ number_format($sale->total_before_tax) }} đ
                                     </div>
                                 @else
-                                    <div class="text-gray-900">{{ number_format($sale->total) }} đ</div>
+                                    <div class="text-gray-900">{{ number_format($sale->total_before_tax) }} đ</div>
                                 @endif
                             </td>
                             <td class="px-4 py-3 whitespace-nowrap text-sm text-right">
@@ -715,10 +714,10 @@
                         <div><i class="fas fa-tag w-4"></i> {{ $sale->type_label }}</div>
                         <div><i class="fas fa-calendar w-4"></i> {{ $sale->date->format('d/m/Y') }}</div>
                         @if($sale->currency && !$sale->currency->is_base)
-                            <div class="font-medium text-gray-900"><i class="fas fa-money-bill w-4 text-gray-500"></i> {{ $sale->currency->symbol }} {{ number_format($sale->total_foreign ?? ($sale->total / $sale->exchange_rate), $sale->currency->decimal_places ?? 2) }}</div>
-                            <div class="text-xs text-gray-500 ml-5">{{ number_format($sale->total) }} đ</div>
+                            <div class="font-medium text-gray-900"><i class="fas fa-money-bill w-4 text-gray-500"></i> {{ $sale->currency->symbol }} {{ number_format($sale->total_before_tax_foreign, $sale->currency->decimal_places ?? 2) }}</div>
+                            <div class="text-xs text-gray-500 ml-5">{{ number_format($sale->total_before_tax) }} đ</div>
                         @else
-                            <div><i class="fas fa-money-bill w-4"></i> {{ number_format($sale->total) }} đ</div>
+                            <div><i class="fas fa-money-bill w-4"></i> {{ number_format($sale->total_before_tax) }} đ</div>
                         @endif
                     </div>
                     <div class="flex gap-2">

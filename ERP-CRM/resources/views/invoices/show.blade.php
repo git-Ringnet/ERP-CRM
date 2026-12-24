@@ -60,19 +60,26 @@
             {{-- Admin: Ghi nhận đã xuất HĐ & Tạo phiếu xuất kho --}}
             @if($isAdminRole)
                 @if(!$invoiceRequest->is_invoiced && $invoiceRequest->status !== 'official_issued')
-                    <form action="{{ route('invoice-requests.mark-invoiced', $invoiceRequest->id) }}" method="POST">
-                        @csrf
-                        <input type="hidden" name="is_invoiced" value="1">
-                        <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-all font-bold text-xs shadow-sm flex items-center gap-2" title="Ghi nhận kế toán đã xuất HĐ">
-                            <i class="fas fa-file-signature"></i> GHI NHẬN ĐÃ XUẤT HĐ
-                        </button>
-                    </form>
+                    <button type="button" onclick="document.getElementById('markInvoicedShowModal').classList.remove('hidden')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-all font-bold text-xs shadow-sm flex items-center gap-2" title="Nhập Số hóa đơn & Ngày hóa đơn">
+                        <i class="fas fa-file-signature"></i> GHI NHẬN ĐÃ XUẤT HĐ
+                    </button>
+                @elseif($invoiceRequest->is_invoiced || $invoiceRequest->status === 'official_issued')
+                    <button type="button" onclick="document.getElementById('markInvoicedShowModal').classList.remove('hidden')" class="px-3.5 py-2 bg-white text-emerald-700 border border-emerald-200 rounded-lg hover:bg-emerald-50 transition-all font-bold text-xs flex items-center gap-1.5" title="Cập nhật Số hóa đơn & Ngày hóa đơn">
+                        <i class="fas fa-edit"></i> {{ $invoiceRequest->invoice_number ? 'SỬA SỐ / NGÀY HĐ' : 'NHẬP SỐ / NGÀY HĐ' }}
+                    </button>
                 @endif
 
                 @if(($invoiceRequest->is_invoiced || $invoiceRequest->status === 'official_issued') && !$invoiceRequest->export_id)
                     <button type="button" onclick="openCreateExportModal()" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg transition-all font-bold text-xs shadow-sm flex items-center gap-2" title="Tạo phiếu xuất kho và gửi thông báo kho">
                         <i class="fas fa-truck-loading"></i> TẠO YC XUẤT HÀNG
                     </button>
+                @elseif(($invoiceRequest->is_invoiced || $invoiceRequest->status === 'official_issued') && $invoiceRequest->export && in_array($invoiceRequest->export->status, ['pending_invoice', 'pending'], true))
+                    <form action="{{ route('invoice-requests.notify-warehouse', $invoiceRequest->id) }}" method="POST" onsubmit="return confirm('Gửi thông báo cho Kho kiểm tra và duyệt xuất phiếu {{ $invoiceRequest->export->code }}?')">
+                        @csrf
+                        <button type="submit" class="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg transition-all font-bold text-xs shadow-sm flex items-center gap-2" title="Báo kho kiểm tra phiếu xuất và duyệt xuất">
+                            <i class="fas fa-truck-loading"></i> TẠO YC XUẤT HÀNG ({{ $invoiceRequest->export->code }})
+                        </button>
+                    </form>
                 @endif
             @endif
 
@@ -301,9 +308,14 @@
                             <tr class="text-xs font-bold text-gray-500 uppercase tracking-wider">
                                 <th class="px-4 py-3">STT</th>
                                 <th class="px-4 py-3">Sản phẩm (Part Number)</th>
-                                @if($sale->items->first() && array_key_exists('custom_fields', $sale->items->first()->toArray()))
-                                    <th class="px-4 py-3">Nội dung xuất HĐ (Đơn hàng)</th>
-                                @endif
+                                <th class="px-4 py-3">
+                                    <div class="flex items-center gap-2">
+                                        <span>Nội dung xuất HĐ</span>
+                                        <button type="button" onclick="copyInvoiceContent(this, null)" class="normal-case px-2 py-0.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded hover:bg-indigo-100" title="Sao chép nội dung xuất HĐ của tất cả các dòng (mỗi dòng một hàng)">
+                                            <i class="fas fa-copy mr-1"></i>Sao chép tất cả
+                                        </button>
+                                    </div>
+                                </th>
                                 <th class="px-4 py-3 text-right">Số lượng</th>
                                 <th class="px-4 py-3 text-right">Giá bán</th>
                                 <th class="px-4 py-3 text-center">VAT</th>
@@ -352,17 +364,24 @@
                                                 $customPartDesc = $invoiceRequest->item_descriptions[$sId] ?? $invoiceRequest->item_descriptions[$productId] ?? null;
                                             }
                                         @endphp
-                                        @if($customPartDesc && $customPartDesc !== $productName)
-                                            <div class="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100 mt-1 inline-block">
-                                                <i class="fas fa-file-signature text-[10px] mr-1"></i>Nội dung xuất HĐ: {{ $customPartDesc }}
-                                            </div>
-                                        @endif
+                                        @php
+                                            // Nội dung xuất HĐ: Sales nhập ở yêu cầu → nội dung xuất HĐ trên đơn hàng → tên hàng
+                                            $invoiceContent = collect([
+                                                $isArr ? ($item['custom_description'] ?? null) : null,
+                                                $customPartDesc,
+                                                $saleItem?->custom_fields['invoice_description'] ?? null,
+                                                $productName,
+                                            ])->first(fn ($v) => filled($v));
+                                        @endphp
                                     </td>
-                                    @if($sale->items->first() && array_key_exists('custom_fields', $sale->items->first()->toArray()))
-                                        <td class="px-4 py-3 text-xs text-gray-600 italic">
-                                            {{ $saleItem && $saleItem->custom_fields && isset($saleItem->custom_fields['invoice_description']) ? $saleItem->custom_fields['invoice_description'] : '-' }}
-                                        </td>
-                                    @endif
+                                    <td class="px-4 py-3 text-xs text-gray-800 align-top">
+                                        <div class="flex items-start gap-2">
+                                            <span class="invoice-content-text whitespace-pre-line flex-1">{{ $invoiceContent }}</span>
+                                            <button type="button" onclick="copyInvoiceContent(this, this.previousElementSibling)" class="shrink-0 px-1.5 py-0.5 text-[10px] text-indigo-600 bg-white border border-indigo-200 rounded hover:bg-indigo-50" title="Sao chép nội dung xuất HĐ dòng này">
+                                                <i class="fas fa-copy"></i>
+                                            </button>
+                                        </div>
+                                    </td>
                                     <td class="px-4 py-3 text-right font-semibold">{{ number_format($qty) }}</td>
                                     <td class="px-4 py-3 text-right font-medium text-gray-700">{{ number_format($price) }} đ</td>
                                     <td class="px-4 py-3 text-center text-gray-600">{{ $vat == -1 ? 'KCT' : (float)$vat . '%' }}</td>
@@ -370,7 +389,7 @@
                                 </tr>
                             @endforeach
                             <tr class="bg-gray-50 font-bold text-gray-900 border-t-2 border-gray-150">
-                                <td colspan="3" class="px-4 py-3 text-right">Tổng tiền đề nghị xuất hóa đơn:</td>
+                                <td colspan="3" class="px-4 py-3 text-right">Tổng tiền đề nghị xuất hóa đơn:</td>{{-- STT + Sản phẩm + Nội dung xuất HĐ --}}
                                 <td colspan="1" class="px-4 py-3 text-right"></td>
                                 <td colspan="2" class="px-4 py-3 text-right"></td>
                                 <td class="px-4 py-3 text-right text-indigo-700 text-base">{{ number_format($totalInvoiceAmount) }} đ</td>
@@ -390,35 +409,29 @@
                 </h3>
                 
                 <div class="space-y-4">
-                    <!-- Hợp đồng HĐMB -->
+                    <!-- Hợp đồng HĐMB: Sales đính kèm ở Hồ sơ đính kèm phê duyệt P&L (và file đính kèm đơn hàng nếu có) -->
                     <div class="p-3 bg-gray-50 rounded-lg border border-gray-100">
-                        <div class="text-xs font-bold text-gray-500 mb-2 uppercase">1. Hợp đồng mua bán (HĐMB)</div>
-                        @forelse($hdmbFiles as $file)
-                            <a href="javascript:void(0)" onclick="openFilePreviewModal('{{ route('sales.attachments.download', ['sale' => $sale->id, 'attachment' => $file->id]) }}', '{{ $file->file_name }}')" 
-                                class="flex items-center text-xs font-semibold text-blue-600 hover:underline mb-1">
-                                <i class="fas fa-paperclip mr-2 text-gray-400"></i>{{ \Illuminate\Support\Str::limit($file->file_name, 25) }}
+                        <div class="text-xs font-bold text-gray-500 mb-2 uppercase">1. Hợp đồng mua bán (HĐMB) & hồ sơ P&L</div>
+                        @foreach($hdmbFiles as $file)
+                            <a href="javascript:void(0)" onclick="openFilePreviewModal('{{ route('sales.attachments.download', ['sale' => $sale->id, 'attachment' => $file->id]) }}', @js($file->file_name))"
+                                class="flex items-center text-xs font-semibold text-blue-600 hover:underline mb-1" title="{{ $file->file_name }}">
+                                <i class="fas fa-paperclip mr-2 text-gray-400"></i>{{ \Illuminate\Support\Str::limit($file->file_name, 40) }}
                             </a>
-                        @empty
+                        @endforeach
+                        @foreach($pnlFiles as $file)
+                            <a href="javascript:void(0)" onclick="openFilePreviewModal('{{ route('sales.pnl-attachments.download', ['sale' => $sale->id, 'attachment' => $file->id]) }}', @js($file->file_name))"
+                                class="flex items-center text-xs font-semibold text-blue-600 hover:underline mb-1" title="{{ $file->file_name }}">
+                                <i class="fas fa-paperclip mr-2 text-gray-400"></i>{{ \Illuminate\Support\Str::limit($file->file_name, 40) }}
+                            </a>
+                        @endforeach
+                        @if($hdmbFiles->isEmpty() && $pnlFiles->isEmpty())
                             <span class="text-xs text-red-500 italic"><i class="fas fa-times mr-1"></i>Sales chưa đính kèm HĐMB</span>
-                        @endforelse
-                    </div>
-
-                    <!-- Bản duyệt P&L -->
-                    <div class="p-3 bg-gray-50 rounded-lg border border-gray-100">
-                        <div class="text-xs font-bold text-gray-500 mb-2 uppercase">2. Phân tích P&L & UNC bổ sung</div>
-                        @forelse($pnlFiles as $file)
-                            <a href="javascript:void(0)" onclick="openFilePreviewModal('{{ route('sales.pnl-attachments.download', ['sale' => $sale->id, 'attachment' => $file->id]) }}', '{{ $file->file_name }}')" 
-                                class="flex items-center text-xs font-semibold text-blue-600 hover:underline mb-1">
-                                <i class="fas fa-paperclip mr-2 text-gray-400"></i>{{ \Illuminate\Support\Str::limit($file->file_name, 25) }}
-                            </a>
-                        @empty
-                            <span class="text-xs text-gray-400 italic">Không có tài liệu P&L bổ sung</span>
-                        @endforelse
+                        @endif
                     </div>
 
                     <!-- UNC thanh toán từ khách -->
                     <div class="p-3 bg-gray-50 rounded-lg border border-gray-100">
-                        <div class="text-xs font-bold text-gray-500 mb-2 uppercase">3. Ủy nhiệm chi (UNC) thanh toán</div>
+                        <div class="text-xs font-bold text-gray-500 mb-2 uppercase">2. Ủy nhiệm chi (UNC) thanh toán</div>
                         @forelse($uncFiles as $file)
                             <a href="{{ asset('storage/' . $file->attachment_path) }}" target="_blank"
                                class="flex items-center text-xs font-semibold text-emerald-600 hover:underline mb-1">
@@ -431,7 +444,7 @@
 
                     <!-- E-licenses từ nhà cung cấp -->
                     <div class="p-3 bg-gray-50 rounded-lg border border-gray-100">
-                        <div class="text-xs font-bold text-gray-500 mb-2 uppercase">4. E-License từ PO (Cho hàng license)</div>
+                        <div class="text-xs font-bold text-gray-500 mb-2 uppercase">3. E-License từ PO (Cho hàng license)</div>
                         @forelse($licenseFiles as $lic)
                             <a href="javascript:void(0)" onclick="openFilePreviewModal('{{ $lic['preview_url'] }}', '{{ $lic['file_name'] }}')" 
                                class="flex items-center text-xs font-semibold text-purple-600 hover:underline mb-1.5"
@@ -483,6 +496,40 @@
         </div>
     </div>
 </div>
+
+<!-- Modal Ghi nhận đã xuất HĐ: bắt buộc Số HĐ & Ngày HĐ -->
+@if($isAdminRole)
+<div id="markInvoicedShowModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4" onclick="if (event.target === this) this.classList.add('hidden')">
+    <div class="bg-white rounded-xl shadow-2xl max-w-md w-full">
+        <div class="p-5 border-b border-gray-100 flex justify-between items-center bg-emerald-50 rounded-t-xl">
+            <h3 class="text-base font-bold text-emerald-900"><i class="fas fa-file-signature mr-1.5"></i>Ghi nhận đã xuất hóa đơn</h3>
+            <button type="button" onclick="document.getElementById('markInvoicedShowModal').classList.add('hidden')" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times"></i></button>
+        </div>
+        <form action="{{ route('invoice-requests.mark-invoiced', $invoiceRequest->id) }}" method="POST" class="p-5 space-y-4">
+            @csrf
+            <input type="hidden" name="is_invoiced" value="1">
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Số hóa đơn <span class="text-red-500">*</span></label>
+                <input type="text" name="invoice_number" required maxlength="100" value="{{ old('invoice_number', $invoiceRequest->invoice_number) }}" placeholder="VD: 0001234"
+                    class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Ngày hóa đơn <span class="text-red-500">*</span></label>
+                <input type="date" name="invoice_date" required
+                    value="{{ old('invoice_date', $invoiceRequest->invoiced_at?->format('Y-m-d') ?? $sale->invoice_date?->format('Y-m-d') ?? date('Y-m-d')) }}"
+                    class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            </div>
+            <div class="flex gap-3 pt-2 border-t border-gray-100">
+                <button type="button" onclick="document.getElementById('markInvoicedShowModal').classList.add('hidden')" class="flex-1 px-4 py-2 bg-gray-100 text-gray-700 font-bold rounded-lg hover:bg-gray-200 text-sm">HỦY</button>
+                <button type="submit" class="flex-1 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-sm shadow">LƯU</button>
+            </div>
+        </form>
+    </div>
+</div>
+@if($errors->has('invoice_number') || $errors->has('invoice_date'))
+    <script>document.addEventListener('DOMContentLoaded', () => document.getElementById('markInvoicedShowModal').classList.remove('hidden'));</script>
+@endif
+@endif
 
 <!-- Modal Actions -->
 <div id="actionModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
@@ -952,6 +999,23 @@ document.addEventListener('DOMContentLoaded', function() {
 @endif
 
 <script>
+function copyInvoiceContent(button, textEl) {
+    const text = textEl
+        ? textEl.innerText.trim()
+        : Array.from(document.querySelectorAll('.invoice-content-text')).map(el => el.innerText.trim()).join('\n');
+    const done = () => {
+        const old = button.innerHTML;
+        button.innerHTML = '<i class="fas fa-check"></i>' + (textEl ? '' : ' Đã sao chép');
+        setTimeout(() => { button.innerHTML = old; }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done);
+    } else {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done();
+    }
+}
 function openCreateExportModal() {
     const modal = document.getElementById('createExportModal');
     if (modal) modal.classList.remove('hidden');

@@ -1512,6 +1512,56 @@
             BẢNG PHÂN TÍCH HIỆU QUẢ KINH DOANH (P&L - Profit and Loss Statement)
         </h3>
         <div class="flex items-center space-x-2">
+            <form action="{{ route('sales.pnl-export', $sale) }}" method="POST" id="pnlExcelExportForm" class="inline" onsubmit="return preparePnlExcelExport(this)">
+                @csrf
+                <input type="hidden" name="payload">
+                <button type="submit" class="inline-flex items-center px-3 py-1 text-xs font-semibold text-white bg-green-600 hover:bg-green-700 rounded-full" title="Tải bảng P&L đang hiển thị ra file Excel">
+                    <i class="fas fa-file-excel mr-1.5"></i>Tải P&L (Excel)
+                </button>
+            </form>
+            <script>
+                // Đọc bảng P&L đúng như đang hiển thị (giá trị ô nhập, ô chọn), ghi lại ô gộp (colspan / rowspan) để server dựng file Excel
+                function preparePnlExcelExport(form) {
+                    const table = document.querySelector('#pnlForm table.table-pnl-editor');
+                    if (!table) { alert('Không tìm thấy bảng P&L.'); return false; }
+                    const cellText = (cell) => {
+                        const fields = Array.from(cell.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea'))
+                            .filter(el => el.offsetParent !== null);
+                        if (fields.length) {
+                            return fields.map(el => el.tagName === 'SELECT' ? (el.options[el.selectedIndex]?.text || '') : el.value).filter(v => v !== '').join(' ');
+                        }
+                        return (cell.innerText || '').replace(/\s*\n\s*/g, '\n').trim();
+                    };
+                    const rows = [], merges = [], taken = [];
+                    let headerRows = 0;
+                    Array.from(table.rows).filter(tr => tr.offsetParent !== null).forEach((tr) => {
+                        const r = rows.length;
+                        rows[r] = rows[r] || [];
+                        taken[r] = taken[r] || [];
+                        if (tr.parentElement.tagName === 'THEAD') headerRows = r + 1;
+                        let c = 0;
+                        Array.from(tr.cells).filter(td => td.offsetParent !== null || td.innerText.trim() !== '').forEach((td) => {
+                            while (taken[r][c]) c++;
+                            const cs = Math.max(1, td.colSpan || 1), rs = Math.max(1, td.rowSpan || 1);
+                            rows[r][c] = cellText(td);
+                            for (let i = 0; i < rs; i++) {
+                                taken[r + i] = taken[r + i] || [];
+                                rows[r + i] = rows[r + i] || [];
+                                for (let j = 0; j < cs; j++) taken[r + i][c + j] = true;
+                            }
+                            if (cs > 1 || rs > 1) merges.push([r, c, r + rs - 1, c + cs - 1]);
+                            c += cs;
+                        });
+                    });
+                    const width = Math.max(...rows.map(row => row.length));
+                    form.payload.value = JSON.stringify({
+                        rows: rows.map(row => Array.from({ length: width }, (_, i) => row[i] ?? '')),
+                        merges,
+                        header_rows: headerRows,
+                    });
+                    return true;
+                }
+            </script>
             <span class="px-3 py-1 rounded-full text-xs font-semibold {{ $sale->pl_status_color }}">
                 {{ $sale->pl_status_label }}
             </span>

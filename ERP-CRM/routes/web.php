@@ -135,6 +135,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/exports/{export}/export-misa-single', [ExportController::class, 'exportMisaSingle'])->name('exports.export-misa-single');
     Route::get('/exports/{export}/print', [ExportController::class, 'print'])->name('exports.print');
     Route::get('/exports/{export}/delivery-note', [ExportController::class, 'deliveryNote'])->name('exports.delivery-note');
+    Route::post('/exports/{export}/delivery-note', [ExportController::class, 'saveDeliveryNote'])->name('exports.delivery-note.save');
+    Route::delete('/exports/{export}/delivery-note', [ExportController::class, 'resetDeliveryNote'])->name('exports.delivery-note.reset');
     Route::get('/exports/{export}/export-excel', [ExportController::class, 'exportVoucherToExcel'])->name('exports.export-excel');
     Route::post('/exports/{export}/update-delivery-date', [ExportController::class, 'updateDeliveryDate'])->name('exports.updateDeliveryDate');
     Route::post('/exports/{export}/update-warehouse', [ExportController::class, 'updateWarehouse'])->name('exports.update-warehouse');
@@ -212,6 +214,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/sales/{sale}/bank-guarantee-letters/{attachment}', [SaleController::class, 'deleteBankGuaranteeLetter'])->name('sales.bank-guarantee-letters.delete');
     Route::post('/sales/{sale}/update-pnl', [SaleController::class, 'updatePnL'])->name('sales.updatePnL');
     Route::post('/sales/{sale}/submit-pnl', [SaleController::class, 'submitPnL'])->name('sales.submitPnL');
+    Route::post('/sales/{sale}/pnl-export', [SaleController::class, 'exportPnlExcel'])->name('sales.pnl-export');
     Route::post('/sales/{sale}/secondary-pic', [SaleController::class, 'updateSecondaryPic'])->name('sales.secondary-pic');
     Route::post('/sales/{sale}/approve-pnl', [SaleController::class, 'approvePnL'])->name('sales.approvePnL');
     Route::post('/sales/{sale}/reject-pnl', [SaleController::class, 'rejectPnL'])->name('sales.rejectPnL');

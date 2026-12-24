@@ -7,7 +7,10 @@
 <div class="bg-white rounded-lg shadow-sm">
     <div class="p-4 border-b border-gray-200 flex justify-between items-center">
         <h2 class="text-lg font-semibold text-gray-800">{{ $import->code }}</h2>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
+            <a href="{{ route('imports.export-misa-single', $import) }}" class="inline-flex items-center px-4 py-2 bg-green-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-green-700 transition ease-in-out duration-150">
+                <i class="fas fa-file-excel mr-2"></i> Xuất Excel
+            </a>
             <a href="{{ route('imports.print', $import) }}" target="_blank" class="inline-flex items-center px-4 py-2 bg-gray-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-gray-700 active:bg-gray-900 focus:outline-none focus:border-gray-900 focus:ring ring-gray-300 disabled:opacity-25 transition ease-in-out duration-150">
                 <i class="fas fa-print mr-2"></i> In chứng từ
             </a>
@@ -24,6 +27,15 @@
                         class="px-3 py-1.5 text-sm text-white bg-red-500 rounded-lg hover:bg-red-600 transition-colors">
                     <i class="fas fa-times mr-1"></i>Từ chối
                 </button>
+            @elseif($import->status === 'rejected')
+                <form action="{{ route('imports.destroy', $import) }}" method="POST" class="inline">
+                    @csrf
+                    @method('DELETE')
+                    <button type="button" onclick="confirmDelete(this.form, 'phiếu nhập kho {{ $import->code }}')"
+                            class="px-3 py-1.5 text-sm text-white bg-red-500 rounded-lg hover:bg-red-600 transition-colors">
+                        <i class="fas fa-trash mr-1"></i>Xóa
+                    </button>
+                </form>
             @elseif($import->status === 'completed' && \App\Services\ApprovedImportEditService::canEdit(auth()->user()))
                 <a href="{{ route('imports.edit', $import) }}"
                    class="px-3 py-1.5 text-sm text-white bg-amber-500 rounded-lg hover:bg-amber-600 transition-colors"

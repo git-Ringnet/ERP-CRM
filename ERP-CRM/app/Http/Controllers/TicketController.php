@@ -118,15 +118,16 @@ class TicketController extends Controller
                             ->orWhere('products.code', 'like', $term)
                             ->orWhere('products.name', 'like', $term));
                     })
-                    ->groupBy('product_items.borrower', 'product_items.product_id', 'products.code', 'products.name')
+                    // Gộp cùng người giữ (bỏ khoảng trắng thừa) + cùng mã + cùng tên SP
+                    ->groupBy(DB::raw('TRIM(product_items.borrower)'), 'products.code', 'products.name')
                     ->select(
-                        'product_items.borrower',
+                        DB::raw('TRIM(product_items.borrower) as borrower'),
                         'products.code as product_code',
                         'products.name as product_name',
                         DB::raw('SUM(product_items.quantity) as qty'),
                         DB::raw("SUM(CASE WHEN {$hasLog} THEN product_items.quantity ELSE 0 END) as qty_from_tickets")
                     )
-                    ->orderBy('product_items.borrower')
+                    ->orderBy(DB::raw('TRIM(product_items.borrower)'))
                     ->orderBy('products.code')
                     ->get();
             }
@@ -178,9 +179,29 @@ class TicketController extends Controller
             $activeHoldsQuery->where('product_id', $request->product_id);
         }
         $activeHoldsTotalQty = (clone $activeHoldsQuery)->sum('quantity');
-        $activeHolds = $activeHoldsQuery->orderBy('borrower')->orderBy('product_id')->orderBy('id')
+
+        // Gộp theo người giữ + sản phẩm + kho: cộng SL, S/N liệt kê chung một ô
+        DB::statement('SET SESSION group_concat_max_len = 1000000');
+        $activeHolds = $activeHoldsQuery->toBase()
+            ->groupBy(DB::raw('TRIM(borrower)'), 'product_id', 'warehouse_id')
+            ->select(
+                DB::raw('TRIM(borrower) as borrower'),
+                'product_id',
+                'warehouse_id',
+                DB::raw('SUM(quantity) as quantity'),
+                DB::raw("GROUP_CONCAT(CASE WHEN sku NOT LIKE 'NOSKU%' AND sku NOT LIKE 'NOSERIAL%' THEN sku END ORDER BY sku SEPARATOR '\n') as skus")
+            )
+            ->orderBy(DB::raw('TRIM(borrower)'))->orderBy('product_id')->orderBy('warehouse_id')
             ->paginate(50, ['*'], 'holds_page')
             ->withQueryString();
+        $holdProducts = Product::whereIn('id', $activeHolds->pluck('product_id')->unique())->get(['id', 'code', 'name'])->keyBy('id');
+        $holdWarehouses = \App\Models\Warehouse::whereIn('id', $activeHolds->pluck('warehouse_id')->filter()->unique())->get(['id', 'name'])->keyBy('id');
+        $activeHolds->getCollection()->transform(function ($row) use ($holdProducts, $holdWarehouses) {
+            $row->product = $holdProducts->get($row->product_id);
+            $row->warehouse = $holdWarehouses->get($row->warehouse_id);
+            $row->serials = array_values(array_filter(explode("\n", (string) $row->skus)));
+            return $row;
+        });
 
         $selectedProduct = $request->filled('product_id') ? Product::find($request->product_id, ['id', 'code', 'name']) : null;
         $users = User::whereIn('id', ProductItemBorrowLog::select('from_user_id')->whereNotNull('from_user_id'))
@@ -920,6 +941,25 @@ class TicketController extends Controller
             ->select('id', 'code', 'name')
             ->limit(20)
             ->get();
+
+        // Ghi chú lúc nhập (CN / TW / Hàng Demo ...) của hàng còn trong kho: phân biệt hàng cùng mã
+        $notesByProduct = \App\Models\ProductItem::whereIn('product_id', $products->pluck('id'))
+            ->where('status', \App\Models\ProductItem::STATUS_IN_STOCK)
+            ->whereNotNull('comments')->where('comments', '<>', '')
+            ->groupBy('product_id', 'comments')
+            ->selectRaw('product_id, comments, SUM(quantity) as qty')
+            ->get()
+            ->groupBy('product_id');
+
+        $products->each(function ($product) use ($notesByProduct) {
+            $counts = [];
+            foreach ($notesByProduct->get($product->id, collect()) as $line) {
+                foreach (\App\Models\ProductItem::importNotes([$line->comments]) as $note) {
+                    $counts[$note] = ($counts[$note] ?? 0) + (int) $line->qty;
+                }
+            }
+            $product->import_notes = collect($counts)->map(fn ($qty, $note) => ['note' => $note, 'qty' => $qty])->values();
+        });
 
         return response()->json($products);
     }

@@ -14,19 +14,38 @@
             <a href="{{ route('exports.delivery-note', $export) }}" target="_blank" class="inline-flex items-center px-4 py-2 bg-teal-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-teal-700 transition ease-in-out duration-150">
                 <i class="fas fa-print mr-2"></i> In biên bản giao hàng
             </a>
-            @if($export->status === 'draft' || $export->status === 'rejected')
-                @if($export->status === 'draft')
-                    <form action="{{ route('exports.request-export', $export) }}" method="POST" class="inline">
-                        @csrf
-                        <button type="submit" class="px-3 py-1.5 text-sm text-white bg-green-600 rounded-lg hover:bg-green-700">
-                            <i class="fas fa-file-export mr-1"></i>Yêu cầu xuất kho
-                        </button>
-                    </form>
-                @endif
-                <a href="{{ route('exports.edit', $export) }}" 
+            @if($export->status === 'draft')
+                <form action="{{ route('exports.request-export', $export) }}" method="POST" class="inline">
+                    @csrf
+                    <button type="submit" class="px-3 py-1.5 text-sm text-white bg-green-600 rounded-lg hover:bg-green-700">
+                        <i class="fas fa-file-export mr-1"></i>Yêu cầu xuất kho
+                    </button>
+                </form>
+            @endif
+
+            {{-- Cùng các nút với danh sách phiếu xuất --}}
+            @if($export->status === 'pending')
+                <a href="{{ route('exports.edit', $export) }}"
                    class="px-3 py-1.5 text-sm text-white bg-blue-500 rounded-lg hover:bg-blue-600">
                     <i class="fas fa-edit mr-1"></i>Chỉnh sửa
                 </a>
+                <button onclick="confirmApprove('{{ route('exports.approve', $export) }}', 'phiếu xuất kho')"
+                        class="px-3 py-1.5 text-sm text-white bg-green-500 hover:bg-green-600 rounded-lg">
+                    <i class="fas fa-check mr-1"></i>Duyệt xuất kho
+                </button>
+                <button onclick="confirmReject('{{ route('exports.reject', $export) }}', 'phiếu xuất kho')"
+                        class="px-3 py-1.5 text-sm text-white bg-red-500 hover:bg-red-600 rounded-lg">
+                    <i class="fas fa-times mr-1"></i>Từ chối
+                </button>
+            @elseif($export->status === 'rejected')
+                <form action="{{ route('exports.destroy', $export) }}" method="POST" class="inline">
+                    @csrf
+                    @method('DELETE')
+                    <button type="button" onclick="confirmDelete(this.form, 'phiếu xuất kho {{ $export->code }}')"
+                            class="px-3 py-1.5 text-sm text-white bg-red-500 hover:bg-red-600 rounded-lg">
+                        <i class="fas fa-trash mr-1"></i>Xóa
+                    </button>
+                </form>
             @endif
 
             @php
@@ -79,7 +98,9 @@
             <span class="px-3 py-1 text-sm font-semibold rounded-full bg-orange-100 text-orange-800">
                 <i class="fas fa-arrow-up mr-1"></i>Xuất kho
             </span>
-            @if($export->status === 'draft')
+            @if($export->status === 'pending')
+                <span class="px-3 py-1 text-sm font-semibold rounded-full bg-indigo-100 text-indigo-800">Sẵn sàng xuất kho (Chờ kho duyệt)</span>
+            @elseif($export->status === 'draft')
                 <span class="px-3 py-1 text-sm font-semibold rounded-full bg-gray-100 text-gray-800">Bản nháp</span>
             @elseif($export->status === 'pending_admin')
                 <span class="px-3 py-1 text-sm font-semibold rounded-full bg-yellow-100 text-yellow-800">Chờ Admin duyệt xuất (Kho chuẩn bị hàng)</span>
@@ -95,6 +116,8 @@
                 @endif
             @endif
         </div>
+
+        @include('exports.partials.invoice-status', ['export' => $export, 'class' => '-mt-2 mb-4'])
 
         <!-- Info Grid -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
@@ -470,6 +493,54 @@
             </div>
             @endif
         </div>
+
+        <!-- File license của các dòng PO thuộc đơn: xem / in / tải -->
+        @if(!empty($licenseFiles))
+            <div class="mb-6 border border-purple-200 rounded-lg overflow-hidden">
+                <div class="px-4 py-2.5 bg-purple-50 border-b border-purple-200 flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-purple-900"><i class="fas fa-key mr-1.5"></i>File license ({{ count($licenseFiles) }})</h3>
+                    <span class="text-xs text-purple-700">Bấm <b>In</b> để mở file và in, hoặc <b>Tải</b> để lưu về máy</span>
+                </div>
+                <table class="w-full text-sm">
+                    <thead class="bg-gray-50 text-xs text-gray-500 uppercase">
+                        <tr>
+                            <th class="px-4 py-2 text-left">Sản phẩm</th>
+                            <th class="px-4 py-2 text-left">PO</th>
+                            <th class="px-4 py-2 text-left">File</th>
+                            <th class="px-4 py-2 text-center w-40">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @foreach($licenseFiles as $lic)
+                            <tr>
+                                <td class="px-4 py-2 text-gray-800">{{ $lic['product_name'] }}</td>
+                                <td class="px-4 py-2 text-gray-600 whitespace-nowrap">{{ $lic['po_code'] }}</td>
+                                <td class="px-4 py-2 text-gray-700 break-all">{{ $lic['file_name'] }}</td>
+                                <td class="px-4 py-2 text-center whitespace-nowrap">
+                                    <button type="button" onclick="printLicenseFile(@js($lic['preview_url']))"
+                                            class="px-2.5 py-1 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded">
+                                        <i class="fas fa-print mr-1"></i>In
+                                    </button>
+                                    <a href="{{ $lic['download_url'] }}" class="px-2.5 py-1 text-xs font-semibold text-purple-700 bg-white border border-purple-300 hover:bg-purple-50 rounded">
+                                        <i class="fas fa-download mr-1"></i>Tải
+                                    </a>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+            <script>
+                // Mở file license ở tab mới và bật hộp thoại in (PDF / ảnh); loại file trình duyệt không in được thì chỉ mở xem
+                function printLicenseFile(url) {
+                    const win = window.open(url, '_blank');
+                    if (!win) return;
+                    win.addEventListener('load', function () {
+                        setTimeout(function () { try { win.focus(); win.print(); } catch (e) {} }, 400);
+                    });
+                }
+            </script>
+        @endif
 
         <!-- Timestamps -->
         <div class="mt-6 pt-4 border-t border-gray-200">

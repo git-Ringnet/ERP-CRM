@@ -284,6 +284,7 @@
                                             <span class="text-[10px] font-normal opacity-70 group-hover:opacity-100"><i class="fas fa-check mr-1 text-[9px]"></i>Chọn</span>
                                         </div>
                                         ${prod.name ? `<div class="text-xs text-gray-500 group-hover:text-white/90 line-clamp-1 mt-0.5">${escapeHtml(prod.name)}</div>` : ''}
+                                        ${(prod.import_notes || []).length ? `<div class="flex flex-wrap gap-1 mt-1">${prod.import_notes.map(n => `<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded border bg-amber-50 text-amber-800 border-amber-200" title="Ghi chú lúc nhập hàng (SL còn trong kho)"><i class="fas fa-sticky-note mr-1 text-[9px]"></i>${escapeHtml(n.note)} (${n.qty})</span>`).join('')}</div>` : ''}
                                     `;
                                 option.onmousedown = (e) => {
                                     e.preventDefault();

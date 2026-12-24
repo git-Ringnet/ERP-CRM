@@ -340,7 +340,25 @@ class SaleController extends Controller
             },
             'type' => 'sales.type',
             'status' => 'sales.status',
-            'total_amount' => 'sales.total_amount',
+            // Tổng tiền trước thuế (total - vat_amount); cột total_amount không tồn tại nên trước đây lọc/sắp xếp lỗi
+            'total_amount' => function ($q, $op, $val1 = '', $val2 = '') {
+                $expr = '(sales.total - COALESCE(sales.vat_amount, 0))';
+                $num = fn ($v) => (float) preg_replace('/[^\d.-]/', '', (string) $v);
+                match ($op) {
+                    'sort' => $q->reorder()->orderByRaw($expr . ' ' . (strtolower((string) $val1) === 'asc' ? 'asc' : 'desc')),
+                    'in' => $q->whereIn(\DB::raw('ROUND(' . $expr . ')'), array_map($num, (array) $val1)),
+                    'gt' => $val1 !== '' ? $q->whereRaw($expr . ' > ?', [$num($val1)]) : null,
+                    'gte' => $val1 !== '' ? $q->whereRaw($expr . ' >= ?', [$num($val1)]) : null,
+                    'lt' => $val1 !== '' ? $q->whereRaw($expr . ' < ?', [$num($val1)]) : null,
+                    'lte' => $val1 !== '' ? $q->whereRaw($expr . ' <= ?', [$num($val1)]) : null,
+                    'equals' => $val1 !== '' ? $q->whereRaw('ROUND(' . $expr . ') = ?', [round($num($val1))]) : null,
+                    'gt_0' => $q->whereRaw($expr . ' > 0'),
+                    'eq_0' => $q->whereRaw('COALESCE(' . $expr . ', 0) = 0'),
+                    'between' => ($val1 !== '' && $val2 !== '')
+                        ? $q->whereRaw($expr . ' BETWEEN ? AND ?', [min($num($val1), $num($val2)), max($num($val1), $num($val2))]) : null,
+                    default => null,
+                };
+            },
             'margin' => 'sales.margin',
             'date' => 'sales.date',
             'customer' => \App\Services\TableColumnFilterService::relationColumn('customer', 'name'),
@@ -3755,6 +3773,96 @@ class SaleController extends Controller
 
             $item->save();
         }
+    }
+
+    /**
+     * Tải bảng P&L ra Excel đúng như đang hiển thị: trang gửi lên các ô của bảng (đã lấy giá trị ô nhập),
+     * server ghi ra .xlsx, giữ ô gộp của tiêu đề.
+     */
+    public function exportPnlExcel(Request $request, Sale $sale)
+    {
+        $this->authorize('view', $sale);
+        $data = json_decode((string) $request->input('payload'), true);
+        $rows = is_array($data['rows'] ?? null) ? array_slice($data['rows'], 0, 2000) : [];
+        $merges = is_array($data['merges'] ?? null) ? array_slice($data['merges'], 0, 2000) : [];
+        $headerRows = max(0, min(10, (int) ($data['header_rows'] ?? 0)));
+        if (empty($rows)) {
+            return back()->with('error', 'Không đọc được bảng P&L để xuất Excel.');
+        }
+
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('P&L');
+        $sheet->setCellValue('A1', 'BẢNG PHÂN TÍCH HIỆU QUẢ KINH DOANH (P&L) - ' . $sale->code);
+        $sheet->setCellValue('A2', 'Khách hàng: ' . ($sale->customer_name ?: ($sale->customer->name ?? '')) . '   |   Trạng thái P&L: ' . $sale->pl_status_label . '   |   Ngày xuất file: ' . now()->format('d/m/Y H:i'));
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+        $offset = 3; // bảng bắt đầu từ dòng 4
+
+        $maxCols = 0;
+        foreach ($rows as $r => $cells) {
+            $cells = is_array($cells) ? array_slice($cells, 0, 200) : [];
+            $maxCols = max($maxCols, count($cells));
+            foreach ($cells as $c => $value) {
+                $value = trim((string) $value);
+                if ($value === '') {
+                    continue;
+                }
+                $coord = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($c + 1) . ($r + 1 + $offset);
+                $isHeader = $r < $headerRows;
+                // Số hiển thị kiểu 1,234,567.89 hoặc 12.5% → ghi dạng số để tính được trong Excel
+                if (!$isHeader && preg_match('/^-?\d{1,3}(,\d{3})*(\.\d+)?%?$|^-?\d+(\.\d+)?%?$/', $value)) {
+                    $isPercent = str_ends_with($value, '%');
+                    $number = (float) str_replace([',', '%'], '', $value);
+                    $sheet->setCellValueExplicit($coord, $isPercent ? $number / 100 : $number, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC);
+                    $sheet->getStyle($coord)->getNumberFormat()->setFormatCode($isPercent ? '0.00%' : (str_contains($value, '.') ? '#,##0.00' : '#,##0'));
+                } else {
+                    $sheet->setCellValueExplicit($coord, $value, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                }
+            }
+        }
+
+        foreach ($merges as $m) {
+            if (!is_array($m) || count($m) !== 4) {
+                continue;
+            }
+            [$r1, $c1, $r2, $c2] = array_map('intval', $m);
+            if ($r1 < 0 || $c1 < 0 || $r2 < $r1 || $c2 < $c1 || ($r1 === $r2 && $c1 === $c2) || $c2 >= 200) {
+                continue;
+            }
+            $range = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($c1 + 1) . ($r1 + 1 + $offset)
+                . ':' . \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($c2 + 1) . ($r2 + 1 + $offset);
+            try {
+                $sheet->mergeCells($range);
+            } catch (\Throwable $e) {
+                // bỏ qua ô gộp chồng nhau
+            }
+        }
+
+        if ($maxCols > 0) {
+            $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($maxCols);
+            $tableRange = 'A' . (1 + $offset) . ':' . $lastCol . (count($rows) + $offset);
+            $sheet->getStyle($tableRange)->getBorders()->getAllBorders()->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN);
+            $sheet->getStyle($tableRange)->getAlignment()->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER)->setWrapText(true);
+            if ($headerRows > 0) {
+                $headerRange = 'A' . (1 + $offset) . ':' . $lastCol . ($headerRows + $offset);
+                $sheet->getStyle($headerRange)->getFont()->setBold(true);
+                $sheet->getStyle($headerRange)->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle($headerRange)->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->getStartColor()->setRGB('FACC15');
+            }
+            $lastRowRange = 'A' . (count($rows) + $offset) . ':' . $lastCol . (count($rows) + $offset);
+            $sheet->getStyle($lastRowRange)->getFont()->setBold(true);
+            for ($c = 1; $c <= $maxCols; $c++) {
+                $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($c))->setWidth($c <= 3 ? 30 : 16);
+            }
+            $sheet->freezePane('A' . ($headerRows + 1 + $offset));
+        }
+
+        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+        $fileName = 'PnL-' . preg_replace('/[^A-Za-z0-9_-]+/', '-', $sale->code) . '.xlsx';
+
+        return response()->streamDownload(fn () => $writer->save('php://output'), $fileName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
     }
 
     /**

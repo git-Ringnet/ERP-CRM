@@ -2100,7 +2100,8 @@ class ProjectController extends Controller
         $oldExpiry = $project->vendor_quote_valid_until?->format('Y-m-d');
         if ($explicitExpiry !== null && $explicitExpiry !== $oldExpiry) {
             $validated['vendor_quote_valid_until'] = $explicitExpiry;
-        } elseif ($isFtn && $project->vendor_quote_valid_until && $newEndDateCarbon->gt($project->vendor_quote_valid_until)) {
+        } elseif (($isFtn || $project->isFtnProject()) && $project->vendor_quote_valid_until && $newEndDateCarbon->gt($project->vendor_quote_valid_until)) {
+            // Cùng cách nhận diện FTN với cảnh báo hết hạn (Project::expiry_date): team PO, hãng tên Fortinet hoặc mã FTN
             $validated['vendor_quote_valid_until'] = $validated['end_date'];
         } else {
             unset($validated['vendor_quote_valid_until']);

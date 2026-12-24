@@ -304,7 +304,7 @@
                 </form>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-sm text-left">
+                <table class="w-full text-sm text-left" data-no-excel-filter>
                     <thead class="bg-gray-50 text-xs text-gray-500 uppercase font-semibold">
                         <tr class="divide-x divide-gray-100 border-b border-gray-200">
                             <th class="px-4 py-3 text-center w-12 whitespace-nowrap">STT</th>
@@ -317,10 +317,26 @@
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
+                        @php
+                            // Người giữ chỉ hiện một lần cho cả nhóm, kèm tổng SL đang giữ
+                            $holderRowCounts = $holdSummary->countBy(fn ($r) => mb_strtolower($r->borrower));
+                            $holderQty = $holdSummary->groupBy(fn ($r) => mb_strtolower($r->borrower))->map->sum('qty');
+                            $holderIndex = 0;
+                        @endphp
                         @forelse($holdSummary as $row)
-                            <tr class="hover:bg-gray-50/50 divide-x divide-gray-50">
-                                <td class="px-4 py-3 text-center text-gray-500">{{ $loop->iteration }}</td>
-                                <td class="px-4 py-3 font-medium text-gray-700 whitespace-nowrap">{{ $row->borrower }}</td>
+                            @php
+                                $holderKey = mb_strtolower($row->borrower);
+                                $isFirstOfHolder = $loop->first || mb_strtolower($holdSummary[$loop->index - 1]->borrower) !== $holderKey;
+                                if ($isFirstOfHolder) $holderIndex++;
+                            @endphp
+                            <tr class="hover:bg-gray-50/50 divide-x divide-gray-50 {{ $isFirstOfHolder && !$loop->first ? 'border-t-2 border-gray-300' : '' }}">
+                                @if($isFirstOfHolder)
+                                    <td class="px-4 py-3 text-center text-gray-500 align-top" rowspan="{{ $holderRowCounts[$holderKey] }}">{{ $holderIndex }}</td>
+                                    <td class="px-4 py-3 font-medium text-gray-700 whitespace-nowrap align-top bg-gray-50/40" rowspan="{{ $holderRowCounts[$holderKey] }}">
+                                        {{ $row->borrower }}
+                                        <div class="text-xs font-normal text-gray-500 mt-0.5">{{ $holderRowCounts[$holderKey] }} mã · {{ (int) $holderQty[$holderKey] }} SL</div>
+                                    </td>
+                                @endif
                                 <td class="px-4 py-3 font-mono text-gray-700 whitespace-nowrap">{{ $row->product_code }}</td>
                                 <td class="px-4 py-3 text-gray-600">{{ $row->product_name }}</td>
                                 <td class="px-4 py-3 text-center font-bold text-gray-900">{{ (int) $row->qty }}</td>

@@ -176,6 +176,10 @@
                                             <a href="{{ asset('storage/' . $request->official_path) }}" target="_blank" class="inline-flex items-center text-[11px] font-bold text-emerald-600 hover:text-emerald-800">
                                                 <i class="fas fa-file-invoice mr-1 text-emerald-500"></i> HĐ chính thức
                                             </a>
+                                            <a href="{{ asset('storage/' . $request->official_path) }}" download="{{ 'HD-' . $sale->code . ($request->invoice_number ? '-' . $request->invoice_number : '') . '.' . pathinfo($request->official_path, PATHINFO_EXTENSION) }}"
+                                               class="inline-flex items-center text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 hover:bg-emerald-100" title="Tải file hóa đơn về máy">
+                                                <i class="fas fa-download mr-1"></i> Tải HĐ
+                                            </a>
                                         @endif
 
                                         {{-- Draft Invoice File --}}
@@ -183,6 +187,12 @@
                                             <a href="{{ asset('storage/' . $request->draft_path) }}" target="_blank" class="inline-flex items-center text-[11px] font-bold text-blue-600 hover:text-blue-800">
                                                 <i class="fas fa-file-pdf mr-1 text-blue-500"></i> File HĐ nháp ({{ $request->revisions->count() > 0 ? 'v' . $request->revisions->max('version') : 'v1' }})
                                             </a>
+                                            @if($request->draft_path !== $request->official_path)
+                                                <a href="{{ asset('storage/' . $request->draft_path) }}" download="{{ 'HD-nhap-' . $sale->code . '.' . pathinfo($request->draft_path, PATHINFO_EXTENSION) }}"
+                                                   class="inline-flex items-center text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 hover:bg-blue-100" title="Tải file hóa đơn nháp về máy">
+                                                    <i class="fas fa-download mr-1"></i> Tải
+                                                </a>
+                                            @endif
                                         @endif
 
                                         @if(!$request->draft_path && !$request->official_path && !$request->export)
@@ -290,6 +300,14 @@
                                                         <button type="button" onclick="openCreateExportModal({{ $request->id }})" class="w-full px-2.5 py-1.5 bg-teal-600 text-white text-[10px] font-bold rounded-lg hover:bg-teal-700 shadow-sm flex items-center justify-center gap-1.5" title="Tạo phiếu xuất kho và gửi thông báo kho">
                                                             <i class="fas fa-truck-loading"></i> TẠO YC XUẤT HÀNG
                                                         </button>
+                                                    @elseif(($request->is_invoiced || $request->status === 'official_issued') && $request->export && in_array($request->export->status, ['pending_invoice', 'pending'], true))
+                                                        {{-- Phiếu xuất đã tạo sẵn lúc Sales gửi yêu cầu: báo kho kiểm tra và duyệt xuất --}}
+                                                        <form action="{{ route('invoice-requests.notify-warehouse', $request->id) }}" method="POST" onsubmit="return confirm('Gửi thông báo cho Kho kiểm tra và duyệt xuất phiếu {{ $request->export->code }}?')">
+                                                            @csrf
+                                                            <button type="submit" class="w-full px-2.5 py-1.5 bg-teal-600 text-white text-[10px] font-bold rounded-lg hover:bg-teal-700 shadow-sm flex items-center justify-center gap-1.5" title="Báo kho kiểm tra phiếu xuất và duyệt xuất">
+                                                                <i class="fas fa-truck-loading"></i> TẠO YC XUẤT HÀNG
+                                                            </button>
+                                                        </form>
                                                     @endif
                                                 @else
                                                     <div class="text-[10px] text-emerald-700 bg-emerald-50 p-1.5 rounded border border-emerald-200 text-center font-bold">
@@ -331,6 +349,14 @@
                                                     <button type="button" onclick="openCreateExportModal({{ $request->id }})" class="w-full px-2.5 py-1.5 bg-teal-600 text-white text-[10px] font-bold rounded-lg hover:bg-teal-700 shadow-sm flex items-center justify-center gap-1.5" title="Tạo phiếu xuất kho và gửi thông báo kho">
                                                         <i class="fas fa-truck-loading"></i> TẠO YC XUẤT HÀNG
                                                     </button>
+                                                @elseif(($request->is_invoiced || $request->status === 'official_issued') && $request->export && in_array($request->export->status, ['pending_invoice', 'pending'], true))
+                                                    {{-- Phiếu xuất đã tạo sẵn lúc Sales gửi yêu cầu: báo kho kiểm tra và duyệt xuất --}}
+                                                    <form action="{{ route('invoice-requests.notify-warehouse', $request->id) }}" method="POST" onsubmit="return confirm('Gửi thông báo cho Kho kiểm tra và duyệt xuất phiếu {{ $request->export->code }}?')">
+                                                        @csrf
+                                                        <button type="submit" class="w-full px-2.5 py-1.5 bg-teal-600 text-white text-[10px] font-bold rounded-lg hover:bg-teal-700 shadow-sm flex items-center justify-center gap-1.5" title="Báo kho kiểm tra phiếu xuất và duyệt xuất">
+                                                            <i class="fas fa-truck-loading"></i> TẠO YC XUẤT HÀNG
+                                                        </button>
+                                                    </form>
                                                 @endif
                                             @else
                                                 <div class="text-[10px] text-indigo-700 bg-indigo-50 p-1.5 rounded border border-indigo-200 text-center font-medium">
@@ -338,7 +364,7 @@
                                                 </div>
                                             @endif
 
-                                            @if(($isSalesOwner || $isAdminRole) && $request->status === 'pending' && !$request->export_id && !$request->is_invoiced)
+                                            @if(($isSalesOwner || $isAdminRole) && $request->status === 'pending' && (!$request->export || $request->export->status !== 'completed') && !$request->is_invoiced)
                                                 <form action="{{ route('invoice-requests.cancel', $request->id) }}" method="POST" onsubmit="return confirm('Bạn có chắc muốn hủy yêu cầu này?')">
                                                     @csrf @method('DELETE')
                                                     <button type="submit" class="w-full py-1 text-gray-500 hover:text-red-600 text-[10px] text-center" title="Hủy yêu cầu">

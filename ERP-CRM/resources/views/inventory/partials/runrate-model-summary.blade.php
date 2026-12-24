@@ -26,7 +26,10 @@
                 <tr class="divide-x divide-gray-100 hover:bg-gray-50/60">
                     <td class="px-3 py-2.5 text-center text-gray-500">{{ ($rows->currentPage() - 1) * $rows->perPage() + $loop->iteration }}</td>
                     <td class="px-3 py-2.5 font-mono text-gray-800 whitespace-nowrap">{{ $row->product_code }}</td>
-                    <td class="px-3 py-2.5 text-gray-700">{{ $row->product_name }}</td>
+                    <td class="px-3 py-2.5 text-gray-700">
+                        {{ $row->product_name }}
+                        @include('inventory.partials.import-notes', ['notes' => $row->import_notes ?? []])
+                    </td>
                     <td class="px-3 py-2.5 text-center font-bold text-gray-900">{{ $row->total_qty }}</td>
                     <td class="px-3 py-2.5 text-center font-semibold {{ $row->held_qty > 0 ? 'text-orange-700' : 'text-gray-400' }}">{{ $row->held_qty }}</td>
                     <td class="px-3 py-2.5 text-center font-semibold {{ $row->cq_qty > 0 ? 'text-cyan-700' : 'text-gray-400' }}">{{ $row->cq_qty }}</td>

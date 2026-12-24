@@ -100,6 +100,25 @@ class ExportController extends Controller
             $query->where('status', $request->status);
         }
 
+        // Tình trạng hóa đơn: đã xuất HĐ / đã yêu cầu xuất HĐ / chưa yêu cầu (theo yêu cầu gắn phiếu, không có thì theo đơn bán)
+        if ($request->filled('invoice_status')) {
+            $invoiced = fn ($q) => $q->where(fn ($w) => $w->where('is_invoiced', true)->orWhere('status', 'official_issued'));
+            $anyRequest = function ($q) use ($invoiced, $request) {
+                $q->whereHas('invoiceRequest', fn ($r) => $request->invoice_status === 'invoiced' ? $invoiced($r) : $r)
+                  ->orWhere(fn ($w) => $w->whereDoesntHave('invoiceRequest')->where('reference_type', 'sale')
+                      ->whereHas('sale.invoiceRequests', fn ($r) => $request->invoice_status === 'invoiced' ? $invoiced($r) : $r));
+            };
+            match ($request->invoice_status) {
+                'invoiced' => $query->where($anyRequest),
+                'requested' => $query->where($anyRequest)->whereNot(function ($q) use ($invoiced) {
+                    $q->whereHas('invoiceRequest', $invoiced)
+                      ->orWhere(fn ($w) => $w->whereDoesntHave('invoiceRequest')->whereHas('sale.invoiceRequests', $invoiced));
+                }),
+                'none' => $query->where('reference_type', 'sale')->whereDoesntHave('invoiceRequest')->whereDoesntHave('sale.invoiceRequests'),
+                default => null,
+            };
+        }
+
         // Lọc theo hãng của sản phẩm trên phiếu xuất
         if ($request->filled('brand')) {
             $query->whereHas('items.product', fn ($p) => $p->where('brand', $request->brand));
@@ -249,10 +268,15 @@ class ExportController extends Controller
 
         $linkedSale = null;
         if ($export->reference_type === 'sale') {
-            $linkedSale = \App\Models\Sale::find($export->reference_id);
+            $linkedSale = \App\Models\Sale::with('invoiceRequests')->find($export->reference_id);
         }
+        $export->load('invoiceRequest');
+        $export->setRelation('sale', $linkedSale);
 
-        return view('exports.show', compact('export', 'exportedItems', 'linkedSale'));
+        // File license của các dòng PO thuộc đơn: kho in / gửi kèm khi giao hàng
+        $licenseFiles = $linkedSale ? $linkedSale->licenseFiles() : [];
+
+        return view('exports.show', compact('export', 'exportedItems', 'linkedSale', 'licenseFiles'));
     }
 
     /**
@@ -765,7 +789,7 @@ class ExportController extends Controller
         $export->load(['items.product', 'customer', 'invoiceRequest', 'contact']);
 
         $sale = $export->reference_type === 'sale'
-            ? \App\Models\Sale::with(['customer', 'contact', 'invoiceRequests'])->find($export->reference_id)
+            ? \App\Models\Sale::with(['customer', 'contact', 'invoiceRequests', 'items'])->find($export->reference_id)
             : null;
         $delivery = $export->deliveryInfo($sale);
         $invoiceRequest = $export->invoiceRequest
@@ -776,7 +800,21 @@ class ExportController extends Controller
         $isPlaceholder = fn ($sku) => str_starts_with((string) $sku, 'NOSKU') || str_starts_with((string) $sku, 'NOSERIAL');
         $exportedSerials = ProductItem::where('export_id', $export->id)->get()->groupBy('product_id');
 
-        $rows = $export->items->groupBy('product_id')->map(function ($items) use ($export, $exportedSerials, $isPlaceholder) {
+        // Mô tả hàng = nội dung xuất HĐ tiếng Việt: yêu cầu xuất HĐ → nội dung xuất HĐ trên đơn → tên hàng
+        $invoiceDescription = function (int $productId) use ($invoiceRequest, $sale): ?string {
+            $saleItem = $sale?->items->firstWhere('product_id', $productId);
+            $requested = collect($invoiceRequest?->requested_items ?: [])->first(fn ($i) => (int) ($i['product_id'] ?? 0) === $productId);
+            $descriptions = $invoiceRequest?->item_descriptions ?: [];
+
+            return collect([
+                $requested['custom_description'] ?? null,
+                $saleItem ? ($descriptions[$saleItem->id] ?? null) : null,
+                $descriptions[$productId] ?? null,
+                $saleItem?->custom_fields['invoice_description'] ?? null,
+            ])->first(fn ($v) => filled($v) && $v !== ($saleItem?->product_name));
+        };
+
+        $rows = $export->items->groupBy('product_id')->map(function ($items) use ($export, $exportedSerials, $isPlaceholder, $invoiceDescription) {
             $first = $items->first();
             if ($export->status === 'completed') {
                 $serials = ($exportedSerials[$first->product_id] ?? collect())->pluck('sku');
@@ -787,7 +825,7 @@ class ExportController extends Controller
 
             return [
                 'code' => $first->product->code ?? '',
-                'name' => $first->product->name ?? '',
+                'name' => $invoiceDescription((int) $first->product_id) ?: ($first->product->name ?? ''),
                 'quantity' => (int) $items->sum('quantity'),
                 'serials' => $serials->reject($isPlaceholder)->unique()->values(),
             ];
@@ -801,12 +839,46 @@ class ExportController extends Controller
             'contact_phone' => $delivery['phone'],
         ];
 
+        $export->loadMissing('deliveryNoteSavedBy');
+
         return view('reports.vouchers.bien-ban-giao-hang', [
             'export' => $export,
             'rows' => $rows,
             'partyA' => $partyA,
             'invoiceNumber' => $invoiceRequest?->invoice_number,
+            'savedHtml' => $export->delivery_note_html,
         ]);
+    }
+
+    /**
+     * Lưu bản biên bản giao hàng đã chỉnh sửa của phiếu: lần in sau mở lại đúng bản này.
+     */
+    public function saveDeliveryNote(Request $request, Export $export)
+    {
+        $this->authorize('view', $export);
+        $request->validate(['html' => 'required|string|max:2000000']);
+
+        $export->update([
+            'delivery_note_html' => \App\Support\EditableHtmlSanitizer::clean($request->input('html')),
+            'delivery_note_saved_at' => now(),
+            'delivery_note_saved_by' => auth()->id(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Đã lưu biên bản lúc ' . $export->delivery_note_saved_at->format('H:i d/m/Y') . '.',
+        ]);
+    }
+
+    /**
+     * Bỏ bản đã lưu, biên bản lấy lại nội dung theo dữ liệu phiếu xuất.
+     */
+    public function resetDeliveryNote(Export $export)
+    {
+        $this->authorize('view', $export);
+        $export->update(['delivery_note_html' => null, 'delivery_note_saved_at' => null, 'delivery_note_saved_by' => null]);
+
+        return response()->json(['success' => true]);
     }
 
     public function exportVoucherToExcel(Export $export)

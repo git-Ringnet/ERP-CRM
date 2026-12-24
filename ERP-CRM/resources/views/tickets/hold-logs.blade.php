@@ -82,7 +82,20 @@
                             <td class="px-4 py-2.5 font-semibold text-blue-700">{{ $held->borrower }}</td>
                             <td class="px-4 py-2.5 font-mono text-gray-800">{{ $held->product?->code }}</td>
                             <td class="px-4 py-2.5 text-gray-700">{{ $held->product?->name }}</td>
-                            <td class="px-4 py-2.5 font-mono text-xs text-gray-600">{{ $held->sku }}</td>
+                            <td class="px-4 py-2.5 font-mono text-xs text-gray-600 align-top">
+                                @php $serials = $held->serials ?? []; @endphp
+                                @if(count($serials) === 0)
+                                    <span class="text-gray-400">-</span>
+                                @elseif(count($serials) <= 5)
+                                    {!! collect($serials)->map(fn ($sn) => e($sn))->implode('<br>') !!}
+                                @else
+                                    {!! collect($serials)->take(3)->map(fn ($sn) => e($sn))->implode('<br>') !!}
+                                    <details class="mt-0.5">
+                                        <summary class="cursor-pointer text-blue-600 hover:underline font-sans select-none">+ {{ count($serials) - 3 }} S/N khác</summary>
+                                        {!! collect($serials)->slice(3)->map(fn ($sn) => e($sn))->implode('<br>') !!}
+                                    </details>
+                                @endif
+                            </td>
                             <td class="px-4 py-2.5 text-gray-600">{{ $held->warehouse?->name }}</td>
                             <td class="px-4 py-2.5 text-center font-bold text-gray-900">{{ $held->quantity }}</td>
                         </tr>

@@ -2,6 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Biên bản giao hàng - {{ $export->code }}</title>
     @php
         $pad = fn ($n) => str_pad((string) $n, 2, '0', STR_PAD_LEFT);
@@ -16,6 +17,9 @@
         .toolbar button { padding: 7px 16px; border: 0; border-radius: 4px; cursor: pointer; font-weight: 600; }
         .toolbar .primary { background: #2563eb; color: #fff; }
         .toolbar .secondary { background: #e5e7eb; color: #111827; }
+        .toolbar .save { background: #059669; color: #fff; }
+        .toolbar .status { margin-left: auto; color: #d1d5db; font-size: 12px; }
+        .toolbar .status.dirty { color: #fbbf24; font-weight: 600; }
         .sheet { width: 21cm; min-height: 29.7cm; box-sizing: border-box; margin: 16px auto; padding: 1.2cm 1.5cm; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
         .sheet [contenteditable]:hover { outline: 1px dashed #93c5fd; }
         .sheet [contenteditable]:focus { outline: 1px solid #2563eb; background: #eff6ff; }
@@ -53,12 +57,24 @@
 </head>
 <body>
     <div class="toolbar">
-        <button class="primary" onclick="window.print()">In biên bản</button>
-        <button class="secondary" onclick="location.reload()">Hoàn tác chỉnh sửa</button>
-        <span>Bấm vào nội dung để sửa trực tiếp trước khi in. Người liên hệ Bên B sửa xong sẽ được nhớ cho lần in sau.</span>
+        <button class="primary" type="button" onclick="printDeliveryNote()">In biên bản</button>
+        <button class="save" type="button" onclick="saveDeliveryNote()">Lưu biên bản</button>
+        <button class="secondary" type="button" onclick="undoDeliveryNoteEdits()">Hoàn tác chỉnh sửa</button>
+        <button class="secondary" type="button" onclick="resetDeliveryNote()" title="Bỏ bản đã lưu, lấy lại nội dung theo dữ liệu phiếu xuất">Lấy lại mẫu gốc</button>
+        <span>Bấm vào nội dung để sửa trực tiếp. Bản đã lưu (hoặc đã in) sẽ được mở lại cho lần in sau của phiếu này.</span>
+        <span class="status" id="deliveryNoteStatus">
+            @if($export->delivery_note_saved_at)
+                Đã lưu {{ $export->delivery_note_saved_at->format('H:i d/m/Y') }}{{ $export->deliveryNoteSavedBy ? ' - ' . $export->deliveryNoteSavedBy->name : '' }}
+            @else
+                Mẫu gốc (chưa lưu)
+            @endif
+        </span>
     </div>
 
-    <div class="sheet">
+    <div class="sheet" id="deliveryNoteSheet">
+    @if($savedHtml)
+        {!! $savedHtml !!}
+    @else
         <div class="header">
             <div class="logo">
                 @if($logo)<img src="{{ $logo }}" alt="Tech Horizon">@endif
@@ -152,19 +168,79 @@
                 <div class="dots">.............................</div>
             </div>
         </div>
+    @endif
     </div>
 
     <script>
+        const sheet = document.getElementById('deliveryNoteSheet');
+        const statusEl = document.getElementById('deliveryNoteStatus');
+        const saveUrl = @js(route('exports.delivery-note.save', $export));
+        const csrf = document.querySelector('meta[name="csrf-token"]').content;
+        let dirty = false;
+
         (function () {
+            // Người liên hệ Bên B: nhớ trên máy cho các phiếu chưa có bản lưu
             const key = 'delivery_note_party_b_contact';
             const el = document.getElementById('party-b-contact');
+            if (!el) return;
             const saved = localStorage.getItem(key);
-            if (saved) el.textContent = saved;
+            if (saved && !@js((bool) $savedHtml)) el.textContent = saved;
             el.addEventListener('blur', function () {
                 const value = el.textContent.trim();
                 if (value) localStorage.setItem(key, value); else { localStorage.removeItem(key); el.textContent = @js($defaultPartyBContact); }
             });
         })();
+
+        sheet.addEventListener('input', function () {
+            dirty = true;
+            statusEl.textContent = 'Có chỉnh sửa chưa lưu';
+            statusEl.classList.add('dirty');
+        });
+        window.addEventListener('beforeunload', function (e) {
+            if (dirty) { e.preventDefault(); e.returnValue = ''; }
+        });
+
+        async function saveDeliveryNote(silent = false) {
+            try {
+                const res = await fetch(saveUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                    body: JSON.stringify({ html: sheet.innerHTML }),
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) throw new Error(data.message || 'Lưu không thành công');
+                dirty = false;
+                statusEl.textContent = data.message;
+                statusEl.classList.remove('dirty');
+                return true;
+            } catch (err) {
+                if (!silent) alert('Không lưu được biên bản: ' + err.message);
+                return false;
+            }
+        }
+
+        async function printDeliveryNote() {
+            // In xong lần sau mở lại đúng bản đã in
+            await saveDeliveryNote(true);
+            window.print();
+        }
+
+        function undoDeliveryNoteEdits() {
+            if (dirty && !confirm('Bỏ các chỉnh sửa chưa lưu, quay về bản đã lưu gần nhất?')) return;
+            dirty = false;
+            location.reload();
+        }
+
+        async function resetDeliveryNote() {
+            if (!confirm('Bỏ bản đã lưu và lấy lại nội dung biên bản theo dữ liệu phiếu xuất?')) return;
+            const res = await fetch(saveUrl, {
+                method: 'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+            });
+            if (!res.ok) { alert('Không lấy lại được mẫu gốc.'); return; }
+            dirty = false;
+            location.reload();
+        }
     </script>
 </body>
 </html>

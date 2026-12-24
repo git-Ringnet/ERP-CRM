@@ -171,7 +171,46 @@ class InvoiceRequestController extends Controller
             'note' => ($invoiceRequest->needs_draft ? 'Khởi tạo yêu cầu xuất HĐ (Cần HĐ nháp)' : 'Khởi tạo yêu cầu xuất HĐ (Xuất trực tiếp)') . ' - Chi tiết mặt hàng: ' . $itemSummary,
         ]);
 
-        return back()->with('success', 'Đã gửi yêu cầu xuất hóa đơn thành công!');
+        // Báo Kế toán có yêu cầu xuất HĐ mới
+        foreach (\App\Models\User::where('status', 'active')->whereHas('roles', fn ($q) => $q->where('slug', 'accountant'))->get() as $accountant) {
+            \App\Models\Notification::create([
+                'user_id' => $accountant->id,
+                'type' => 'invoice_alert',
+                'title' => 'Yêu cầu xuất hóa đơn mới - ' . $sale->code,
+                'message' => auth()->user()->name . " gửi yêu cầu xuất hóa đơn #{$invoiceRequest->id} cho đơn {$sale->code}"
+                    . ($invoiceRequest->needs_draft ? ' (cần HĐ nháp).' : ' (xuất trực tiếp).'),
+                'link' => route('invoice-requests.show', $invoiceRequest->id),
+                'icon' => 'fas fa-file-invoice-dollar',
+                'color' => 'indigo',
+            ]);
+        }
+
+        // Kho thấy ngay phiếu xuất để chuẩn bị hàng; chỉ duyệt xuất được sau khi Kế toán xuất HĐ
+        $exportMessage = '';
+        try {
+            $export = DB::transaction(function () use ($invoiceRequest, $sale) {
+                $items = $this->capToRemainingExportable($sale, $this->exportItemsFromRequest($invoiceRequest, $sale));
+                if (empty($items)) {
+                    return null;
+                }
+                $warehouseId = \App\Models\Warehouse::active()->value('id') ?: 1;
+
+                return $this->createLinkedExport($invoiceRequest, $sale, $items, (int) $warehouseId, 'Kho chuẩn bị hàng, chờ Kế toán xuất hóa đơn.', 'pending_invoice');
+            });
+            if ($export) {
+                $this->notifyWarehouseUsers(
+                    $export,
+                    'Chuẩn bị hàng - ' . $sale->code,
+                    "Đơn {$sale->code} vừa gửi yêu cầu xuất hóa đơn. Phiếu xuất {$export->code} đang chờ Kế toán xuất HĐ, kho chuẩn bị hàng trước."
+                );
+                $exportMessage = " Đã tạo phiếu xuất kho {$export->code} (chờ Kế toán xuất HĐ) để kho chuẩn bị hàng.";
+            }
+        } catch (\Throwable $e) {
+            report($e);
+            $exportMessage = ' Chưa tạo được phiếu xuất kho, Admin tạo yêu cầu xuất hàng sau khi xuất HĐ.';
+        }
+
+        return back()->with('success', 'Đã gửi yêu cầu xuất hóa đơn thành công!' . $exportMessage);
     }
 
     /**
@@ -358,21 +397,8 @@ class InvoiceRequestController extends Controller
                 'note' => 'Xác nhận và hoàn tất hóa đơn',
             ]);
 
-            // Update linked export status from pending_invoice to pending (Chờ xử lý / Chờ kho xuất)
-            if ($invoiceRequest->export_id) {
-                $linkedExport = \App\Models\Export::find($invoiceRequest->export_id);
-                if ($linkedExport && $linkedExport->status === 'pending_invoice') {
-                    $linkedExport->update(['status' => 'pending']);
-                }
-            } else {
-                $linkedExports = \App\Models\Export::where('reference_type', 'sale')
-                    ->where('reference_id', $invoiceRequest->sale_id)
-                    ->where('status', 'pending_invoice')
-                    ->get();
-                foreach ($linkedExports as $le) {
-                    $le->update(['status' => 'pending']);
-                }
-            }
+            // Đã xuất HĐ: phiếu xuất chờ Kế toán chuyển sang chờ kho duyệt xuất
+            $this->releaseLinkedExports($invoiceRequest);
 
             // Update invoice_date and payment_due_date on Sale if provided
             if ($request->filled('invoice_date') || $request->filled('payment_due_date')) {
@@ -408,6 +434,9 @@ class InvoiceRequestController extends Controller
                 'status' => 'official_issued',
                 'finance_id' => $invoiceRequest->admin_id ?? auth()->id(),
                 'official_path' => $invoiceRequest->draft_path,
+                // Ngày HĐ kế toán nhập lúc tải HĐ (lưu trên đơn) để báo cáo / công nợ có ngày xuất HĐ
+                'is_invoiced' => true,
+                'invoiced_at' => $invoiceRequest->invoiced_at ?? $invoiceRequest->sale->invoice_date ?? now(),
             ]);
 
             $currentVersion = (int) $invoiceRequest->revisions()->max('version') ?: 1;
@@ -421,21 +450,8 @@ class InvoiceRequestController extends Controller
                 'note' => 'Sales đã kiểm tra và xác nhận hóa đơn chính xác - Hoàn tất quy trình xuất HĐ.',
             ]);
 
-            // Update linked export status from pending_invoice to pending (Chờ kho xuất hàng)
-            if ($invoiceRequest->export_id) {
-                $linkedExport = \App\Models\Export::find($invoiceRequest->export_id);
-                if ($linkedExport && $linkedExport->status === 'pending_invoice') {
-                    $linkedExport->update(['status' => 'pending']);
-                }
-            } else {
-                $linkedExports = \App\Models\Export::where('reference_type', 'sale')
-                    ->where('reference_id', $invoiceRequest->sale_id)
-                    ->where('status', 'pending_invoice')
-                    ->get();
-                foreach ($linkedExports as $le) {
-                    $le->update(['status' => 'pending']);
-                }
-            }
+            // Đã xuất HĐ: phiếu xuất chờ Kế toán chuyển sang chờ kho duyệt xuất
+            $this->releaseLinkedExports($invoiceRequest);
 
             // Ensure invoice_date and payment_due_date on Sale are set
             $sale = $invoiceRequest->sale;
@@ -596,36 +612,8 @@ class InvoiceRequestController extends Controller
             ->whereNotNull('attachment_path')
             ->get();
 
-        // 4. E-licenses
-        $licenseFiles = [];
-        if ($sale) {
-            // Chỉ license của dòng PO thuộc SO này (PO gom nhiều SO)
-            foreach ($sale->ownPurchaseOrderItems() as $poItem) {
-                $po = $poItem->purchaseOrder;
-                if ($poItem->license_file) {
-                    $decoded = json_decode($poItem->license_file, true);
-                    if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
-                        foreach ($decoded as $index => $f) {
-                            $licenseFiles[] = [
-                                'po_code' => $po->code,
-                                'product_name' => $poItem->product_name ?: ($poItem->product->name ?? 'N/A'),
-                                'file_name' => basename($f),
-                                'file_path' => $f,
-                                'preview_url' => route('purchase-orders.items.preview-license', [$poItem->id, $index])
-                            ];
-                        }
-                    } else {
-                        $licenseFiles[] = [
-                            'po_code' => $po->code,
-                            'product_name' => $poItem->product_name ?: ($poItem->product->name ?? 'N/A'),
-                            'file_name' => basename($poItem->license_file),
-                            'file_path' => $poItem->license_file,
-                            'preview_url' => route('purchase-orders.items.preview-license', [$poItem->id, 0])
-                        ];
-                    }
-                }
-            }
-        }
+        // 4. E-licenses: chỉ license của dòng PO thuộc SO này (PO gom nhiều SO)
+        $licenseFiles = $sale ? $sale->licenseFiles() : [];
 
         // Dropdown data for active warehouses
         $warehouses = \App\Models\Warehouse::where('status', 'active')->get();
@@ -677,13 +665,29 @@ class InvoiceRequestController extends Controller
         $note = $request->input('note', 'Admin đã thông báo bộ phận Kho thực hiện xuất hàng.');
         $warehouseId = $request->input('warehouse_id') ?: (\App\Models\Warehouse::active()->value('id') ?: 1);
 
+        if (!$invoiceRequest->is_invoiced && $invoiceRequest->status !== 'official_issued') {
+            return back()->with('error', 'Kế toán chưa xuất hóa đơn cho yêu cầu này, chưa thể yêu cầu kho xuất hàng.');
+        }
+
         DB::beginTransaction();
         try {
+            $linkedExport = $invoiceRequest->export_id ? \App\Models\Export::find($invoiceRequest->export_id) : null;
+            if ($linkedExport && in_array($linkedExport->status, ['completed', 'cancelled'], true)) {
+                DB::rollBack();
+                return back()->with('error', "Phiếu xuất kho {$linkedExport->code} của yêu cầu này đã {$linkedExport->status_label}.");
+            }
+
             // Check if there are physical goods in this invoice request
             $itemsToExport = [];
             $customItemsInput = $request->input('items', []);
 
-            if (!empty($customItemsInput) && is_array($customItemsInput)) {
+            if ($linkedExport) {
+                $itemsToExport = $linkedExport->items->map(fn ($item) => [
+                    'product_id' => $item->product_id,
+                    'quantity' => (int) $item->quantity,
+                    'product_name' => $item->product->name ?? '',
+                ])->all();
+            } elseif (!empty($customItemsInput) && is_array($customItemsInput)) {
                 foreach ($customItemsInput as $pid => $itemData) {
                     $qty = (int)($itemData['quantity'] ?? 0);
                     if ($qty <= 0) continue;
@@ -702,41 +706,7 @@ class InvoiceRequestController extends Controller
                     ];
                 }
             } else {
-                $requestedItems = $invoiceRequest->requested_items ?: [];
-
-                if (!empty($requestedItems) && is_array($requestedItems)) {
-                    foreach ($requestedItems as $rItem) {
-                        if (!empty($rItem['is_service'])) {
-                            continue; // Skip services for physical warehouse export
-                        }
-                        $qty = (int)($rItem['quantity'] ?? 0);
-                        $rProductId = ($rItem['product_id'] ?? null) ?: $sale->items->firstWhere('id', $rItem['sale_item_id'] ?? 0)?->product_id;
-                        if ($qty > 0 && !empty($rProductId)) {
-                            $itemsToExport[] = [
-                                'product_id' => $rProductId,
-                                'quantity' => $qty,
-                                'unit_price' => (float)($rItem['price'] ?? 0),
-                                'calculated_total' => (float)($rItem['price'] ?? 0) * $qty,
-                                'product_name' => $rItem['product_name'] ?? '',
-                            ];
-                        }
-                    }
-                } else {
-                    foreach ($sale->items as $sItem) {
-                        if ($sItem->is_service) continue;
-                        $rem = $sItem->remaining_exportable_quantity;
-                        $qty = $rem > 0 ? $rem : $sItem->quantity;
-                        if ($qty > 0 && $sItem->product_id) {
-                            $itemsToExport[] = [
-                                'product_id' => $sItem->product_id,
-                                'quantity' => $qty,
-                                'unit_price' => (float)$sItem->price,
-                                'calculated_total' => (float)$sItem->price * $qty,
-                                'product_name' => $sItem->product_name ?: ($sItem->product->name ?? ''),
-                            ];
-                        }
-                    }
-                }
+                $itemsToExport = $this->exportItemsFromRequest($invoiceRequest, $sale);
             }
 
             if (empty($itemsToExport)) {
@@ -744,78 +714,36 @@ class InvoiceRequestController extends Controller
                 return back()->with('error', 'Đợt yêu cầu này không có sản phẩm vật lý nào có thể xuất kho (toàn bộ là hàng dịch vụ hoặc sản phẩm chưa liên kết mã hàng trong kho).');
             }
 
-            // Chỉ yêu cầu xuất hàng khi hàng đã về / trong kho đủ hàng (tồn thực tế mọi kho), không tạo phiếu khi chưa đủ
+            // Chỉ yêu cầu xuất hàng khi hàng đã về / trong kho đủ hàng (tồn thực tế mọi kho)
             $notArrived = $this->itemsNotInStock($itemsToExport);
             if (!empty($notArrived)) {
                 DB::rollBack();
-                return back()->with('error', 'Hàng chưa về, chưa đủ hàng trong kho để xuất: ' . implode('; ', $notArrived) . '. Chưa tạo phiếu xuất kho.');
+                return back()->with('error', 'Hàng chưa về, chưa đủ hàng trong kho để xuất: ' . implode('; ', $notArrived) . '.' . ($linkedExport ? '' : ' Chưa tạo phiếu xuất kho.'));
             }
 
             // Không xuất vượt SL bán: trừ phần đã có phiếu xuất (kể cả phiếu tạo từ tab Kho & Giao nhận)
-            $requestedByProduct = [];
-            foreach ($invoiceRequest->export_id ? [] : $itemsToExport as $expItem) {
-                $requestedByProduct[$expItem['product_id']] = ($requestedByProduct[$expItem['product_id']] ?? 0) + $expItem['quantity'];
-            }
-            foreach ($requestedByProduct as $pid => $qty) {
-                $ordered = (float) $sale->items->where('product_id', $pid)->sum('quantity');
-                $exported = (float) \App\Models\ExportItem::where('product_id', $pid)
-                    ->whereHas('export', fn ($q) => $q->where('reference_type', 'sale')->where('reference_id', $sale->id)
-                        ->whereNotIn('status', ['cancelled', 'rejected']))
-                    ->sum('quantity');
-                if ($qty > $ordered - $exported) {
-                    DB::rollBack();
-                    $name = $sale->items->firstWhere('product_id', $pid)?->product_name ?? "ID {$pid}";
-                    return back()->with('error', "Sản phẩm '{$name}': SL xuất ({$qty}) vượt quá SL còn lại chưa có phiếu xuất (" . max(0, $ordered - $exported) . "). Kiểm tra các phiếu xuất đã tạo ở tab Kho & Giao nhận.");
-                }
-            }
-
-            // If no export is linked to this request and we have physical goods, create an Export slip
-            $exportCreated = null;
-            if (!$invoiceRequest->export_id && !empty($itemsToExport)) {
-                $exportCode = \App\Models\Export::generateCode();
-                $exportCreated = \App\Models\Export::create([
-                    'code' => $exportCode,
-                    'warehouse_id' => $warehouseId,
-                    'customer_id' => $sale->customer_id,
-                    'project_id' => $sale->project_id,
-                    'contact_id' => $sale->contact_id,
-                    'date' => now()->toDateString(),
-                    'employee_id' => auth()->id(),
-                    'total_qty' => array_sum(array_column($itemsToExport, 'quantity')),
-                    'reference_type' => 'sale',
-                    'reference_id' => $sale->id,
-                    'note' => "Xuất kho theo yêu cầu hóa đơn #{$invoiceRequest->id} của đơn hàng {$sale->code}. {$note}",
-                    'status' => 'pending', // Pending warehouse approval & stock reduction
-                ]);
-
+            if (!$linkedExport) {
+                $requestedByProduct = [];
                 foreach ($itemsToExport as $expItem) {
-                    \App\Models\ExportItem::create([
-                        'export_id' => $exportCreated->id,
-                        'product_id' => $expItem['product_id'],
-                        // Kho riêng từng dòng: license nằm ở Kho license dù đầu phiếu là Kho dự án
-                        'warehouse_id' => $sale->exportWarehouseIdForProduct((int) $expItem['product_id'], (int) $expItem['quantity'], (int) $warehouseId),
-                        'quantity' => $expItem['quantity'],
-                        'unit_price' => $expItem['unit_price'],
-                        'total' => $expItem['calculated_total'],
-                    ]);
+                    $requestedByProduct[$expItem['product_id']] = ($requestedByProduct[$expItem['product_id']] ?? 0) + $expItem['quantity'];
                 }
-
-                $invoiceRequest->update(['export_id' => $exportCreated->id]);
-
-                // Gán sẵn hàng (S/N / không serial) cho phiếu để kho duyệt được ngay, không cần mở trang chi tiết trước
-                app(\App\Services\SaleExportSyncService::class)->syncExportSerialsFromSale($sale);
-                // Kho phiếu theo kho các dòng (license nằm Kho license, hàng dự án nằm Kho dự án → "Nhiều kho")
-                $exportCreated->refresh()->syncWarehouseFromItems();
+                foreach ($requestedByProduct as $pid => $qty) {
+                    $remaining = $this->remainingExportableQuantity($sale, (int) $pid);
+                    if ($qty > $remaining) {
+                        DB::rollBack();
+                        $name = $sale->items->firstWhere('product_id', $pid)?->product_name ?? "ID {$pid}";
+                        return back()->with('error', "Sản phẩm '{$name}': SL xuất ({$qty}) vượt quá SL còn lại chưa có phiếu xuất ({$remaining}). Kiểm tra các phiếu xuất đã tạo ở tab Kho & Giao nhận.");
+                    }
+                }
             }
 
-            // Update linked exports to pending if pending_invoice
-            $linkedExports = \App\Models\Export::where('reference_type', 'sale')
-                ->where('reference_id', $sale->id)
-                ->where('status', 'pending_invoice')
-                ->get();
-            foreach ($linkedExports as $exp) {
-                $exp->update(['status' => 'pending']);
-            }
+            $exportCreated = $linkedExport
+                ? null
+                : $this->createLinkedExport($invoiceRequest, $sale, $itemsToExport, (int) $warehouseId, $note, 'pending');
+
+            // Đã xuất HĐ: phiếu đang chờ Kế toán chuyển sang chờ kho duyệt xuất
+            $this->releaseLinkedExports($invoiceRequest->fresh());
+            $export = $exportCreated ?? $linkedExport?->fresh();
 
             // Create revision log
             \App\Models\InvoiceRequestRevision::create([
@@ -823,28 +751,178 @@ class InvoiceRequestController extends Controller
                 'user_id' => auth()->id(),
                 'version' => (int) $invoiceRequest->revisions()->max('version') ?: 1,
                 'action' => 'admin_notified_warehouse',
-                'note' => $note . ($exportCreated ? " (Đã tạo phiếu xuất kho {$exportCreated->code})" : ''),
+                'note' => $note . ($exportCreated ? " (Đã tạo phiếu xuất kho {$exportCreated->code})" : ($export ? " (Phiếu xuất kho {$export->code})" : '')),
             ]);
 
-            // Notify warehouse staff
-            $warehouseStaff = \App\Models\User::whereHas('roles', fn($q) => $q->whereIn('slug', ['warehouse', 'logistics', 'super_admin']))->get();
-            foreach ($warehouseStaff as $wh) {
-                \App\Models\Notification::create([
-                    'user_id' => $wh->id,
-                    'type' => 'warehouse_alert',
-                    'title' => 'Thông báo chuẩn bị xuất hàng - ' . $sale->code,
-                    'message' => "Admin (" . auth()->user()->name . ") đã thông báo xuất hàng cho đơn {$sale->code}." . ($exportCreated ? " Phiếu xuất: {$exportCreated->code}." : '') . " {$note}",
-                    'link' => $exportCreated ? route('exports.index', ['search' => $exportCreated->code]) : route('sales.show', $sale->id),
-                    'icon' => 'fas fa-truck-loading',
-                    'color' => 'teal',
-                ]);
-            }
+            $this->notifyWarehouseUsers(
+                $export,
+                'Yêu cầu xuất hàng - ' . $sale->code,
+                auth()->user()->name . " yêu cầu xuất hàng cho đơn {$sale->code}." . ($export ? " Phiếu xuất: {$export->code}, vui lòng kiểm tra và duyệt xuất." : '') . " {$note}",
+                $sale
+            );
 
             DB::commit();
-            return back()->with('success', 'Đã tạo yêu cầu xuất hàng & gửi thông báo tới bộ phận Kho thành công!' . ($exportCreated ? " Mã phiếu: {$exportCreated->code}" : ''));
+            return back()->with('success', 'Đã gửi yêu cầu xuất hàng tới bộ phận Kho thành công!' . ($export ? " Mã phiếu: {$export->code}" : ''));
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Hàng vật lý của yêu cầu xuất HĐ (bỏ dịch vụ và dòng chưa có mã hàng trong kho).
+     *
+     * @return array<int, array{product_id: int, quantity: int, unit_price: float, calculated_total: float, product_name: string}>
+     */
+    private function exportItemsFromRequest(InvoiceRequest $invoiceRequest, Sale $sale): array
+    {
+        $items = [];
+        $requestedItems = $invoiceRequest->requested_items ?: [];
+
+        if (!empty($requestedItems) && is_array($requestedItems)) {
+            foreach ($requestedItems as $rItem) {
+                if (!empty($rItem['is_service'])) {
+                    continue;
+                }
+                $qty = (int) ($rItem['quantity'] ?? 0);
+                $productId = ($rItem['product_id'] ?? null) ?: $sale->items->firstWhere('id', $rItem['sale_item_id'] ?? 0)?->product_id;
+                if ($qty > 0 && !empty($productId)) {
+                    $items[] = [
+                        'product_id' => (int) $productId,
+                        'quantity' => $qty,
+                        'unit_price' => (float) ($rItem['price'] ?? 0),
+                        'calculated_total' => (float) ($rItem['price'] ?? 0) * $qty,
+                        'product_name' => $rItem['product_name'] ?? '',
+                    ];
+                }
+            }
+
+            return $items;
+        }
+
+        foreach ($sale->items as $sItem) {
+            if ($sItem->is_service || !$sItem->product_id) {
+                continue;
+            }
+            $rem = $sItem->remaining_exportable_quantity;
+            $qty = (int) ($rem > 0 ? $rem : $sItem->quantity);
+            if ($qty > 0) {
+                $items[] = [
+                    'product_id' => (int) $sItem->product_id,
+                    'quantity' => $qty,
+                    'unit_price' => (float) $sItem->price,
+                    'calculated_total' => (float) $sItem->price * $qty,
+                    'product_name' => $sItem->product_name ?: ($sItem->product->name ?? ''),
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    /** SL còn lại của sản phẩm chưa nằm trên phiếu xuất nào của đơn (trừ phiếu bị từ chối / hủy). */
+    private function remainingExportableQuantity(Sale $sale, int $productId): float
+    {
+        $ordered = (float) $sale->items->where('product_id', $productId)->sum('quantity');
+        $exported = (float) \App\Models\ExportItem::where('product_id', $productId)
+            ->whereHas('export', fn ($q) => $q->where('reference_type', 'sale')->where('reference_id', $sale->id)
+                ->whereNotIn('status', ['cancelled', 'rejected']))
+            ->sum('quantity');
+
+        return max(0, $ordered - $exported);
+    }
+
+    /** Bớt SL các dòng về phần còn lại chưa có phiếu xuất, bỏ dòng đã có phiếu đủ. */
+    private function capToRemainingExportable(Sale $sale, array $items): array
+    {
+        $remaining = [];
+        $result = [];
+        foreach ($items as $item) {
+            $pid = (int) $item['product_id'];
+            $remaining[$pid] ??= $this->remainingExportableQuantity($sale, $pid);
+            $qty = (int) min($item['quantity'], $remaining[$pid]);
+            if ($qty <= 0) {
+                continue;
+            }
+            $remaining[$pid] -= $qty;
+            $item['quantity'] = $qty;
+            $item['calculated_total'] = (float) $item['unit_price'] * $qty;
+            $result[] = $item;
+        }
+
+        return $result;
+    }
+
+    /** Tạo phiếu xuất kho gắn với yêu cầu xuất HĐ (ghi chú theo mẫu để xóa kèm khi hủy yêu cầu). */
+    private function createLinkedExport(InvoiceRequest $invoiceRequest, Sale $sale, array $items, int $warehouseId, string $note, string $status): \App\Models\Export
+    {
+        $export = \App\Models\Export::create([
+            'code' => \App\Models\Export::generateCode(),
+            'warehouse_id' => $warehouseId,
+            'customer_id' => $sale->customer_id,
+            'project_id' => $sale->project_id,
+            'contact_id' => $sale->contact_id,
+            'date' => now()->toDateString(),
+            'employee_id' => auth()->id(),
+            'total_qty' => array_sum(array_column($items, 'quantity')),
+            'reference_type' => 'sale',
+            'reference_id' => $sale->id,
+            'note' => "Xuất kho theo yêu cầu hóa đơn #{$invoiceRequest->id} của đơn hàng {$sale->code}. {$note}",
+            'status' => $status,
+        ]);
+
+        foreach ($items as $item) {
+            \App\Models\ExportItem::create([
+                'export_id' => $export->id,
+                'product_id' => $item['product_id'],
+                // Kho riêng từng dòng: license nằm ở Kho license dù đầu phiếu là Kho dự án
+                'warehouse_id' => $sale->exportWarehouseIdForProduct((int) $item['product_id'], (int) $item['quantity'], $warehouseId),
+                'quantity' => $item['quantity'],
+                'unit_price' => $item['unit_price'] ?? 0,
+                'total' => $item['calculated_total'] ?? 0,
+            ]);
+        }
+
+        $invoiceRequest->update(['export_id' => $export->id]);
+
+        // Gán sẵn hàng (S/N / không serial) cho phiếu để kho duyệt được ngay, không cần mở trang chi tiết trước
+        app(\App\Services\SaleExportSyncService::class)->syncExportSerialsFromSale($sale);
+        // Kho phiếu theo kho các dòng (license nằm Kho license, hàng dự án nằm Kho dự án → "Nhiều kho")
+        $export->refresh()->syncWarehouseFromItems();
+
+        return $export;
+    }
+
+    /** Đã xuất HĐ: phiếu xuất "Chờ KT xuất hóa đơn" của yêu cầu (hoặc của đơn, nếu yêu cầu chưa gắn phiếu) chuyển sang chờ kho duyệt. */
+    private function releaseLinkedExports(InvoiceRequest $invoiceRequest): void
+    {
+        $query = \App\Models\Export::where('status', 'pending_invoice');
+        if ($invoiceRequest->export_id) {
+            $query->whereKey($invoiceRequest->export_id);
+        } else {
+            $query->where('reference_type', 'sale')->where('reference_id', $invoiceRequest->sale_id);
+        }
+        $query->get()->each(fn ($export) => $export->update(['status' => 'pending']));
+    }
+
+    private function notifyWarehouseUsers(?\App\Models\Export $export, string $title, string $message, ?Sale $sale = null): void
+    {
+        $users = \App\Models\User::where('status', 'active')
+            ->whereHas('roles', fn ($q) => $q->whereIn('slug', ['warehouse_manager', 'warehouse_staff']))
+            ->get();
+        foreach ($users as $user) {
+            if ((int) $user->id === (int) auth()->id()) {
+                continue;
+            }
+            \App\Models\Notification::create([
+                'user_id' => $user->id,
+                'type' => 'warehouse_alert',
+                'title' => $title,
+                'message' => $message,
+                'link' => $export ? route('exports.show', $export->id) : route('sales.show', $sale?->id ?? $export?->reference_id),
+                'icon' => 'fas fa-truck-loading',
+                'color' => 'teal',
+            ]);
         }
     }
 
@@ -918,6 +996,8 @@ class InvoiceRequestController extends Controller
                     $saleUpdates['payment_due_date'] = \Carbon\Carbon::parse($invDate)->addDays($debtDays)->toDateString();
                 }
                 $sale->update($saleUpdates);
+                $invoiceRequest->save();
+                $this->releaseLinkedExports($invoiceRequest);
             } else {
                 $invoiceRequest->status = $invoiceRequest->needs_draft ? 'draft_issued' : 'pending';
             }

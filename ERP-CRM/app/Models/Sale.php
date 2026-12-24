@@ -1116,6 +1116,35 @@ class Sale extends Model
     }
 
     /**
+     * File license (e-license) PO Team tải lên ở các dòng PO thuộc đơn này.
+     *
+     * @return array<int, array{po_code: string, product_name: string, file_name: string, file_path: string, preview_url: string, download_url: string}>
+     */
+    public function licenseFiles(): array
+    {
+        $files = [];
+        foreach ($this->ownPurchaseOrderItems() as $poItem) {
+            if (!$poItem->license_file) {
+                continue;
+            }
+            $decoded = json_decode($poItem->license_file, true);
+            $paths = json_last_error() === JSON_ERROR_NONE && is_array($decoded) ? $decoded : [$poItem->license_file];
+            foreach (array_values($paths) as $index => $path) {
+                $files[] = [
+                    'po_code' => $poItem->purchaseOrder->code ?? '',
+                    'product_name' => $poItem->product_name ?: ($poItem->product->name ?? 'N/A'),
+                    'file_name' => basename($path),
+                    'file_path' => $path,
+                    'preview_url' => route('purchase-orders.items.preview-license', [$poItem->id, $index]),
+                    'download_url' => route('purchase-orders.items.download-license', [$poItem->id, $index]),
+                ];
+            }
+        }
+
+        return $files;
+    }
+
+    /**
      * S/N PO Team đã import cho đơn bán này, kèm số PO tương ứng (chiều PO Team -> Sales).
      * Nguồn: S/N trên dòng PO (PO Team import) + S/N hàng nhập kho từ các PO đó.
      *
@@ -2804,6 +2833,23 @@ class Sale extends Model
     /**
      * Get overall invoice progress percentage
      */
+    /** Tổng tiền trước thuế (VND): tổng đơn trừ tiền VAT */
+    public function getTotalBeforeTaxAttribute(): float
+    {
+        return (float) $this->total - (float) ($this->vat_amount ?? 0);
+    }
+
+    /** Tổng tiền trước thuế theo ngoại tệ của đơn (tỷ lệ trước thuế / tổng áp lên tổng ngoại tệ) */
+    public function getTotalBeforeTaxForeignAttribute(): float
+    {
+        $total = (float) $this->total;
+        $foreign = $this->total_foreign !== null
+            ? (float) $this->total_foreign
+            : ((float) $this->exchange_rate > 0 ? $total / (float) $this->exchange_rate : $total);
+
+        return $total > 0 ? $foreign * ($this->total_before_tax / $total) : $foreign;
+    }
+
     public function getTotalInvoicedPercentAttribute(): float
     {
         $totalQty = (float) $this->items->sum('quantity');

@@ -489,7 +489,7 @@
                                     <span class="font-bold text-indigo-600" x-text="selectedPo?.cpq_number || '--'"></span>
                                 </div>
                                 <div>
-                                    <span class="text-[10px] font-bold text-gray-500 uppercase block">Tổng tiền USD</span>
+                                    <span class="text-[10px] font-bold text-gray-500 uppercase block">Tổng tiền USD (trước thuế)</span>
                                     <span class="font-bold text-green-700" x-text="'$' + (selectedPo?.total_usd || '0.00')"></span>
                                 </div>
                             </div>
@@ -556,7 +556,7 @@
                             <tr class="bg-gray-50">
                                 <th class="px-3 py-2 text-left font-medium text-gray-700">Nhà cung cấp</th>
                                 <th class="px-3 py-2 text-center font-medium text-gray-700">Số đơn</th>
-                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng giá trị (USD)</th>
+                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng giá trị (USD, trước thuế)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">Chiết khấu (USD)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">CP vận chuyển (VND)</th>
                             </tr>
@@ -610,8 +610,8 @@
                                                             <th class="px-3 py-2.5 text-left text-[10px]">SI (Partner)</th>
                                                             <th class="px-3 py-2.5 text-left text-[10px]">End User</th>
                                                             <th class="px-3 py-2.5 text-left text-[10px]">Salesperson</th>
-                                                            <th class="px-3 py-2.5 text-right text-[10px]">Tổng tiền (USD)</th>
-                                                            <th class="px-3 py-2.5 text-right text-[10px]">Tổng tiền (VND)</th>
+                                                            <th class="px-3 py-2.5 text-right text-[10px]">Tổng tiền (USD, trước thuế)</th>
+                                                            <th class="px-3 py-2.5 text-right text-[10px]">Tổng tiền (VND, trước thuế)</th>
                                                             <th class="px-3 py-2.5 text-right text-[10px]">Chiết khấu</th>
                                                             <th class="px-3 py-2.5 text-right text-[10px]">CP Vận chuyển</th>
                                                             <th class="px-3 py-2.5 text-center text-[10px]">Trạng thái PO</th>
@@ -682,7 +682,7 @@
                                 <th class="px-3 py-2 text-left font-medium text-gray-700">Sản phẩm (Part #)</th>
                                 <th class="px-3 py-2 text-center font-medium text-gray-700">SL nhập</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">Giá TB (USD)</th>
-                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng giá trị (USD)</th>
+                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng giá trị (USD, trước thuế)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">Giá kho TB (VND)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">CP phục vụ (VND)</th>
                                 <th class="px-3 py-2 text-center font-medium text-gray-700">Số NCC</th>
@@ -729,7 +729,7 @@
                             <tr class="bg-gray-50">
                                 <th class="px-3 py-2 text-left font-medium text-gray-700">Tháng</th>
                                 <th class="px-3 py-2 text-center font-medium text-gray-700">Số đơn</th>
-                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng giá trị (USD)</th>
+                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng giá trị (USD, trước thuế)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">Chiết khấu (VND)</th>
                                 <th class="px-3 py-2 text-right font-medium text-gray-700">CP vận chuyển (VND)</th>
                                 <th class="px-3 py-2 text-center font-medium text-gray-700">So với tháng trước</th>
@@ -783,8 +783,8 @@
                                 <th class="px-3 py-2 text-left font-medium text-gray-700">SO liên quan</th>
                                 <th class="px-3 py-2 text-left font-medium text-gray-700">SI (Partner)</th>
                                 <th class="px-3 py-2 text-left font-medium text-gray-700">End User</th>
-                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng tiền (USD)</th>
-                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng tiền (VND)</th>
+                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng tiền (USD, trước thuế)</th>
+                                <th class="px-3 py-2 text-right font-medium text-gray-700">Tổng tiền (VND, trước thuế)</th>
                                 <th class="px-3 py-2 text-left font-medium text-gray-700">Ghi chú / Lý do hủy</th>
                             </tr>
                         </thead>

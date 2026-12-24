@@ -317,6 +317,8 @@ class InventoryController extends Controller
                     // the grouping key, otherwise one PO is fragmented into many rows.
                     DB::raw("GROUP_CONCAT(CONCAT(COALESCE(NULLIF(product_items.borrower, ''), '__unallocated__'), '||', product_items.quantity) SEPARATOR ',') as borrower_allocations"),
                     DB::raw('MAX(product_items.comments) as comments'),
+                    // Mọi ghi chú nhập khác nhau trong dòng (hàng cùng mã nhưng khác nguồn: CN / TW / ...)
+                    DB::raw("GROUP_CONCAT(DISTINCT product_items.comments SEPARATOR '#;#') as import_comments"),
                     DB::raw('MAX(product_items.custom_fields) as custom_fields'),
                     DB::raw('MAX(product_items.updated_at) as updated_at')
                 )
@@ -511,7 +513,26 @@ class InventoryController extends Controller
             ->get()
             ->groupBy('product_id');
 
-        $rows->getCollection()->transform(function ($row) use ($byPo, $byHolder) {
+        // Ghi chú lúc nhập (CN / TW / ...) kèm SL: Sales phân biệt hàng cùng mã khi giữ hàng / xem tồn
+        $byNote = $base()->whereIn('pi.product_id', $productIds)
+            ->whereNotNull('pi.comments')->where('pi.comments', '<>', '')
+            ->groupBy('pi.product_id', 'pi.comments')
+            ->select('pi.product_id', 'pi.comments', DB::raw('SUM(pi.quantity) as qty'))
+            ->get()
+            ->groupBy('product_id')
+            ->map(function ($group) {
+                $counts = [];
+                foreach ($group as $line) {
+                    foreach (ProductItem::importNotes([$line->comments]) as $note) {
+                        $counts[$note] = ($counts[$note] ?? 0) + (int) $line->qty;
+                    }
+                }
+
+                return $counts;
+            });
+
+        $rows->getCollection()->transform(function ($row) use ($byPo, $byHolder, $byNote) {
+            $row->import_notes = $byNote->get($row->product_id, []);
             $row->total_qty = (int) $row->total_qty;
             $row->held_qty = (int) $row->held_qty;
             $row->cq_qty = (int) $row->cq_qty;

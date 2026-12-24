@@ -85,6 +85,17 @@
                         </select>
                     </div>
 
+                    <!-- Tình trạng hóa đơn -->
+                    <div class="flex flex-col">
+                        <label class="block text-xs font-medium text-gray-500 mb-1">Hóa đơn</label>
+                        <select name="invoice_status" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary outline-none bg-white">
+                            <option value="">-- Tất cả --</option>
+                            <option value="invoiced" @selected(request('invoice_status') === 'invoiced')>Đã xuất HĐ</option>
+                            <option value="requested" @selected(request('invoice_status') === 'requested')>Đã yêu cầu xuất HĐ</option>
+                            <option value="none" @selected(request('invoice_status') === 'none')>Chưa yêu cầu xuất HĐ</option>
+                        </select>
+                    </div>
+
                     <!-- Status -->
                     <div class="flex flex-col">
                         <label class="block text-xs font-medium text-gray-500 mb-1">Trạng thái</label>
@@ -276,6 +287,7 @@
                                 <span class="px-2 py-1 text-xs font-semibold rounded-full bg-{{ $export->status_color }}-100 text-{{ $export->status_color }}-800">
                                     {{ $export->status_label }}
                                 </span>
+                                @include('exports.partials.invoice-status', ['export' => $export])
                             </td>
                             <td class="px-4 py-3 text-sm text-gray-600">{{ $export->employee->name ?? '-' }}</td>
                             <td class="px-4 py-3 text-center">
@@ -284,9 +296,9 @@
                                         class="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200" title="Xem chi tiết">
                                         <i class="fas fa-eye"></i>
                                     </a>
-                                    <a href="{{ route('exports.export-misa-single', $export) }}"
-                                        class="p-2 bg-green-100 text-green-600 rounded-lg hover:bg-green-200" title="Xuất Excel">
-                                        <i class="fas fa-file-excel"></i>
+                                    <a href="{{ route('exports.delivery-note', $export) }}" target="_blank"
+                                        class="p-2 bg-teal-100 text-teal-700 rounded-lg hover:bg-teal-200" title="In biên bản giao hàng">
+                                        <i class="fas fa-print"></i>
                                     </a>
                                     @if($export->status === 'pending_admin' && $canAdminApproveExport)
                                         <button

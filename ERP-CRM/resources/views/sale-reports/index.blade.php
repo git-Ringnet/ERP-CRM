@@ -231,7 +231,20 @@
                     </div>
                     
                     <div class="flex items-center gap-2">
-                        <a href="{{ route('sale-reports.export-margin', request()->query()) }}"
+                        <div class="relative" id="marginColumnPicker">
+                            <button type="button" id="marginColumnPickerBtn"
+                                class="inline-flex items-center px-3 py-1.5 text-xs font-semibold bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 shadow-xs transition-colors">
+                                <i class="fas fa-columns mr-1.5"></i>Ẩn/hiện cột <span id="marginHiddenCount" class="ml-1 text-red-600"></span>
+                            </button>
+                            <div id="marginColumnPickerMenu" class="hidden absolute right-0 mt-1 w-72 bg-white border border-gray-200 rounded-lg shadow-lg p-2" style="z-index: 40;">
+                                <div class="flex items-center justify-between px-1 pb-2 mb-1 border-b border-gray-100 text-xs">
+                                    <span class="font-semibold text-gray-700">Chọn cột hiển thị</span>
+                                    <button type="button" id="marginColumnShowAll" class="text-primary hover:underline">Hiện tất cả</button>
+                                </div>
+                                <div id="marginColumnPickerList" class="overflow-y-auto text-xs" style="max-height: 320px;"></div>
+                            </div>
+                        </div>
+                        <a href="{{ route('sale-reports.export-margin', request()->query()) }}" id="marginExportExcelBtn"
                             class="inline-flex items-center px-3 py-1.5 text-xs font-semibold bg-green-600 text-white rounded-lg hover:bg-green-700 shadow-xs transition-colors">
                             <i class="fas fa-file-excel mr-1.5"></i>Xuất Excel Margin
                         </a>
@@ -287,6 +300,22 @@
                                             <span class="text-[10px] font-normal opacity-80">(hoặc Số ĐH PM)</span>
                                         </div>
                                         <button type="button" class="excel-col-filter-btn text-white/70 hover:text-white p-1 rounded hover:bg-white/10 transition-colors" data-col="invoice_number" data-col-title="Số Hóa đơn / Mã SO" data-col-type="text" title="Lọc và sắp xếp Số Hóa đơn">
+                                            <i class="fas fa-filter text-[10px]"></i>
+                                        </button>
+                                    </div>
+                                </th>
+                                <th class="px-2 py-2.5 bg-[#1a3a5c] text-white border border-[#0d2a4a] min-w-[130px] sticky top-0 z-10">
+                                    <div class="flex items-center justify-between gap-1">
+                                        <span>SO gốc</span>
+                                        <button type="button" class="excel-col-filter-btn text-white/70 hover:text-white p-1 rounded hover:bg-white/10 transition-colors" data-col="so_code" data-col-title="SO gốc" data-col-type="text" title="Lọc và sắp xếp SO gốc">
+                                            <i class="fas fa-filter text-[10px]"></i>
+                                        </button>
+                                    </div>
+                                </th>
+                                <th class="px-2 py-2.5 bg-[#1a3a5c] text-white border border-[#0d2a4a] min-w-[130px] sticky top-0 z-10">
+                                    <div class="flex items-center justify-between gap-1">
+                                        <span>Số HĐ thực xuất</span>
+                                        <button type="button" class="excel-col-filter-btn text-white/70 hover:text-white p-1 rounded hover:bg-white/10 transition-colors" data-col="actual_invoice_numbers" data-col-title="Số HĐ thực xuất" data-col-type="text" title="Lọc và sắp xếp Số HĐ thực xuất">
                                             <i class="fas fa-filter text-[10px]"></i>
                                         </button>
                                     </div>
@@ -479,6 +508,8 @@
                                     data-stt="{{ $row['stt'] }}"
                                     data-customer_name="{{ $row['customer_name'] }}"
                                     data-invoice_number="{{ $row['invoice_number'] }}"
+                                    data-so_code="{{ $row['so_code'] }}"
+                                    data-actual_invoice_numbers="{{ $row['actual_invoice_numbers'] ?: 'N/A' }}"
                                     data-invoice_date="{{ $row['invoice_date'] }}"
                                     data-brand="{{ $row['brand'] ?: 'N/A' }}"
                                     data-license="{{ $row['license'] ?: 'N/A' }}"
@@ -508,6 +539,10 @@
                                             {{ $row['invoice_number'] }}
                                         </a>
                                     </td>
+                                    <td class="px-2 py-2 text-center border border-gray-200">
+                                        <a href="{{ route('sales.show', $row['sale_id']) }}" class="text-primary hover:underline">{{ $row['so_code'] }}</a>
+                                    </td>
+                                    <td class="px-2 py-2 text-center border border-gray-200">{{ $row['actual_invoice_numbers'] ?: '-' }}</td>
                                     <td class="px-2 py-2 text-center border border-gray-200">{{ $row['invoice_date'] }}</td>
                                     <td class="px-2 py-2 text-center border border-gray-200">{{ $row['brand'] ?: '-' }}</td>
                                     <td class="px-2 py-2 text-center border border-gray-200">{{ $row['license'] ?: '-' }}</td>
@@ -578,14 +613,14 @@
                                 </tr>
                             @empty
                                 <tr id="noMarginDataRow">
-                                    <td colspan="24" class="px-3 py-8 text-center text-gray-500">
+                                    <td colspan="28" class="px-3 py-8 text-center text-gray-500">
                                         <i class="fas fa-inbox text-3xl text-gray-300 mb-2"></i>
                                         <p>Không có dữ liệu trong khoảng thời gian này</p>
                                     </td>
                                 </tr>
                             @endforelse
                             <tr id="emptyFilterResultRow" class="hidden">
-                                <td colspan="24" class="px-3 py-8 text-center text-gray-500 bg-gray-50">
+                                <td colspan="28" class="px-3 py-8 text-center text-gray-500 bg-gray-50">
                                     <i class="fas fa-filter-circle-xmark text-3xl text-gray-300 mb-2"></i>
                                     <p class="font-medium text-gray-700">Không có đơn hàng nào khớp với bộ lọc cột hiện tại</p>
                                     <button type="button" class="mt-2 px-3 py-1 bg-primary text-white text-xs font-semibold rounded hover:bg-primary-dark transition-colors" onclick="document.getElementById('clearAllColumnFiltersBtn').click()">
@@ -597,7 +632,7 @@
                         @if(count($marginReport) > 0)
                         <tfoot id="marginTableFoot">
                             <tr class="bg-gray-100 font-bold text-xs">
-                                <td colspan="8" class="px-2 py-2.5 text-right border border-gray-300 uppercase text-gray-700">TỔNG CỘNG</td>
+                                <td colspan="10" class="px-2 py-2.5 text-right border border-gray-300 uppercase text-gray-700" id="marginFootLabel">TỔNG CỘNG</td>
                                 <td class="px-2 py-2.5 text-right border border-gray-300 font-mono" id="foot_revenue_before_vat">{{ number_format(collect($marginReport)->sum('revenue_before_vat')) }}</td>
                                 <td class="px-2 py-2.5 text-right border border-gray-300 font-mono" id="foot_vat_amount">{{ number_format(collect($marginReport)->sum('vat_amount')) }}</td>
                                 <td class="px-2 py-2.5 text-right border border-gray-300 font-mono text-gray-900" id="foot_total_amount_incl_vat">{{ number_format(collect($marginReport)->sum('total_amount_incl_vat')) }}</td>
@@ -637,6 +672,68 @@
     </div>
 
     <!-- Excel Column Filter Popover is now provided globally via layouts/app.blade.php -->
+
+    <script>
+        // Ẩn/hiện cột báo cáo Margin: nhớ theo trình duyệt, cột ẩn cũng được ẩn trong file Excel xuất ra
+        document.addEventListener('DOMContentLoaded', function () {
+            const table = document.getElementById('marginReportTable');
+            if (!table) return;
+            const keys = @json(\App\Http\Controllers\SaleReportController::MARGIN_COLUMNS);
+            const labelSpan = 10; // số cột đầu gộp vào ô "TỔNG CỘNG"
+            const storeKey = 'saleReport.marginHiddenCols';
+            const headCells = Array.from(table.querySelectorAll('thead tr:first-child > th'));
+            let hidden = [];
+            try { hidden = JSON.parse(localStorage.getItem(storeKey) || '[]').filter(k => keys.includes(k)); } catch (e) { hidden = []; }
+
+            const titleOf = (i) => (headCells[i]?.innerText || keys[i]).replace(/\s+/g, ' ').trim();
+            const list = document.getElementById('marginColumnPickerList');
+            keys.forEach((key, i) => {
+                if (!headCells[i]) return;
+                const label = document.createElement('label');
+                label.className = 'flex items-center gap-2 px-1 py-1 rounded hover:bg-gray-50 cursor-pointer';
+                label.innerHTML = '<input type="checkbox" class="rounded border-gray-300">';
+                label.querySelector('input').checked = !hidden.includes(key);
+                label.querySelector('input').addEventListener('change', (e) => {
+                    hidden = e.target.checked ? hidden.filter(k => k !== key) : [...new Set([...hidden, key])];
+                    apply();
+                });
+                label.appendChild(document.createTextNode(titleOf(i)));
+                list.appendChild(label);
+            });
+
+            function apply() {
+                localStorage.setItem(storeKey, JSON.stringify(hidden));
+                const isHidden = (i) => hidden.includes(keys[i]);
+                headCells.forEach((th, i) => th.style.display = isHidden(i) ? 'none' : '');
+                table.querySelectorAll('tbody tr').forEach(tr => {
+                    if (tr.children.length < keys.length) return; // dòng "không có dữ liệu"
+                    Array.from(tr.children).forEach((td, i) => td.style.display = isHidden(i) ? 'none' : '');
+                });
+                const footRow = table.querySelector('tfoot tr');
+                if (footRow) {
+                    const cells = Array.from(footRow.children);
+                    const visibleLabel = keys.slice(0, labelSpan).filter((k, i) => !isHidden(i)).length;
+                    cells[0].style.display = visibleLabel ? '' : 'none';
+                    cells[0].colSpan = Math.max(1, visibleLabel);
+                    cells.slice(1).forEach((td, j) => td.style.display = isHidden(labelSpan + j) ? 'none' : '');
+                }
+                document.getElementById('marginHiddenCount').textContent = hidden.length ? '(' + hidden.length + ' ẩn)' : '';
+                list.querySelectorAll('input').forEach((input, i) => input.checked = !isHidden(i));
+
+                document.querySelectorAll('a[href*="sale-reports/export-margin"]').forEach(exportBtn => {
+                    const url = new URL(exportBtn.href, window.location.origin);
+                    hidden.length ? url.searchParams.set('hide_cols', hidden.join(',')) : url.searchParams.delete('hide_cols');
+                    exportBtn.href = url.toString();
+                });
+            }
+
+            const menu = document.getElementById('marginColumnPickerMenu');
+            document.getElementById('marginColumnPickerBtn').addEventListener('click', (e) => { e.stopPropagation(); menu.classList.toggle('hidden'); });
+            document.addEventListener('click', (e) => { if (!document.getElementById('marginColumnPicker').contains(e.target)) menu.classList.add('hidden'); });
+            document.getElementById('marginColumnShowAll').addEventListener('click', () => { hidden = []; apply(); });
+            apply();
+        });
+    </script>
 
     <script>
         document.addEventListener('DOMContentLoaded', function () {

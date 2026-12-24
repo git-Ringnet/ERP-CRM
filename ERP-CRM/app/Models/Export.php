@@ -25,13 +25,22 @@ class Export extends Model
         'reference_id',
         'note',
         'status',
+        'delivery_note_html',
+        'delivery_note_saved_at',
+        'delivery_note_saved_by',
     ];
 
     protected $casts = [
         'date' => 'date',
+        'delivery_note_saved_at' => 'datetime',
         'total_qty' => 'integer',
         'reference_id' => 'integer',
     ];
+
+    public function deliveryNoteSavedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'delivery_note_saved_by');
+    }
 
     /**
      * Get the warehouse for this export.
@@ -268,6 +277,33 @@ class Export extends Model
     public function invoiceRequest(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(InvoiceRequest::class, 'export_id')->latestOfMany();
+    }
+
+    /**
+     * Tình trạng hóa đơn của phiếu xuất (theo yêu cầu xuất HĐ gắn phiếu, không có thì theo đơn bán).
+     *
+     * @return array{key: string, label: string, color: string, number: ?string, request_id: ?int}|null null khi phiếu không gắn đơn bán
+     */
+    public function invoiceStatus(): ?array
+    {
+        $requests = $this->invoiceRequest
+            ? collect([$this->invoiceRequest])
+            : ($this->reference_type === 'sale' && $this->sale ? $this->sale->invoiceRequests : collect());
+
+        if ($requests->isEmpty()) {
+            return $this->reference_type === 'sale'
+                ? ['key' => 'none', 'label' => 'Chưa yêu cầu xuất HĐ', 'color' => 'gray', 'number' => null, 'request_id' => null]
+                : null;
+        }
+
+        $invoiced = $requests->first(fn ($r) => $r->is_invoiced || $r->status === 'official_issued');
+        if ($invoiced) {
+            return ['key' => 'invoiced', 'label' => 'Đã xuất HĐ', 'color' => 'emerald', 'number' => $invoiced->invoice_number, 'request_id' => $invoiced->id];
+        }
+
+        $latest = $requests->sortByDesc('id')->first();
+
+        return ['key' => 'requested', 'label' => 'Đã yêu cầu xuất HĐ', 'color' => 'amber', 'number' => null, 'request_id' => $latest->id];
     }
 
     /**

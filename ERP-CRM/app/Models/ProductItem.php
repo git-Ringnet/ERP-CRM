@@ -101,6 +101,30 @@ class ProductItem extends Model
     ];
 
     /**
+     * Ghi chú người nhập hàng ghi lúc nhập (VD: CN, TW, Hàng Demo) để phân biệt hàng cùng mã:
+     * bỏ phần hệ thống tự ghi ("[POItem:12] Từ PO ...", "Từ đơn hàng ..."), bỏ trùng, cắt ghi chú quá dài.
+     *
+     * @param  iterable<?string>  $comments
+     * @return array<int, string>
+     */
+    public static function importNotes(iterable $comments, int $maxLength = 80): array
+    {
+        $notes = [];
+        foreach ($comments as $comment) {
+            foreach (preg_split('/\s*;\s*/u', (string) $comment) as $part) {
+                $part = trim((string) preg_replace('/\[POItem:\d+\][^;]*/u', '', $part));
+                if ($part === '' || preg_match('/^(Từ đơn hàng|Từ PO|Hàng về từ PO)\b/u', $part)) {
+                    continue;
+                }
+                $note = mb_strlen($part) > $maxLength ? mb_substr($part, 0, $maxLength) . '…' : $part;
+                $notes[mb_strtolower($note)] = $note;
+            }
+        }
+
+        return array_values($notes);
+    }
+
+    /**
      * Relationship: ProductItem belongs to Product
      * Requirements: 3.2
      */

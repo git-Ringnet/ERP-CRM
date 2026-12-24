@@ -359,6 +359,16 @@ class SaleReportController extends Controller
                 'stt' => $stt++,
                 'customer_name' => $sale->customer_name ?: ($sale->customer->name ?? ''),
                 'invoice_number' => $invoiceNumber,
+                'so_code' => $sale->code,
+                // Số hóa đơn thực xuất: mọi yêu cầu HĐ đã xuất chính thức có số HĐ (đơn xuất nhiều lần thì nối lại)
+                'actual_invoice_numbers' => $sale->invoiceRequests
+                    ->where('status', 'official_issued')
+                    ->sortBy('id')
+                    ->pluck('invoice_number')
+                    ->map(fn ($n) => trim((string) $n))
+                    ->filter()
+                    ->unique()
+                    ->implode(', '),
                 'invoice_date' => $invoiceDate,
                 'brand' => $brands,
                 'license' => $isLicense ? 'x' : '',
@@ -721,6 +731,15 @@ class SaleReportController extends Controller
     /**
      * Export Margin Report to Excel.
      */
+    /** Thứ tự cột báo cáo Margin (màn hình và Excel), dùng cho ẩn/hiện cột */
+    public const MARGIN_COLUMNS = [
+        'stt', 'customer_name', 'invoice_number', 'so_code', 'actual_invoice_numbers', 'invoice_date',
+        'brand', 'license', 'product_type', 'main_product_code',
+        'revenue_before_vat', 'vat_amount', 'total_amount_incl_vat', 'goods_cost', 'implementation_cost',
+        'contractor_tax', 'finance_cost', 'management_cost', 'support_247_cost', 'other_support_cost', 'extra_cost',
+        'margin', 'margin_percent', 'salesperson', 'paid_amount', 'payment_percent', 'is_fulfill', 'has_bank_guarantee',
+    ];
+
     public function exportMargin(Request $request)
     {
         $this->authorize('export', \App\Models\SaleReport::class);
@@ -1004,6 +1023,29 @@ class SaleReportController extends Controller
             $sheet->getStyle("U{$sumRow}")->getNumberFormat()->setFormatCode('0.0%');
             $sheet->getStyle("W{$sumRow}")->getNumberFormat()->setFormatCode('#,##0');
             $sheet->getStyle("X{$sumRow}")->getNumberFormat()->setFormatCode('0%');
+        }
+
+        // Chèn cột "SO gốc" và "Số HĐ thực xuất" sau cột Số HĐ (C); PhpSpreadsheet tự dời công thức, ô gộp, định dạng
+        $sheet->insertNewColumnBefore('D', 2);
+        $sheet->setCellValue('D3', 'SO gốc');
+        $sheet->setCellValue('E3', "Số HĐ\nthực xuất");
+        $sheet->getColumnDimension('D')->setWidth(18);
+        $sheet->getColumnDimension('E')->setWidth(22);
+        $row = 4;
+        foreach ($marginReport as $data) {
+            $sheet->setCellValue("D{$row}", $data['so_code'] ?? '');
+            $sheet->setCellValue("E{$row}", $data['actual_invoice_numbers'] ?? '');
+            $row++;
+        }
+        $sheet->getStyle("D4:E" . max(4, $row))->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+
+        // Ẩn các cột người dùng đã ẩn trên màn hình (vẫn giữ dữ liệu, mở lại được trong Excel)
+        $hidden = array_filter(explode(',', (string) $request->input('hide_cols', '')));
+        foreach ($hidden as $key) {
+            $index = array_search($key, self::MARGIN_COLUMNS, true);
+            if ($index !== false) {
+                $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($index + 1))->setVisible(false);
+            }
         }
 
         // ── Download ──
