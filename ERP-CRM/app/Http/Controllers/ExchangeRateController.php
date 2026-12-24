@@ -206,6 +206,20 @@ class ExchangeRateController extends Controller
             ]);
         }
 
+        // config=1: tỷ giá kế toán cấu hình theo tuần / khoảng thời gian (tuần chưa cấu hình lấy tuần liền trước)
+        if ($request->boolean('config')) {
+            $configured = ExchangeRatePeriod::configuredRateFor($currency->id, $validated['date']);
+
+            return response()->json([
+                'rate' => $configured['rate'] ?? null,
+                'start_date' => $configured['start_date'] ?? null,
+                'end_date' => $configured['end_date'] ?? null,
+                'source' => $configured['source'] ?? null,
+                'currency' => $currency,
+                'is_base' => false,
+            ]);
+        }
+
         $exchangeRate = ExchangeRate::getRateForDate($currency->id, $validated['date']);
 
         return response()->json([

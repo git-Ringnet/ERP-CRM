@@ -6,7 +6,7 @@
 @section('content')
 <div class="space-y-6">
     <!-- Stats -->
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
         <div class="bg-white rounded-lg shadow p-4">
             <p class="text-sm text-gray-500">Chờ đặt</p>
             <p class="text-2xl font-bold text-yellow-600">{{ $stats['pending'] }}</p>
@@ -19,14 +19,11 @@
             <p class="text-sm text-gray-500">Đã về – đủ hàng</p>
             <p class="text-2xl font-bold text-green-600">{{ $stats['received'] }}</p>
         </div>
-        <div class="bg-white rounded-lg shadow p-4">
-            <p class="text-sm text-gray-500">Tổng giá trị PO <span class="text-xs text-gray-400 font-normal">(không bao gồm PO đã hủy)</span></p>
-            <p class="text-2xl font-bold text-primary">${{ number_format($stats['total_value'], 2) }}</p>
-            @if(($stats['total_value_vnd'] ?? 0) > 0)
-                <p class="text-sm font-semibold text-emerald-700 mt-0.5">{{ number_format($stats['total_value_vnd'], 0, ',', '.') }}đ</p>
-            @endif
-        </div>
     </div>
+    @include('purchase-orders.partials.value-totals', [
+        'values' => $stats['values'],
+        'note' => 'Theo các PO đang lọc, không gồm PO đã hủy',
+    ])
 
     <!-- Header -->
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -185,10 +182,15 @@
                         </td>
                         <td class="px-4 py-3 text-right font-medium">
                             @php 
-                                $val = $order->total_foreign ?? ($order->total / ($order->exchange_rate ?: 1));
-                                $decimals = (floor($val) == $val) ? 0 : ($order->currency->decimal_places ?? 2);
+                                $poValue = $order->valueAmounts();
+                                $val = $poValue['is_vnd'] ? $poValue['vnd'] : ($order->total_foreign ?? ($order->exchange_rate > 1 ? $order->total / $order->exchange_rate : $order->total));
+                                $decimals = $poValue['is_vnd'] || floor($val) == $val ? 0 : ($order->currency->decimal_places ?? 2);
                             @endphp
-                            <div class="text-gray-900 font-semibold">${{ number_format($val, $decimals) }}</div>
+                            @if($poValue['is_vnd'])
+                                <div class="text-gray-900 font-semibold">{{ number_format($val, 0, ',', '.') }}đ</div>
+                            @else
+                                <div class="text-gray-900 font-semibold">${{ number_format($val, $decimals) }}</div>
+                            @endif
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap">
                             @php

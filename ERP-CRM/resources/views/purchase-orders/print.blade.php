@@ -86,9 +86,11 @@
         // Total
         $beforeVatForeign = $subtotalForeign - $discountForeign + $shippingForeign + $otherForeign;
         $totalForeign = $isForeign
-            ? ($purchaseOrder->total_foreign ?? round($beforeVatForeign + $vatForeign, $decimals))
+            ? ($purchaseOrder->total_foreign ?? round($beforeVatForeign, $decimals))
             : $purchaseOrder->total;
-        $totalVnd = $isForeign ? round($totalForeign * $rate) : $purchaseOrder->total;
+        $beforeVatTotal = $totalForeign;
+        $totalForeign = round($beforeVatTotal + $vatForeign, 2); // tổng cộng gồm VAT
+        $totalVnd = $isForeign ? round($totalForeign * $rate) : $totalForeign;
     @endphp
     <table class="items-table">
         <thead>
@@ -99,6 +101,7 @@
                 <th style="width: 80px;" class="number">Số lượng</th>
                 <th style="width: 60px;">ĐVT</th>
                 <th style="width: 100px;" class="number">Đơn giá</th>
+                <th style="width: 50px;" class="number">VAT</th>
                 <th style="width: 120px;" class="number">Thành tiền</th>
             </tr>
         </thead>
@@ -130,6 +133,7 @@
                         {{ number_format($itemPriceVnd) }} đ
                     @endif
                 </td>
+                <td class="number">{{ $item->vat_percent < 0 ? 'KCT' : (float) $item->vat_percent . '%' }}</td>
                 <td class="number">
                     @if($isForeign)
                         <div style="font-weight: bold;">{{ $symbol }}{{ number_format($itemTotalForeign, $decimals, '.', ',') }}</div>
@@ -195,7 +199,11 @@
         </tr>
         @endif
         <tr>
-            <td class="label">VAT ({{ $purchaseOrder->vat_percent }}%):</td>
+            <td class="label">Tổng cộng (chưa VAT):</td>
+            <td class="number"><div style="font-weight: bold;">{{ $isForeign ? $symbol . number_format($beforeVatTotal, $decimals, '.', ',') : number_format($beforeVatTotal) . ' đ' }}</div></td>
+        </tr>
+        <tr>
+            <td class="label">Thuế VAT:</td>
             <td class="number">
                 @if($isForeign)
                     <div style="font-weight: bold;">{{ $symbol }}{{ number_format($vatForeign, $decimals, '.', ',') }}</div>
@@ -206,7 +214,7 @@
             </td>
         </tr>
         <tr class="total-row">
-            <td class="label">TỔNG CỘNG:</td>
+            <td class="label">TỔNG CỘNG (GỒM VAT):</td>
             <td class="number" style="color: #007bff;">
                 @if($isForeign)
                     <div>{{ $symbol }}{{ number_format($totalForeign, $decimals, '.', ',') }}</div>

@@ -671,6 +671,8 @@ class PurchaseOrderRequestController extends Controller
                 'created_by' => auth()->id(),
                 'note' => $validated['note'],
                 'currency_id' => $poCurrencyId,
+                // Hãng đặt theo ngoại tệ; tỷ giá USD chốt theo ngày tạo PO khi tính tổng
+                'price_currency' => Currency::find($poCurrencyId)?->code ?? 'USD',
                 'exchange_rate' => $exchangeRate,
                 'payment_terms' => $paymentTerms,
             ]);
@@ -731,8 +733,7 @@ class PurchaseOrderRequestController extends Controller
                     'warehouse_unit_price' => $warehousePrice,
                     'discount_percent' => $discountPercent,
                     'total' => $itemTotal,
-                    'vat_percent' => 0,
-                    'vat_amount' => 0,
+                    'vat_percent' => PurchaseOrderItem::defaultVatFor($prItem),
                     'serial_number' => !empty($prSerials) ? json_encode(array_values($prSerials)) : null,
                     'status' => 'ordered',
                 ]);
@@ -858,8 +859,7 @@ class PurchaseOrderRequestController extends Controller
                     'warehouse_unit_price' => $warehousePrice,
                     'discount_percent' => $discountPercent,
                     'total' => $itemTotal,
-                    'vat_percent' => 0,
-                    'vat_amount' => 0,
+                    'vat_percent' => PurchaseOrderItem::defaultVatFor($prItem),
                     'serial_number' => !empty($prSerials) ? json_encode(array_values($prSerials)) : null,
                     'status' => 'ordered',
                 ]);

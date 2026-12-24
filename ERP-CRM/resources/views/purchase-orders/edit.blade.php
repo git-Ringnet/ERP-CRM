@@ -60,23 +60,20 @@
             </div>
         </div>
 
-        <!-- Tiền tệ & Tỷ giá ẩn (Mặc định USD; PO trong nước định giá VND giữ VND) -->
+        <!-- Loại tiền giá nhập (USD / VNĐ) & tỷ giá kế toán đã chốt theo ngày tạo PO -->
         @php
             $poCurrencyDisplay = $purchaseOrder->currencyDisplay();
-            $selectedCurrencyId = old('currency_id', $poCurrencyDisplay['currency']?->id ?? $baseCurrencyId);
-            $selectedRate = old('exchange_rate', $poCurrencyDisplay['rate']);
+            $poIsVnd = !$poCurrencyDisplay['is_foreign'];
         @endphp
-        <input type="hidden" name="currency_id" id="currencySelect" value="{{ $selectedCurrencyId }}"
-            data-is-base="{{ $poCurrencyDisplay['is_foreign'] ? '0' : '1' }}" data-symbol="{{ $poCurrencyDisplay['symbol'] }}">
-        <input type="hidden" name="exchange_rate" id="exchangeRateInput" value="{{ $selectedRate }}">
-        <script>
-            // Ô tiền tệ là input ẩn (không phải select): trả về chính phần tử để đọc dataset
-            function poCurrencyOption() {
-                const el = document.getElementById('currencySelect');
-                if (!el) return null;
-                return el.tagName === 'SELECT' ? el.options[el.selectedIndex] : el;
-            }
-        </script>
+        @include('purchase-orders.partials.currency-picker', [
+            'priceCurrency' => old('price_currency', $poIsVnd ? 'VND' : 'USD'),
+            'foreignCurrency' => $poIsVnd ? \App\Models\PurchaseOrder::usdCurrency() : $poCurrencyDisplay['currency'],
+            'baseCurrencyId' => $baseCurrencyId,
+            'exchangeRate' => old('exchange_rate', $poIsVnd ? $purchaseOrder->usdRate() : $poCurrencyDisplay['rate']),
+            'lockedRate' => $purchaseOrder->usdRate(),
+            'lockedCurrency' => $poIsVnd ? 'VND' : 'USD',
+            'lockedDate' => $purchaseOrder->order_date?->format('Y-m-d'),
+        ])
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
             <div>
@@ -172,6 +169,7 @@
                                 'warehouse_unit_price' => is_numeric($i['warehouse_unit_price'] ?? null) ? (float) $i['warehouse_unit_price'] : 0,
                                 'discount_percent' => is_numeric($i['discount_percent'] ?? null) ? (float) $i['discount_percent'] : 0,
                                 'unit_price' => $unitPrice,
+                                'vat_percent' => $i['vat_percent'] ?? 0,
                                 'total' => round($qty * $unitPrice, 2),
                             ];
                         })
@@ -194,7 +192,7 @@
                             class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-qty" oninput="calculateRow(this)">
                     </div>
                     <div class="col-span-2">
-                        <label class="block text-xs font-medium text-gray-600 mb-1">Giá list ({{ $poCurrencyDisplay['code'] }})</label>
+                        <label class="block text-xs font-medium text-gray-600 mb-1">Giá list (<span class="price-currency-code">{{ $poCurrencyDisplay['code'] }}</span>)</label>
                         <input type="text" name="items[{{ $index }}][warehouse_unit_price]" value="{{ $item->warehouse_unit_price ? (floor($item->warehouse_unit_price) == $item->warehouse_unit_price ? number_format($item->warehouse_unit_price, 0, '.', '') : number_format($item->warehouse_unit_price, 2, '.', '')) : '' }}"
                             class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-list-price focus:ring-blue-500" oninput="calculateRow(this)">
                     </div>
@@ -204,11 +202,14 @@
                             class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-discount focus:ring-blue-500" oninput="calculateRow(this)">
                     </div>
                     <div class="col-span-2">
-                        <label class="block text-xs font-medium text-gray-600 mb-1">Giá mua ({{ $poCurrencyDisplay['code'] }})</label>
+                        <label class="block text-xs font-medium text-gray-600 mb-1">Giá mua (<span class="price-currency-code">{{ $poCurrencyDisplay['code'] }}</span>)</label>
                         <input type="text" name="items[{{ $index }}][unit_price]" value="{{ floor($item->unit_price) == $item->unit_price ? number_format($item->unit_price, 0, '.', '') : number_format($item->unit_price, 2, '.', '') }}" required
                             class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-price border-blue-400 focus:ring-blue-500" oninput="calculateRow(this)">
                     </div>
-                    <div class="col-span-3">
+                    <div class="col-span-1">
+                        @include('purchase-orders.partials.vat-select', ['name' => 'items[' . $index . '][vat_percent]', 'value' => $item->vat_percent ?? 0])
+                    </div>
+                    <div class="col-span-2">
                         <label class="block text-xs font-medium text-gray-600 mb-1">Thành tiền</label>
                         <input type="text" class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded bg-gray-100 item-total" readonly
                             value="{{ floor($item->total) == $item->total ? number_format($item->total, 0, '.', ',') : number_format($item->total, 2, '.', ',') }}">
@@ -249,25 +250,16 @@
                     </div>
                 </div>
                 <div class="flex justify-between items-center">
-                    <span class="text-gray-600 text-sm">Phí vận chuyển:</span>
+                    <span class="text-gray-600 text-sm">Phí vận chuyển (<span class="price-currency-code">USD</span>):</span>
                     <input type="number" step="any" name="shipping_cost" value="{{ old('shipping_cost', $purchaseOrder->shipping_cost !== null ? floatval($purchaseOrder->shipping_cost) : 0) }}" min="0"
                         class="w-32 px-2 py-1 text-sm border border-gray-300 rounded text-right" onchange="calculateTotal()" oninput="calculateTotal()">
                 </div>
                 <div class="flex justify-between items-center">
-                    <span class="text-gray-600 text-sm">Chi phí khác:</span>
+                    <span class="text-gray-600 text-sm">Chi phí khác (<span class="price-currency-code">USD</span>):</span>
                     <input type="number" step="any" name="other_cost" value="{{ old('other_cost', $purchaseOrder->other_cost !== null ? floatval($purchaseOrder->other_cost) : 0) }}" min="0"
                         class="w-32 px-2 py-1 text-sm border border-gray-300 rounded text-right" onchange="calculateTotal()" oninput="calculateTotal()">
                 </div>
-                <input type="hidden" name="vat_percent" value="0">
-                <div class="flex justify-between items-start pt-3 border-t">
-                    <span class="text-lg font-semibold mt-1">Tổng cộng:</span>
-                    <div class="text-right">
-                        <div id="total" class="text-lg font-bold text-blue-600">
-                            {{ number_format($purchaseOrder->total_foreign ?? ($purchaseOrder->total / ($purchaseOrder->exchange_rate ?: 1)), floor($purchaseOrder->total_foreign ?? ($purchaseOrder->total / ($purchaseOrder->exchange_rate ?: 1))) == ($purchaseOrder->total_foreign ?? ($purchaseOrder->total / ($purchaseOrder->exchange_rate ?: 1))) ? 0 : 2, '.', ',') }} $
-                        </div>
-                        
-                    </div>
-                </div>
+                @include('purchase-orders.partials.vat-summary')
             </div>
         </div>
 
@@ -509,13 +501,10 @@ function calculateTotal() {
         discDisplay.classList.toggle('hidden', discountAmount <= 0);
     }
     
-    const vatDisplay = document.getElementById('vatAmountDisplay');
-    if (vatDisplay) {
-        vatDisplay.textContent = vatAmount > 0 ? ('+' + vatAmount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: vatAmount % 1 === 0 ? 0 : 2 }) + ' $') : '';
-        vatDisplay.classList.toggle('hidden', vatAmount <= 0);
-    }
-    
+    renderPoVat(total, discountPercent, symbol);
+
     document.querySelectorAll('.currency-symbol').forEach(el => el.textContent = symbol);
+    document.querySelectorAll('.price-currency-code').forEach(el => el.textContent = option ? (option.dataset.code || 'USD') : 'USD');
 
     const subtotalVnd = document.getElementById('subtotalVnd');
     const totalVnd = document.getElementById('totalVndReference');
@@ -594,7 +583,7 @@ document.getElementById('addItem').addEventListener('click', function() {
             <input type="number" name="items[${itemIndex}][quantity]" value="1" min="1" required class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-qty" oninput="calculateRow(this)">
         </div>
         <div class="col-span-2">
-            <label class="block text-xs font-medium text-gray-600 mb-1">Giá list ({{ $poCurrencyDisplay['code'] }})</label>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Giá list (<span class="price-currency-code">{{ $poCurrencyDisplay['code'] }}</span>)</label>
             <input type="text" name="items[${itemIndex}][warehouse_unit_price]" value="0.00" class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-list-price focus:ring-blue-500" oninput="calculateRow(this)">
         </div>
         <div class="col-span-1">
@@ -602,10 +591,13 @@ document.getElementById('addItem').addEventListener('click', function() {
             <input type="text" name="items[${itemIndex}][discount_percent]" value="0.00" class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-discount focus:ring-blue-500" oninput="calculateRow(this)">
         </div>
         <div class="col-span-2">
-            <label class="block text-xs font-medium text-gray-600 mb-1">Giá mua ({{ $poCurrencyDisplay['code'] }})</label>
+            <label class="block text-xs font-medium text-gray-600 mb-1">Giá mua (<span class="price-currency-code">{{ $poCurrencyDisplay['code'] }}</span>)</label>
             <input type="text" name="items[${itemIndex}][unit_price]" value="0.00" required class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded item-price border-blue-400 focus:ring-blue-500" oninput="calculateRow(this)">
         </div>
-        <div class="col-span-3">
+        <div class="col-span-1">
+            @include('purchase-orders.partials.vat-select', ['name' => 'items[${itemIndex}][vat_percent]', 'value' => 8])
+        </div>
+        <div class="col-span-2">
             <label class="block text-xs font-medium text-gray-600 mb-1">Thành tiền</label>
             <input type="text" class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded bg-gray-100 item-total" readonly value="0.00">
         </div>
@@ -621,6 +613,7 @@ document.getElementById('addItem').addEventListener('click', function() {
     const option = select ? poCurrencyOption() : null;
     const symbol = option ? (option.dataset.symbol || 'đ') : 'đ';
     newRow.querySelectorAll('.currency-symbol').forEach(el => el.textContent = symbol);
+    newRow.querySelectorAll('.price-currency-code').forEach(el => el.textContent = option ? (option.dataset.code || 'USD') : 'USD');
     
     itemIndex++;
     updateRemoveButtons();

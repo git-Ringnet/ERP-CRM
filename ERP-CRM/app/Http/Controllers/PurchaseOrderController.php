@@ -121,29 +121,21 @@ class PurchaseOrderController extends Controller
         if ($request->filled('supplier_id')) {
             $statsQuery->where('supplier_id', $request->supplier_id);
         }
+        // Bộ lọc theo cột của bảng cũng áp dụng cho thống kê và khung tổng giá trị
+        \App\Services\TableColumnFilterService::apply($statsQuery, $request, \App\Services\PurchaseOrderColumnFilter::columnMap());
 
+        // Khung tổng giá trị: tính theo đúng các PO đang lọc (mọi trang), mỗi PO quy đổi theo tỷ giá của chính PO đó
         $activeOrdersForStats = (clone $statsQuery)
             ->when($request->filled('status'), fn ($q) => $q->listStatus($request->status))
             ->where('status', '!=', 'cancelled')
-            ->with(['currency', 'items'])
-            ->get(['id', 'status', 'currency_id', 'exchange_rate', 'total', 'total_foreign']);
-
-        $totalValueUsd = 0.0;
-        $totalValueVnd = 0.0;
-        foreach ($activeOrdersForStats as $poStats) {
-            if ($poStats->isVndPriced()) {
-                $totalValueVnd += (float) $poStats->total;
-            } else {
-                $totalValueUsd += (float) ($poStats->total_foreign ?? ($poStats->exchange_rate > 0 ? $poStats->total / $poStats->exchange_rate : $poStats->total));
-            }
-        }
+            ->with(['currency', 'items:id,purchase_order_id,unit_price'])
+            ->get(PurchaseOrder::VALUE_COLUMNS);
 
         $stats = [
             'pending' => (clone $statsQuery)->whereIn('status', ['draft', 'pending_approval'])->count(),
             'sent' => (clone $statsQuery)->whereIn('status', ['approved', 'sent', 'confirmed', 'shipping', 'partial_received'])->count(),
             'received' => (clone $statsQuery)->where('status', 'received')->count(),
-            'total_value' => $totalValueUsd,
-            'total_value_vnd' => $totalValueVnd,
+            'values' => PurchaseOrder::summarizeValues($activeOrdersForStats),
         ];
 
         return view('purchase-orders.index', compact('orders', 'suppliers', 'stats'));
@@ -210,11 +202,14 @@ class PurchaseOrderController extends Controller
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.warehouse_unit_price' => 'nullable|numeric|min:0',
             'items.*.discount_percent' => 'nullable|numeric|min:0|max:100',
+            'items.*.vat_percent' => 'nullable|numeric|min:-1|max:100',
+            'price_currency' => 'nullable|in:USD,VND',
         ], [
             'code.unique' => 'Mã PO ":input" đã tồn tại, vui lòng nhập mã khác.',
         ] + self::itemValidationMessages(), [
             'code' => 'Mã PO',
             'cpq_number' => 'CPQ đơn hàng',
+            'price_currency' => 'Loại tiền giá nhập',
             'supplier_id' => 'Nhà cung cấp',
             'order_date' => 'Ngày tạo',
         ]);
@@ -254,7 +249,11 @@ class PurchaseOrderController extends Controller
                 'vat_percent' => 0,
                 'payment_terms' => $request->payment_terms ?? 'net30',
                 'note' => $request->note,
-                'currency_id' => $request->currency_id ?? Currency::getBaseCurrencyId(),
+                // Giá nhập VND hoặc USD theo lựa chọn của PO Team; tỷ giá USD chốt theo ngày tạo PO khi tính tổng
+                'price_currency' => $validated['price_currency'] ?? 'USD',
+                'currency_id' => ($validated['price_currency'] ?? 'USD') === 'VND'
+                    ? Currency::getBaseCurrencyId()
+                    : (PurchaseOrder::usdCurrency()?->id ?? $request->currency_id),
                 'exchange_rate' => $request->exchange_rate ?? 1,
                 // The create form has a "Lưu và gửi duyệt" action.  Previously
                 // it was silently saved as draft, so PO appeared to vanish from
@@ -268,9 +267,6 @@ class PurchaseOrderController extends Controller
                 $total = round($item['quantity'] * $item['unit_price'], 2);
                 $subtotal += $total;
 
-                $itemVatPercent = 0;
-                $itemVatAmount = 0;
-
                 $order->items()->create([
                     'product_name' => $item['product_name'],
                     'product_id' => $item['product_id'] ?? null,
@@ -282,8 +278,7 @@ class PurchaseOrderController extends Controller
                     'warehouse_unit_price' => $item['warehouse_unit_price'] ?? 0,
                     'discount_percent' => $item['discount_percent'] ?? 0,
                     'total' => $total,
-                    'vat_percent' => $itemVatPercent,
-                    'vat_amount' => $itemVatAmount,
+                    'vat_percent' => $item['vat_percent'] ?? 0,
                 ]);
             }
 
@@ -398,8 +393,10 @@ class PurchaseOrderController extends Controller
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.warehouse_unit_price' => 'nullable|numeric|min:0',
             'items.*.discount_percent' => 'nullable|numeric|min:0|max:100',
+            'items.*.vat_percent' => 'nullable|numeric|min:-1|max:100',
             'sale_id' => 'nullable|exists:sales,id',
             'currency_id' => 'nullable|exists:currencies,id',
+            'price_currency' => 'nullable|in:USD,VND',
         ], [
             'code.unique' => 'Mã PO ":input" đã tồn tại, vui lòng nhập mã khác.',
         ] + self::itemValidationMessages(), [
@@ -409,6 +406,7 @@ class PurchaseOrderController extends Controller
             'order_date' => 'Ngày tạo',
             'expected_delivery' => 'Ngày giao dự kiến',
             'currency_id' => 'Tiền tệ',
+            'price_currency' => 'Loại tiền giá nhập',
         ]);
 
         // Dòng đang có được cập nhật tại chỗ (giữ trạng thái, SL đã nhận, license, serial, mã dòng
@@ -433,17 +431,27 @@ class PurchaseOrderController extends Controller
             $otherCost = (float) str_replace(',', '.', (string) ($request->other_cost ?? 0));
             $exchangeRate = (float) str_replace(',', '.', (string) ($request->exchange_rate ?? 1));
 
-            // Giữ đúng loại tiền của PO (PO trong nước định giá VND không bị đổi sang USD);
-            // tỷ giá thiếu thì lấy tỷ giá của chính loại tiền đã chọn
-            $currencyId = $request->currency_id ?: ($purchaseOrder->resolvedCurrency()?->id ?? $purchaseOrder->currency_id);
+            // Loại tiền giá nhập PO Team chọn (không gửi thì giữ loại tiền hiện tại của PO)
+            $wasVnd = $purchaseOrder->isVndPriced();
+            $priceCurrency = $validated['price_currency'] ?? ($wasVnd ? 'VND' : 'USD');
+            $currentForeign = $wasVnd ? null : $purchaseOrder->resolvedCurrency();
+            $currencyId = $priceCurrency === 'VND'
+                ? Currency::getBaseCurrencyId()
+                : ($currentForeign?->id ?? PurchaseOrder::usdCurrency()?->id ?? $request->currency_id);
             $exchangeRate = PurchaseOrder::rateForCurrency($currencyId ? Currency::find($currencyId) : null, $exchangeRate);
+
+            // Đổi ngày tạo PO hoặc đổi loại tiền thì lấy lại tỷ giá kế toán theo ngày tạo PO mới;
+            // không đổi thì giữ tỷ giá đã chốt lúc tạo
+            $newOrderDate = $this->parseDate($validated['order_date']);
+            $resetRate = $purchaseOrder->order_date?->toDateString() !== $newOrderDate
+                || ($priceCurrency === 'VND') !== $wasVnd;
 
             $previousCode = $purchaseOrder->code;
             $previousSaleId = $purchaseOrder->sale_id;
 
             $purchaseOrder->update([
                 'code' => $validated['code'],
-                'order_date' => $this->parseDate($validated['order_date']),
+                'order_date' => $newOrderDate,
                 'sale_id' => $request->has('sale_id') ? ($request->sale_id ?: null) : $purchaseOrder->sale_id,
                 'expected_delivery' => $this->parseDate($request->expected_delivery),
                 'cpq_number' => $validated['cpq_number'] ?? null,
@@ -459,7 +467,9 @@ class PurchaseOrderController extends Controller
                 'payment_terms' => $request->payment_terms ?? 'net30',
                 'note' => $request->note,
                 'currency_id' => $currencyId,
+                'price_currency' => $priceCurrency === 'VND' ? 'VND' : ($currentForeign?->code ?? 'USD'),
                 'exchange_rate' => $exchangeRate,
+                'usd_rate' => $resetRate ? null : $purchaseOrder->usd_rate,
             ]);
 
             // Yêu cầu đặt hàng (SOR) liên quan trước khi sửa, để tính lại trạng thái sau khi đổi số lượng
@@ -488,8 +498,7 @@ class PurchaseOrderController extends Controller
                     'warehouse_unit_price' => $warehouseUnitPrice,
                     'discount_percent' => $itemDiscountPercent,
                     'total' => $total,
-                    'vat_percent' => 0,
-                    'vat_amount' => 0,
+                    'vat_percent' => $item['vat_percent'] ?? ($matchedItems[$key]->vat_percent ?? 0),
                 ];
 
                 $existing = $matchedItems[$key] ?? null;
@@ -1831,6 +1840,7 @@ class PurchaseOrderController extends Controller
             'items.*.discount_percent.numeric' => $discount,
             'items.*.discount_percent.min' => $discount,
             'items.*.discount_percent.max' => $discount,
+            'items.*.vat_percent.*' => 'Dòng :position: VAT không hợp lệ.',
         ];
     }
 
@@ -1875,6 +1885,7 @@ class PurchaseOrderController extends Controller
                     'list_price_usd' => (float) ($item->saleItem->usd_price ?? 0),
                     'list_price_vnd' => (float) (($item->saleItem->usd_price ?? 0) * ($item->saleItem->exchange_rate ?? 1)),
                     'discount_percent' => (float) ($item->saleItem->discount_rate ?? 0),
+                    'vat_percent' => PurchaseOrderItem::defaultVatFor($item),
                 ];
             })
             ->values();

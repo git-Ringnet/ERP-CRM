@@ -271,15 +271,21 @@
     </tr>
     @php $currentRow++; @endphp
 
+    {{-- Đơn vị tiền theo loại tiền giá nhập của PO --}}
+    @php
+        $poIsVnd = $po->isVndPriced();
+        $moneyUnit = $poIsVnd ? 'VND' : 'US$';
+        $moneyDecimals = $poIsVnd ? 0 : 2;
+    @endphp
     {{-- Items Table Header --}}
     <tr>
         <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">ITEM</th>
         <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Goods Description</th>
         <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Model/Part</th>
         <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Project ID</th>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Unit Price<br>(US$)</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Unit Price<br>({{ $moneyUnit }})</th>
         <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">QTY</th>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Total Net Price<br>(US$)</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Total Net Price<br>({{ $moneyUnit }})</th>
     </tr>
     @php $currentRow++; @endphp
 
@@ -301,7 +307,7 @@
             <td style="text-align: center; border: 1px solid #000000; font-family: Arial; vertical-align: middle;">{{ (int)$item->quantity }}</td>
             <td style="text-align: right; border: 1px solid #000000; font-family: Arial; vertical-align: middle;">
                 @if(isset($isPreview) && $isPreview)
-                    {{ number_format($item->unit_price * $item->quantity, 2, '.', ',') }}
+                    {{ number_format($item->unit_price * $item->quantity, $moneyDecimals, '.', ',') }}
                 @else
                     =E{{ $itemRow }}*F{{ $itemRow }}
                 @endif
@@ -316,10 +322,10 @@
 
     {{-- Grand Total --}}
     <tr>
-        <td colspan="6" style="text-align: right; font-weight: bold; border: 1px solid #000000; font-family: Arial; vertical-align: middle;">TOTAL (EX-WORKS) (US$):</td>
+        <td colspan="6" style="text-align: right; font-weight: bold; border: 1px solid #000000; font-family: Arial; vertical-align: middle;">TOTAL (EX-WORKS) ({{ $moneyUnit }}):</td>
         <td style="text-align: right; font-weight: bold; border: 1px solid #000000; background-color: #FFF2CC; font-family: Arial; vertical-align: middle;">
             @if(isset($isPreview) && $isPreview)
-                {{ number_format($po->items->sum(function($item) { return $item->unit_price * $item->quantity; }), 2, '.', ',') }}
+                {{ number_format($po->items->sum(function($item) { return $item->unit_price * $item->quantity; }), $moneyDecimals, '.', ',') }}
             @else
                 =SUM(G{{ $startItemRow }}:G{{ $endItemRow }})
             @endif
@@ -330,7 +336,7 @@
     {{-- Say in words --}}
     <tr>
         <td colspan="7" style="font-weight: bold; font-style: italic; border: 1px solid #000000; background-color: #FFFF00; padding: 6px 10px; font-family: Arial; vertical-align: middle;">
-            Say in words: {{ \App\Helpers\NumberHelper::currencyToEnglishWords($po->total_foreign ?? $po->total) }}
+            Say in words: {{ \App\Helpers\NumberHelper::currencyToEnglishWords($po->total_foreign ?? $po->total, $poIsVnd ? 'VND' : 'USD') }}
         </td>
     </tr>
     @php $currentRow++; @endphp

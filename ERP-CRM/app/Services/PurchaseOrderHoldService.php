@@ -370,8 +370,7 @@ class PurchaseOrderHoldService
             'quantity' => $quantity,
             'unit' => $item->unit ?? 'Cái',
             'total' => round($quantity * $price['unit_price'], 2),
-            'vat_percent' => 0,
-            'vat_amount' => 0,
+            'vat_percent' => PurchaseOrderItem::defaultVatFor($item),
             'serial_number' => $this->serialsJson($item),
             'status' => 'ordered',
         ]);

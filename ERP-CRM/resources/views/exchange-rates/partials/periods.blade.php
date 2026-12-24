@@ -3,7 +3,7 @@
     <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200">
         <div>
             <h2 class="text-lg font-semibold text-gray-900">Tỷ giá theo tuần / khoảng thời gian</h2>
-            <p class="text-sm text-gray-500">Tỷ giá USD được điền sẵn vào P&L theo ngày đơn hàng. Ngày chưa cấu hình thì lấy tỷ giá theo ngày ở bảng dưới. Đơn đã tạo giữ tỷ giá lúc tạo.</p>
+            <p class="text-sm text-gray-500">Tỷ giá USD được điền sẵn vào P&L theo ngày đơn hàng và chốt trên PO theo ngày tạo PO (quy đổi tổng VNĐ / USD ở Đặt hàng với hãng, Báo cáo mua hàng). Tuần chưa cấu hình thì lấy tỷ giá tuần liền trước; chưa cấu hình lần nào thì lấy tỷ giá theo ngày ở bảng dưới. Đơn / PO đã tạo giữ tỷ giá lúc tạo.</p>
         </div>
         @if($canManagePeriods)
             <button type="button" onclick="openPeriodModal()"
@@ -72,7 +72,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6" class="px-4 py-6 text-center text-sm text-gray-500">Chưa cấu hình. P&L đang lấy tỷ giá theo ngày ở bảng dưới.</td>
+                        <td colspan="6" class="px-4 py-6 text-center text-sm text-gray-500">Chưa cấu hình. P&L và PO đang lấy tỷ giá theo ngày ở bảng dưới.</td>
                     </tr>
                 @endforelse
             </tbody>

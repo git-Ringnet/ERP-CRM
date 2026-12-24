@@ -90,13 +90,17 @@ class PnlExchangeRateTest extends TestCase
         return Notification::where('user_id', $this->accountant->id)->where('type', 'pnl_rate_deviation')->count();
     }
 
-    public function test_rate_lookup_uses_period_then_daily_rate(): void
+    public function test_rate_lookup_uses_period_then_previous_period_then_daily_rate(): void
     {
         $this->period('2026-12-14', '2026-12-20', 26200);
 
         $this->assertSame(26200.0, ExchangeRatePeriod::pnlRateFor('2026-12-14'));
         $this->assertSame(26200.0, ExchangeRatePeriod::pnlRateFor('2026-12-20'));
-        $this->assertSame(25000.0, ExchangeRatePeriod::pnlRateFor('2026-12-21'));
+        // Tuần chưa cấu hình: lấy tỷ giá tuần liền trước (giống PO)
+        $this->assertSame(26200.0, ExchangeRatePeriod::pnlRateFor('2026-12-21'));
+        $this->assertSame(26200.0, ExchangeRatePeriod::pnlRateFor('2027-01-15'));
+        // Trước khoảng cấu hình đầu tiên: lấy tỷ giá theo ngày
+        $this->assertSame(25000.0, ExchangeRatePeriod::pnlRateFor('2026-12-05'));
         $this->assertNull(ExchangeRatePeriod::pnlRateFor('2026-11-01'));
     }
 

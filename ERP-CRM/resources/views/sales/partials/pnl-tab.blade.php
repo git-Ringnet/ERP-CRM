@@ -1524,23 +1524,36 @@
                 function preparePnlExcelExport(form) {
                     const table = document.querySelector('#pnlForm table.table-pnl-editor');
                     if (!table) { alert('Không tìm thấy bảng P&L.'); return false; }
+                    const isShown = (el) => getComputedStyle(el).display !== 'none';
+                    // Tiêu đề cột: giữ tên cột lẫn giá trị ô nhập trong đó (VD "Chi phí Tài chính" + "1%"), bỏ ô chọn chế độ
+                    const headerText = (node) => Array.from(node.childNodes).map((n) => {
+                        if (n.nodeType === Node.TEXT_NODE) return n.textContent.replace(/\s+/g, ' ');
+                        if (n.nodeType !== Node.ELEMENT_NODE || n.tagName === 'SELECT' || n.type === 'hidden' || !isShown(n)) return '';
+                        if (n.tagName === 'BR') return '\n';
+                        if (n.tagName === 'INPUT') return n.value;
+                        return getComputedStyle(n).display.startsWith('inline') ? headerText(n) : '\n' + headerText(n) + '\n';
+                    }).join('');
                     const cellText = (cell) => {
+                        if (cell.closest('thead')) {
+                            return headerText(cell).split('\n').map(line => line.replace(/\s+/g, ' ').replace(/\s+%$/, '%').trim()).filter(Boolean).join('\n');
+                        }
                         const fields = Array.from(cell.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea'))
                             .filter(el => el.offsetParent !== null);
                         if (fields.length) {
-                            return fields.map(el => el.tagName === 'SELECT' ? (el.options[el.selectedIndex]?.text || '') : el.value).filter(v => v !== '').join(' ');
+                            return fields.map(el => el.tagName === 'SELECT' ? (el.value ? el.options[el.selectedIndex].text.trim() : '') : el.value).filter(v => v !== '').join(' ');
                         }
                         return (cell.innerText || '').replace(/\s*\n\s*/g, '\n').trim();
                     };
                     const rows = [], merges = [], taken = [];
                     let headerRows = 0;
-                    Array.from(table.rows).filter(tr => tr.offsetParent !== null).forEach((tr) => {
-                        const r = rows.length;
+                    // Dòng / cột đang ẩn (VD "Chi phí bổ sung P&L" khi không có) không xuất ra, nếu không các cột sau bị lệch.
+                    // Số dòng lấy theo thứ tự dòng, không theo rows.length vì ô gộp dọc đã tạo sẵn dòng bên dưới
+                    Array.from(table.rows).filter(isShown).forEach((tr, r) => {
                         rows[r] = rows[r] || [];
                         taken[r] = taken[r] || [];
                         if (tr.parentElement.tagName === 'THEAD') headerRows = r + 1;
                         let c = 0;
-                        Array.from(tr.cells).filter(td => td.offsetParent !== null || td.innerText.trim() !== '').forEach((td) => {
+                        Array.from(tr.cells).filter(isShown).forEach((td) => {
                             while (taken[r][c]) c++;
                             const cs = Math.max(1, td.colSpan || 1), rs = Math.max(1, td.rowSpan || 1);
                             rows[r][c] = cellText(td);

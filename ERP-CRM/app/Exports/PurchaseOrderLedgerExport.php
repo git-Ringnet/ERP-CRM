@@ -236,7 +236,7 @@ class PurchaseOrderLedgerExport
                 $rows[] = ['quarter' => $quarter];
             }
 
-            $poIsVnd = strtoupper($po->currency->code ?? 'USD') === 'VND';
+            $poIsVnd = $po->isVndPriced();
             foreach ($po->items as $item) {
                 $sori = $item->saleOrderRequestItem;
                 $sor = $sori?->saleOrderRequest;
@@ -298,8 +298,8 @@ class PurchaseOrderLedgerExport
                 $rows[] = [
                     'po_id' => $po->id,
                     'values' => $values,
-                    // Nhiều PO cũ ghi tiền tệ VND nhưng giá thực tế là USD: chỉ coi là VND khi đơn giá đủ lớn
-                    'is_vnd' => $poIsVnd && max((float) $item->unit_price, (float) $item->warehouse_unit_price) >= 50000,
+                    // Loại tiền giá nhập PO Team chọn (PO cũ đã được nhận diện theo đơn giá khi thêm cột price_currency)
+                    'is_vnd' => $poIsVnd,
                     'fully_stocked' => $receivedMark === '✓',
                 ];
             }

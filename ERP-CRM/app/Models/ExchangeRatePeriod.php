@@ -60,19 +60,59 @@ class ExchangeRatePeriod extends Model
     }
 
     /**
-     * Tỷ giá USD để điền vào P&L tại 1 ngày: ưu tiên khoảng đã cấu hình,
-     * không có thì lấy tỷ giá theo ngày gần nhất (Vietcombank / nhập tay). Null nếu chưa có tỷ giá nào.
+     * Tỷ giá kế toán áp dụng cho 1 loại tiền tại 1 ngày: khoảng đã cấu hình chứa ngày đó; tuần nào chưa
+     * cấu hình thì lấy khoảng liền trước gần nhất; chưa cấu hình lần nào thì lấy tỷ giá theo ngày
+     * gần nhất (Vietcombank / nhập tay). Null nếu chưa có tỷ giá nào.
+     *
+     * @return array{rate: float, start_date: ?string, end_date: ?string, source: string}|null
+     */
+    public static function configuredRateFor(int $currencyId, $date): ?array
+    {
+        $day = Carbon::parse($date ?: now())->toDateString();
+
+        $period = static::where('currency_id', $currencyId)
+            ->where('start_date', '<=', $day)
+            ->orderByDesc('start_date')
+            ->first();
+        if ($period && (float) $period->rate > 0) {
+            return [
+                'rate' => (float) $period->rate,
+                'start_date' => $period->start_date->toDateString(),
+                'end_date' => $period->end_date->toDateString(),
+                'source' => $period->end_date->toDateString() >= $day ? 'period' : 'previous_period',
+            ];
+        }
+
+        $daily = ExchangeRate::getRateForDate($currencyId, $day);
+        if ($daily && (float) $daily->rate > 0) {
+            return [
+                'rate' => (float) $daily->rate,
+                'start_date' => $daily->effective_date->toDateString(),
+                'end_date' => null,
+                'source' => 'daily',
+            ];
+        }
+
+        return null;
+    }
+
+    /** Tỷ giá USD kế toán áp dụng tại 1 ngày (dùng cho PO), null nếu chưa có tỷ giá nào */
+    public static function usdRateFor($date): ?float
+    {
+        $usdId = PurchaseOrder::usdCurrency()?->id;
+
+        return $usdId ? static::configuredRateFor($usdId, $date)['rate'] ?? null : null;
+    }
+
+    /**
+     * Tỷ giá USD để điền vào P&L tại 1 ngày, cùng quy tắc với PO (configuredRateFor): khoảng đã cấu hình
+     * chứa ngày đó, tuần chưa cấu hình thì lấy khoảng liền trước, chưa cấu hình lần nào thì lấy tỷ giá
+     * theo ngày gần nhất (Vietcombank / nhập tay). Null nếu chưa có tỷ giá nào.
      */
     public static function pnlRateFor($date): ?float
     {
         $usdId = Currency::where('code', 'USD')->value('id');
-        if (!$usdId) {
-            return null;
-        }
-        $date = $date ?: now();
-
-        $rate = static::overlapping($usdId, $date, $date)->value('rate')
-            ?? ExchangeRate::getRateForDate($usdId, $date)?->rate;
+        $rate = $usdId ? static::configuredRateFor($usdId, $date)['rate'] ?? null : null;
 
         return $rate > 0 ? round((float) $rate, 2) : null;
     }

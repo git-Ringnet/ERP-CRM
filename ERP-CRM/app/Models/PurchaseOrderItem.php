@@ -27,6 +27,29 @@ class PurchaseOrderItem extends Model
         'draft_added_at' => 'datetime',
     ];
 
+    /** Các mức VAT được chọn, giống đơn hàng bán (-1 = không chịu thuế) */
+    public const VAT_OPTIONS = ['-1' => 'KCT', '0' => '0%', '5' => '5%', '8' => '8%', '10' => '10%'];
+
+    protected static function booted(): void
+    {
+        // VAT của dòng (chưa trừ chiết khấu chung của PO) luôn khớp thành tiền và % VAT
+        static::saving(function (self $item) {
+            $item->vat_amount = $item->vatFor();
+        });
+    }
+
+    /** Tiền VAT của dòng theo loại tiền của PO, sau khi trừ chiết khấu chung của PO */
+    public function vatFor(float $orderDiscountPercent = 0): float
+    {
+        return round((float) $this->total * (1 - $orderDiscountPercent / 100) * max(0, (float) $this->vat_percent) / 100, 2);
+    }
+
+    /** % VAT mặc định cho dòng PO lấy từ yêu cầu đặt hàng: theo dòng hàng trên đơn bán, không có thì 8% */
+    public static function defaultVatFor(?SaleOrderRequestItem $requestItem): float
+    {
+        return (float) ($requestItem?->saleItem?->vat ?? 8);
+    }
+
     public function purchaseOrder(): BelongsTo
     {
         return $this->belongsTo(PurchaseOrder::class);

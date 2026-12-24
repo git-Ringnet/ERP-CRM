@@ -20,7 +20,7 @@ class PurchaseOrdersExport implements FromCollection, WithHeadings, WithMapping,
 
     public function collection()
     {
-        $query = PurchaseOrder::with('supplier')->orderBy('created_at', 'desc');
+        $query = PurchaseOrder::with(['supplier', 'currency'])->orderBy('created_at', 'desc');
 
         if (!empty($this->filters['search'])) {
             $search = $this->filters['search'];
@@ -46,11 +46,16 @@ class PurchaseOrdersExport implements FromCollection, WithHeadings, WithMapping,
             'Nhà cung cấp',
             'Ngày tạo',
             'Ngày giao dự kiến',
+            'Loại tiền giá nhập',
             'Tạm tính',
             'Chiết khấu',
             'Phí vận chuyển',
-            'VAT',
-            'Tổng tiền',
+            'Chi phí khác',
+            'Thuế VAT',
+            'Tổng tiền chưa VAT (theo loại tiền giá nhập)',
+            'Tỷ giá USD',
+            'Tổng chưa VAT quy ra VNĐ',
+            'Tổng chưa VAT quy ra USD',
             'Trạng thái',
             'Ghi chú',
         ];
@@ -70,16 +75,24 @@ class PurchaseOrdersExport implements FromCollection, WithHeadings, WithMapping,
             'cancelled' => 'Đã hủy',
         ];
 
+        $value = $order->valueAmounts();
+
         return [
             $order->code,
             $order->supplier->name ?? '',
             $order->order_date->format('d/m/Y'),
             $order->expected_delivery ? $order->expected_delivery->format('d/m/Y') : '',
+            $value['is_vnd'] ? 'VND' : ($order->resolvedCurrency()?->code ?? 'USD'),
+            // Tạm tính, chiết khấu, chi phí nhập theo loại tiền giá nhập của PO
             $order->subtotal,
             $order->discount_amount,
             $order->shipping_cost,
+            $order->other_cost,
             $order->vat_amount,
-            $order->total,
+            round((float) $order->subtotal - (float) $order->discount_amount + (float) $order->shipping_cost + (float) $order->other_cost, 2),
+            $order->usdRate(),
+            round($value['vnd']),
+            round($value['usd'], 2),
             $statusLabels[$order->status] ?? $order->status,
             $order->note ?? '',
         ];

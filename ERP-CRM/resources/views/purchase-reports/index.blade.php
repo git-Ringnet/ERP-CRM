@@ -228,27 +228,11 @@
         </div>
 
         <!-- Summary Stats -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div class="bg-primary text-white rounded-lg shadow-sm p-4">
-                <div class="flex justify-between items-center">
-                    <div>
-                        <p class="text-sm opacity-80">Đơn mua hàng</p>
-                        <p class="text-2xl font-bold">{{ number_format($stats['total_orders']) }}</p>
-                    </div>
-                    <i class="fas fa-shopping-cart text-3xl opacity-50"></i>
-                </div>
-            </div>
-            <div class="bg-green-500 text-white rounded-lg shadow-sm p-4">
-                <div class="flex justify-between items-center">
-                    <div>
-                        <p class="text-sm opacity-80">Tổng giá trị (USD)</p>
-                        <p class="text-2xl font-bold">${{ number_format($stats['total_amount_usd'], 0) }}</p>
-                        <p class="text-xs opacity-90 mt-1 font-medium">~ {{ number_format($stats['total_amount'] / 1000000, 1) }}tr VND</p>
-                    </div>
-                    <i class="fas fa-money-bill-wave text-3xl opacity-50"></i>
-                </div>
-            </div>
-        </div>
+        @include('purchase-orders.partials.value-totals', [
+            'values' => $stats['values'],
+            'orderCount' => $stats['total_orders'],
+            'note' => 'Theo các PO đang lọc (ngày tạo PO, nhà cung cấp, sản phẩm), không gồm PO đã hủy, Chờ đặt, Chờ duyệt',
+        ])
 
         <!-- Report Tabs -->
         <div class="bg-white rounded-lg shadow-sm" id="purchase-report-tabs">

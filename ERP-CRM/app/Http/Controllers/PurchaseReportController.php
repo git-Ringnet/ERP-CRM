@@ -99,23 +99,13 @@ class PurchaseReportController extends Controller
             });
         }
 
-        $stats = $query->selectRaw('
-            COUNT(*) as total_orders,
-            SUM(total) as total_amount,
-            SUM(CASE WHEN total_foreign > 0 THEN total_foreign ELSE total / NULLIF(exchange_rate, 0) END) as total_amount_usd,
-            SUM(subtotal * exchange_rate) as total_subtotal,
-            SUM(discount_amount * exchange_rate) as total_discount,
-            SUM(shipping_cost * exchange_rate) as total_shipping,
-            SUM(paid_amount) as total_paid
-        ')->first();
+        // Khung tổng giá trị: tính theo đúng các PO đang lọc, mỗi PO quy đổi theo tỷ giá của chính PO đó
+        $orders = $query->with(['currency', 'items:id,purchase_order_id,unit_price'])
+            ->get(PurchaseOrder::VALUE_COLUMNS);
 
         return [
-            'total_orders' => $stats->total_orders ?? 0,
-            'total_amount' => $stats->total_amount ?? 0,
-            'total_amount_usd' => $stats->total_amount_usd ?? 0,
-            'total_discount' => $stats->total_discount ?? 0,
-            'total_shipping' => $stats->total_shipping ?? 0,
-            'total_paid' => $stats->total_paid ?? 0,
+            'total_orders' => $orders->count(),
+            'values' => PurchaseOrder::summarizeValues($orders),
         ];
     }
 
@@ -124,8 +114,8 @@ class PurchaseReportController extends Controller
         $query = PurchaseOrder::select(
                 'supplier_id',
                 DB::raw('COUNT(*) as order_count'),
-                DB::raw('SUM(total) as total_amount'),
-                DB::raw('SUM(CASE WHEN total_foreign > 0 THEN total_foreign ELSE total / NULLIF(exchange_rate, 0) END) as total_amount_usd'),
+                DB::raw('SUM(' . PurchaseOrder::vndAmountSql() . ') as total_amount'),
+                DB::raw('SUM(' . PurchaseOrder::usdAmountSql() . ') as total_amount_usd'),
                 DB::raw('SUM(subtotal * exchange_rate) as total_subtotal'),
                 DB::raw('SUM(CASE WHEN total_foreign > 0 THEN (subtotal * exchange_rate) / NULLIF(exchange_rate, 0) ELSE subtotal END) as total_subtotal_usd'),
                 DB::raw('SUM(discount_amount * exchange_rate) as total_discount'),
@@ -175,7 +165,7 @@ class PurchaseReportController extends Controller
                 : 0;
 
             $supplierOrders = $allOrders->get($item->supplier_id, collect())->map(function($po) {
-                $val = $po->total_foreign ?? ($po->total / ($po->exchange_rate ?: 1));
+                $val = round($po->valueAmounts()['usd'], 2);
                 $decimals = (floor($val) == $val) ? 0 : ($po->currency->decimal_places ?? 2);
 
                 return [
@@ -187,9 +177,9 @@ class PurchaseReportController extends Controller
                     'linked_partner_names' => $po->linked_partner_names,
                     'linked_end_user_names' => $po->linked_end_user_names,
                     'total_usd' => number_format($val, $decimals),
-                    'total_vnd' => number_format($po->total, 0, ',', '.'),
-                    'discount_vnd' => number_format($po->discount_amount, 0, ',', '.'),
-                    'shipping_cost_vnd' => number_format($po->shipping_cost, 0, ',', '.'),
+                    'total_vnd' => number_format($po->valueAmounts()['vnd'], 0, ',', '.'),
+                    'discount_vnd' => number_format($po->discount_amount * ($po->isVndPriced() ? 1 : $po->resolvedExchangeRate()), 0, ',', '.'),
+                    'shipping_cost_vnd' => number_format($po->shipping_cost * ($po->isVndPriced() ? 1 : $po->resolvedExchangeRate()), 0, ',', '.'),
                     'paid_vnd' => number_format($po->paid_amount, 0, ',', '.'),
                     'status_label' => $po->status_label,
                     'status_color' => $po->status_color,
@@ -309,8 +299,8 @@ class PurchaseReportController extends Controller
         $results = $query->select(
                 DB::raw("DATE_FORMAT(order_date, '%Y-%m') as period"),
                 DB::raw('COUNT(*) as order_count'),
-                DB::raw('SUM(total) as total_amount'),
-                DB::raw('SUM(CASE WHEN total_foreign > 0 THEN total_foreign ELSE total / NULLIF(exchange_rate, 0) END) as total_amount_usd'),
+                DB::raw('SUM(' . PurchaseOrder::vndAmountSql() . ') as total_amount'),
+                DB::raw('SUM(' . PurchaseOrder::usdAmountSql() . ') as total_amount_usd'),
                 DB::raw('SUM(subtotal * exchange_rate) as total_subtotal'),
                 DB::raw('SUM(discount_amount * exchange_rate) as total_discount'),
                 DB::raw('SUM(discount_amount) as total_discount_usd'),
@@ -373,7 +363,7 @@ class PurchaseReportController extends Controller
         $results = $query->orderBy('order_date', 'desc')->get();
 
         return $results->map(function ($po) {
-            $val = $po->total_foreign ?? ($po->total / ($po->exchange_rate ?: 1));
+            $val = round($po->valueAmounts()['usd'], 2);
             $decimals = (floor($val) == $val) ? 0 : ($po->currency->decimal_places ?? 2);
 
             return [
@@ -386,7 +376,7 @@ class PurchaseReportController extends Controller
                 'linked_partner_names' => $po->linked_partner_names,
                 'linked_end_user_names' => $po->linked_end_user_names,
                 'total_usd' => number_format($val, $decimals),
-                'total_vnd' => number_format($po->total, 0, ',', '.'),
+                'total_vnd' => number_format($po->valueAmounts()['vnd'], 0, ',', '.'),
                 'note' => $po->note,
             ];
         })->toArray();

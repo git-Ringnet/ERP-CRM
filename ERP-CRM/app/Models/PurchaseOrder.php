@@ -19,7 +19,7 @@ class PurchaseOrder extends Model
         'shipping_cost', 'other_cost', 'vat_percent', 'vat_amount', 'total', 'paid_amount',
         'debt_amount', 'payment_status', 'payment_terms',
         'status', 'awaiting_revision', 'revision_previous_status', 'revision_sale_order_request_ids', 'revision_snapshot', 'is_hold', 'hold_reason', 'hold_sale_cancel_request_id', 'note', 'created_by', 'approved_by', 'approved_at', 'sent_at', 'confirmed_at',
-        'currency_id', 'exchange_rate', 'total_foreign',
+        'currency_id', 'price_currency', 'exchange_rate', 'usd_rate', 'total_foreign',
         'paid_amount_foreign', 'debt_amount_foreign',
     ];
 
@@ -48,6 +48,7 @@ class PurchaseOrder extends Model
         'sent_at' => 'datetime',
         'confirmed_at' => 'datetime',
         'exchange_rate' => 'decimal:6',
+        'usd_rate' => 'decimal:6',
         'total_foreign' => 'decimal:4',
         'paid_amount_foreign' => 'decimal:4',
         'debt_amount_foreign' => 'decimal:4',
@@ -394,20 +395,44 @@ class PurchaseOrder extends Model
         return $code;
     }
 
+    /** Thuế VAT của PO: cộng VAT từng dòng sau chiết khấu, không tính trên phí vận chuyển / chi phí khác */
+    public function calculateVat(): float
+    {
+        return round($this->items->sum(fn ($item) => $item->vatFor((float) $this->discount_percent)), 2);
+    }
+
+    /** Tổng PO chưa VAT theo loại tiền của PO */
+    public function totalBeforeVat(): float
+    {
+        return round((float) $this->subtotal - (float) $this->discount_amount + (float) $this->shipping_cost + (float) $this->other_cost, 2);
+    }
+
+    /** Tổng PO gồm VAT theo loại tiền của PO */
+    public function totalWithVat(): float
+    {
+        return round($this->totalBeforeVat() + (float) $this->vat_amount, 2);
+    }
+
     public function calculateTotals(): void
     {
         $this->subtotal = round($this->items->sum('total'), 2);
         $this->discount_amount = round($this->subtotal * ($this->discount_percent / 100), 2);
         
-        // Bỏ VAT theo yêu cầu
-        $this->vat_amount = 0;
+        // VAT lưu riêng (theo loại tiền của PO). total / total_foreign luôn là giá CHƯA VAT để danh sách,
+        // khung tổng, báo cáo và công nợ dùng; giá gồm VAT chỉ hiện trong chi tiết PO (totalWithVat)
+        $this->vat_amount = $this->calculateVat();
         
         $beforeVat = ($this->subtotal - $this->discount_amount) + $this->shipping_cost + $this->other_cost;
         $finalTotal = round($beforeVat, 2);
 
-        if ($this->isVndPriced()) {
+        // Chốt loại tiền và tỷ giá USD theo ngày tạo PO (giữ nguyên nếu đã chốt)
+        $isVnd = $this->isVndPriced();
+        $this->price_currency = $isVnd ? 'VND' : ($this->resolvedCurrency()?->code ?? 'USD');
+        $usdRate = $this->usdRate();
+
+        if ($isVnd) {
             // PO đặt hàng trong nước định giá bằng VND: giữ nguyên VND, không quy đổi
-            $this->currency_id = $this->currency_id ?: Currency::getBaseCurrencyId();
+            $this->currency_id = Currency::getBaseCurrencyId() ?: $this->currency_id;
             $this->exchange_rate = 1;
             $this->total = $finalTotal;
             $this->total_foreign = null;
@@ -416,10 +441,111 @@ class PurchaseOrder extends Model
 
         $currency = $this->resolvedCurrency();
         $this->currency_id = $currency?->id ?? $this->currency_id;
-        $this->exchange_rate = $this->resolvedExchangeRate();
+        // PO USD quy đổi theo tỷ giá kế toán tại ngày tạo PO; ngoại tệ khác giữ tỷ giá riêng của loại tiền đó
+        $this->exchange_rate = $currency?->code === 'USD' ? $usdRate : $this->resolvedExchangeRate();
         $this->total_foreign = $finalTotal;
         $this->total = round($finalTotal * $this->exchange_rate, 2);
     }
+
+    /**
+     * Tỷ giá USD của PO: tỷ giá đã chốt trên PO, chưa chốt thì lấy tỷ giá kế toán áp dụng tại ngày tạo PO
+     * (tuần chưa cấu hình thì lấy tuần liền trước). Chỉ gán, chưa lưu.
+     */
+    public function usdRate(): float
+    {
+        if ((float) $this->usd_rate > 0) {
+            return (float) $this->usd_rate;
+        }
+
+        $rate = ExchangeRatePeriod::usdRateFor($this->order_date ?? now())
+            ?? ((float) $this->exchange_rate > 1 ? (float) $this->exchange_rate : (float) self::DEFAULT_USD_RATE);
+        $this->usd_rate = $rate;
+
+        return $rate;
+    }
+
+    /** Bỏ tỷ giá đã chốt để lần tính tổng sau lấy lại tỷ giá theo ngày tạo PO (đổi ngày / đổi loại tiền) */
+    public function resetUsdRate(): void
+    {
+        $this->usd_rate = null;
+    }
+
+    /**
+     * Giá trị PO dùng cho các khung tổng: PO mua bằng VND hay ngoại tệ, số tiền VND, số tiền quy ra USD
+     * theo tỷ giá của chính PO đó (không cộng dồn rồi mới quy đổi).
+     *
+     * @return array{is_vnd: bool, vnd: float, usd: float}
+     */
+    public function valueAmounts(): array
+    {
+        $usdRate = $this->usdRate();
+        if ($this->isVndPriced()) {
+            $vnd = (float) $this->total;
+
+            return ['is_vnd' => true, 'vnd' => $vnd, 'usd' => $usdRate > 0 ? $vnd / $usdRate : 0.0];
+        }
+
+        $fx = (float) $this->exchange_rate;
+        $foreign = $this->total_foreign !== null
+            ? (float) $this->total_foreign
+            : ($fx > 1 ? (float) $this->total / $fx : (float) $this->total);
+        $vnd = $fx > 1 ? $foreign * $fx : $foreign * $usdRate;
+        $isUsd = ($this->resolvedCurrency()?->code ?? 'USD') === 'USD';
+
+        return ['is_vnd' => false, 'vnd' => $vnd, 'usd' => $isUsd ? $foreign : ($usdRate > 0 ? $vnd / $usdRate : 0.0)];
+    }
+
+    /**
+     * Cộng các khung tổng giá trị PO: mua bằng VND, mua bằng USD, tổng quy ra USD và VND.
+     *
+     * @param iterable<PurchaseOrder> $orders
+     */
+    public static function summarizeValues(iterable $orders): array
+    {
+        $sum = ['vnd' => 0.0, 'vnd_count' => 0, 'vnd_in_usd' => 0.0, 'usd' => 0.0, 'usd_count' => 0, 'usd_in_vnd' => 0.0, 'total_usd' => 0.0, 'total_vnd' => 0.0];
+        foreach ($orders as $po) {
+            $v = $po->valueAmounts();
+            if ($v['is_vnd']) {
+                $sum['vnd'] += $v['vnd'];
+                $sum['vnd_in_usd'] += $v['usd'];
+                $sum['vnd_count']++;
+            } else {
+                $sum['usd'] += $v['usd'];
+                $sum['usd_in_vnd'] += $v['vnd'];
+                $sum['usd_count']++;
+            }
+            $sum['total_usd'] += $v['usd'];
+            $sum['total_vnd'] += $v['vnd'];
+        }
+
+        return $sum;
+    }
+
+    /**
+     * Biểu thức SQL giá trị PO quy ra USD, cùng cách tính với valueAmounts(): PO VND chia tỷ giá USD của PO,
+     * PO ngoại tệ lấy tổng ngoại tệ (PO cũ lưu nhầm VND tỷ giá 1 thì tổng chính là số USD).
+     */
+    public static function usdAmountSql(string $table = 'purchase_orders'): string
+    {
+        $t = $table . '.';
+
+        return "(CASE WHEN {$t}price_currency = 'VND' THEN {$t}total / NULLIF({$t}usd_rate, 0)"
+            . " WHEN {$t}total_foreign IS NOT NULL THEN {$t}total_foreign"
+            . " WHEN {$t}exchange_rate > 1 THEN {$t}total / {$t}exchange_rate"
+            . " ELSE {$t}total END)";
+    }
+
+    /** Biểu thức SQL giá trị PO bằng VND, cùng cách tính với valueAmounts() */
+    public static function vndAmountSql(string $table = 'purchase_orders'): string
+    {
+        $t = $table . '.';
+
+        return "(CASE WHEN {$t}price_currency = 'VND' OR {$t}exchange_rate > 1 THEN {$t}total"
+            . " ELSE COALESCE({$t}total_foreign, {$t}total) * COALESCE({$t}usd_rate, " . self::DEFAULT_USD_RATE . ") END)";
+    }
+
+    /** Cột cần nạp để tính khung tổng giá trị (kèm đơn giá dòng cho PO chưa chốt loại tiền) */
+    public const VALUE_COLUMNS = ['id', 'status', 'order_date', 'currency_id', 'price_currency', 'exchange_rate', 'usd_rate', 'total', 'total_foreign'];
 
     /** Ngưỡng đơn giá phân biệt PO cũ lưu VND thật với PO cũ lưu nhầm VND nhưng giá là USD */
     public const VND_PRICED_THRESHOLD = 100000;
@@ -456,6 +582,11 @@ class PurchaseOrder extends Model
      */
     public function isVndPriced(): bool
     {
+        // Loại tiền PO Team đã chọn khi nhập giá
+        if ($this->price_currency) {
+            return $this->price_currency === 'VND';
+        }
+
         $baseId = Currency::getBaseCurrencyId();
         if ($this->currency_id && $this->currency_id != $baseId) {
             return false;

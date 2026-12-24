@@ -112,8 +112,14 @@ class NumberHelper
         return trim($words) . ' đồng chẵn.';
     }
 
-    public static function currencyToEnglishWords(int|float $amount): string
+    public static function currencyToEnglishWords(int|float $amount, string $currency = 'USD'): string
     {
+        if ($currency === 'VND') {
+            $words = str_replace('-', ' ', strtolower(self::numberToEnglishWords((int) round($amount))));
+
+            return ucfirst(trim($words)) . ' Vietnamese dong only.';
+        }
+
         $amount = round($amount, 2);
         $dollars = (int) floor($amount);
         $cents = (int) round(($amount - $dollars) * 100);

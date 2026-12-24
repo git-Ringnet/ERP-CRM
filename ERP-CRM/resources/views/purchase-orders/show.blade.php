@@ -431,7 +431,7 @@
                         <i class="fas fa-file-invoice-dollar text-xl"></i>
                     </div>
                     <div class="ml-4">
-                        <p class="text-sm text-gray-500">Tổng giá trị PO</p>
+                        <p class="text-sm text-gray-500">Tổng giá trị PO (chưa VAT)</p>
                         <p class="text-xl font-bold text-primary">
                             @php 
                                 // total luôn lưu VND; total_foreign lưu theo ngoại tệ
@@ -751,10 +751,10 @@
             $otherForeign = $purchaseOrder->other_cost;
             $otherVnd = round($otherForeign * $rate);
 
-            $vatForeign = $purchaseOrder->items->sum('vat_amount');
+            $vatForeign = (float) $purchaseOrder->vat_amount;
             $vatVnd = round($vatForeign * $rate);
 
-            $totalForeign = $purchaseOrder->total_foreign ?? round($subtotalForeign - $discountForeign + $shippingForeign + $otherForeign + $vatForeign, 2);
+            $totalForeign = $purchaseOrder->total_foreign ?? round($subtotalForeign - $discountForeign + $shippingForeign + $otherForeign, 2); // chưa VAT
             if (!$isForeign) {
                 $totalForeign = $purchaseOrder->total;
             }
@@ -824,8 +824,9 @@
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Sản phẩm</th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Mã SO</th>
                         <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase whitespace-nowrap">SL</th>
-                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Giá nhập kho (USD)</th>
+                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Giá nhập kho ({{ $isForeign ? $symbol : 'đ' }})</th>
                         <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Giá mua thực tế ({{ $isForeign ? $symbol : 'đ' }})</th>
+                        <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase whitespace-nowrap">VAT</th>
                         <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Thành tiền ({{ $isForeign ? $symbol : 'đ' }})</th>
                         <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase w-24">Status</th>
                     </tr>
@@ -932,14 +933,17 @@
                             <td class="px-4 py-3 text-right text-gray-500">
                                 @php
                                     $listPrice = $item->warehouse_unit_price;
+                                    $listSymbol = $isForeign ? $symbol : 'đ';
                                     if (!$listPrice || $listPrice == 0) {
                                         if ($item->saleOrderRequestItem && $item->saleOrderRequestItem->saleItem) {
+                                            // Giá vốn dự kiến trên P&L luôn là USD
                                             $listPrice = $item->saleOrderRequestItem->saleItem->estimated_cost_usd;
+                                            $listSymbol = '$';
                                         }
                                     }
                                 @endphp
                                 @if($listPrice && $listPrice > 0)
-                                    {{ number_format($listPrice, (floor($listPrice) == $listPrice) ? 0 : 2) }} $
+                                    {{ number_format($listPrice, (floor($listPrice) == $listPrice) ? 0 : 2) }} {{ $listSymbol }}
                                 @else
                                     -
                                 @endif
@@ -956,6 +960,7 @@
                                     <span class="text-blue-700 ml-0.5">{{ $isForeign ? $symbol : 'đ' }}</span>
                                 </div>
                             </td>
+                            <td class="px-4 py-3 text-center text-gray-600">{{ $item->vat_percent < 0 ? 'KCT' : (float) $item->vat_percent . '%' }}</td>
                             <td class="px-4 py-3 text-right font-bold text-gray-900">
                                 <span id="item-total-{{ $item->id }}">{{ number_format($item->total, (floor($item->total) == $item->total) ? 0 : $decimals, '.', ',') }}</span> {{ $isForeign ? $symbol : 'đ' }}
                             </td>
@@ -1023,7 +1028,7 @@
                 </tbody>
                 <tfoot class="bg-gray-50">
                     @php 
-                        $footerColspan = 6;
+                        $footerColspan = 7;
                     @endphp
                     <tr>
                         <td colspan="{{ $footerColspan }}" class="px-4 py-2 text-right text-gray-600">Tổng tiền hàng:</td>
@@ -1081,8 +1086,8 @@
                         </tr>
                     @endif
                     <tr class="border-t bg-gray-100">
-                        <td colspan="{{ $footerColspan }}" class="px-4 py-3 text-right text-lg font-bold text-gray-800">Tổng cộng:</td>
-                        <td class="px-4 py-3 text-right text-primary">
+                        <td colspan="{{ $footerColspan }}" class="px-4 py-3 text-right text-lg font-bold text-gray-800">Tổng cộng (chưa VAT):</td>
+                        <td class="px-4 py-3 text-right text-primary whitespace-nowrap">
                             @if($isForeign)
                                 <div class="text-lg font-bold">{{ $symbol }}{{ number_format($totalForeign, (floor($totalForeign) == $totalForeign) ? 0 : $decimals, '.', ',') }}</div>
 
@@ -1090,6 +1095,21 @@
                                 <div class="text-lg font-bold text-primary">{{ number_format($totalVnd, (floor($totalVnd) == $totalVnd) ? 0 : 2, '.', ',') }} đ</div>
                             @endif
                         </td>
+                        <td></td>
+                    </tr>
+                    @php
+                        $moneyWithSymbol = fn ($v) => $isForeign
+                            ? $symbol . number_format($v, floor($v) == $v ? 0 : $decimals, '.', ',')
+                            : number_format($v, floor($v) == $v ? 0 : 2, '.', ',') . ' đ';
+                    @endphp
+                    <tr>
+                        <td colspan="{{ $footerColspan }}" class="px-4 py-2 text-right text-gray-600">Thuế VAT:</td>
+                        <td class="px-4 py-2 text-right font-bold text-gray-900">{{ $moneyWithSymbol($vatForeign) }}</td>
+                        <td></td>
+                    </tr>
+                    <tr class="border-t bg-gray-100">
+                        <td colspan="{{ $footerColspan }}" class="px-4 py-3 text-right text-lg font-bold text-gray-800">Tổng cộng (gồm VAT):</td>
+                        <td class="px-4 py-3 text-right text-lg font-bold text-gray-900 whitespace-nowrap">{{ $moneyWithSymbol($purchaseOrder->totalWithVat()) }}</td>
                         <td></td>
                     </tr>
                 </tfoot>
