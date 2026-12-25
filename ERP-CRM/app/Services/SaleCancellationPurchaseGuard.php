@@ -127,9 +127,11 @@ class SaleCancellationPurchaseGuard
     }
 
     /**
-     * Sales vừa gửi yêu cầu hủy.
+     * Tự Hold các PO chỉ chứa hàng của đơn bị hủy; PO gom nhiều đơn thì không Hold.
+     *
+     * @return array{0: array<int, string>, 1: array<int, string>} [mã PO đã Hold, mã PO cần PO Team tự kiểm tra]
      */
-    public function onCancelRequested(SaleCancelRequest $cancelRequest): void
+    private function holdOwnPurchaseOrders(SaleCancelRequest $cancelRequest): array
     {
         $sale = $cancelRequest->sale;
         $heldCodes = [];
@@ -150,6 +152,26 @@ class SaleCancellationPurchaseGuard
                 $warnCodes[] = $po->code;
             }
         }
+
+        return [$heldCodes, $warnCodes];
+    }
+
+    /**
+     * BOD hủy đơn ngay: Hold PO rồi xử lý như đã duyệt hủy, chỉ báo PO Team một lần.
+     */
+    public function onCancelledDirectly(SaleCancelRequest $cancelRequest): void
+    {
+        $this->holdOwnPurchaseOrders($cancelRequest);
+        $this->onCancelApproved($cancelRequest);
+    }
+
+    /**
+     * Sales vừa gửi yêu cầu hủy.
+     */
+    public function onCancelRequested(SaleCancelRequest $cancelRequest): void
+    {
+        $sale = $cancelRequest->sale;
+        [$heldCodes, $warnCodes] = $this->holdOwnPurchaseOrders($cancelRequest);
 
         $message = "Đơn bán {$sale->code} đang chờ BOD duyệt hủy (lý do: \"{$cancelRequest->reason}\"). Tạm thời không tạo PO cho đơn này.";
         if ($heldCodes) {

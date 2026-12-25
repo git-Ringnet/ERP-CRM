@@ -20,10 +20,45 @@
 @php
     // Legal / BOD / Quản trị viên: phần P&L và những gì cần xem, duyệt nằm trên đầu trang (ngay dưới thanh thao tác), thông tin khác bên dưới
     $isSaleReviewerView = auth()->user()?->hasAnyRole(['legal_team', 'director', 'super_admin', 'admin']) ?? false;
+
+    // "Cần bạn duyệt": P&L đang chờ đúng cấp của người xem, yêu cầu ngoại lệ thanh toán Sales gửi lên
+    $reviewPnlPending = false;
+    if ($sale->pl_status === 'pending') {
+        $reviewPnlWorkflow = \App\Models\ApprovalWorkflow::getForDocumentType('sale_pnl');
+        $reviewPendingHist = $reviewPnlWorkflow ? \App\Models\ApprovalHistory::where('document_type', 'sale_pnl')
+            ->where('document_id', $sale->id)->where('action', 'pending')->orderBy('level')->first() : null;
+        $reviewPnlLevel = $reviewPendingHist ? $reviewPnlWorkflow->levels()->where('level', $reviewPendingHist->level)->first() : null;
+        $reviewPnlPending = $reviewPnlLevel && $reviewPnlLevel->canApprove(auth()->user(), $sale->total ?? 0);
+    }
+    $reviewSchedulesById = $sale->paymentSchedules->keyBy('id');
+    $reviewExceptionRequests = $sale->paymentExceptionRequests
+        ->where('status', 'pending')
+        ->filter(fn ($req) => $sale->canApprovePaymentException(auth()->user(), $req->schedule_id ? $reviewSchedulesById->get($req->schedule_id) : null));
+    $reviewSaleExceptionPending = $reviewExceptionRequests->whereNull('schedule_id')->isNotEmpty();
+    $reviewMilestoneExceptionCount = $reviewExceptionRequests->whereNotNull('schedule_id')->count();
+    // UNC đã nộp, chờ xác nhận tiền về (cùng quyền với nút Xác nhận ở bảng đợt thanh toán)
+    $reviewUncCount = $sale->isPnlApproved() && auth()->user()?->hasAnyRole(['accountant', 'director', 'super_admin', 'admin'])
+        ? $sale->paymentSchedules->where('status', 'pending_finance')->count() : 0;
+    // Yêu cầu mở lại P&L / hủy đơn chờ BOD
+    $reviewReopenPending = auth()->user()?->hasAnyRole(\App\Models\PnlReopenRequest::REVIEWER_ROLES)
+        && $sale->pnlReopenRequests()->where('status', 'pending')->exists();
+    $reviewCancelPending = auth()->user()?->hasAnyRole(\App\Models\SaleCancelRequest::REVIEWER_ROLES)
+        && $sale->cancelRequests()->where('status', 'pending')->exists();
+    // Đơn đã hủy thì không còn gì để duyệt
+    if ($sale->status === 'cancelled') {
+        $reviewPnlPending = $reviewSaleExceptionPending = $reviewReopenPending = $reviewCancelPending = false;
+        $reviewMilestoneExceptionCount = $reviewUncCount = 0;
+    }
+    $hasSaleReview = $reviewPnlPending || $reviewSaleExceptionPending || $reviewMilestoneExceptionCount > 0
+        || $reviewUncCount > 0 || $reviewReopenPending || $reviewCancelPending;
+
+    // Thứ tự đầu trang: thao tác → Cần bạn duyệt → mở lại P&L / hủy đơn (khi đang chờ) → điều khoản thanh toán → P&L.
+    // Kế toán và người được ủy quyền duyệt cũng thấy điều khoản thanh toán ở trên, các phần còn lại giữ nguyên.
+    $isPaymentFirstView = $isSaleReviewerView || $hasSaleReview || (auth()->user()?->hasRole('accountant') ?? false);
 @endphp
-<div class="{{ $isSaleReviewerView ? 'flex flex-col gap-4' : 'space-y-4' }}">
+<div class="{{ $isPaymentFirstView ? 'flex flex-col gap-4' : 'space-y-4' }}">
     <!-- Actions -->
-    <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-gray-200 shadow-xs" @if($isSaleReviewerView) style="order: -1" @endif>
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-gray-200 shadow-xs" @if($isPaymentFirstView) style="order: -5" @endif>
         <div class="flex flex-wrap items-center gap-2">
             <a href="{{ session('sales_list_url') ?: route('sales.index') }}" 
                class="inline-flex items-center px-3.5 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors shadow-xs">
@@ -106,12 +141,15 @@
                     && !$pendingCancelReq
                     && $hasLegalApprovedOrAfter
                     && (in_array(auth()->id(), $sale->salesRecipientIds(), true) || auth()->user()->hasAnyRole(['sales_manager', 'admin', 'super_admin']));
+                // BOD hủy ngay (có nhập lý do); không hủy ngay được thì vẫn có thể gửi yêu cầu nếu có quyền
+                $canCancelDirectly = $sale->directCancelBlockedReason(auth()->user()) === null;
             @endphp
-            @if($canRequestSaleCancel)
+            @if($canRequestSaleCancel || $canCancelDirectly)
             <form action="{{ route('sales.cancel-request.store', $sale->id) }}" method="POST" class="inline" id="saleCancelRequestForm">
                 @csrf
                 <input type="hidden" name="reason" value="">
-                <button type="button" onclick="saleCancelAction('request')"
+                <input type="hidden" name="direct" value="{{ $canCancelDirectly ? 1 : 0 }}">
+                <button type="button" onclick="saleCancelAction('{{ $canCancelDirectly ? 'direct' : 'request' }}')"
                         class="inline-flex items-center px-3.5 py-2 bg-rose-600 text-white text-sm font-semibold rounded-lg hover:bg-rose-700 transition-colors shadow-xs">
                     <i class="fas fa-ban mr-2"></i> Hủy đơn
                 </button>
@@ -164,6 +202,49 @@
         </div>
     </div>
     
+    {{-- Những việc đang chờ chính người xem duyệt, bấm để tới đúng chỗ --}}
+    @if($hasSaleReview)
+        <div class="flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 shadow-xs" style="order: -4">
+            <span class="text-xs font-bold text-amber-900 uppercase tracking-wider mr-1"><i class="fas fa-bell mr-1"></i>Cần bạn duyệt:</span>
+            @if($reviewReopenPending)
+                <button type="button" onclick="document.getElementById('saleWorkflowCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                        class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-orange-600 hover:bg-orange-700 rounded-lg">
+                    <i class="fas fa-unlock-alt mr-1.5"></i> Mở lại P&L
+                </button>
+            @endif
+            @if($reviewCancelPending)
+                <button type="button" onclick="document.getElementById('saleWorkflowCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                        class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg">
+                    <i class="fas fa-ban mr-1.5"></i> Hủy đơn hàng
+                </button>
+            @endif
+            @if($reviewUncCount > 0)
+                <button type="button" onclick="document.getElementById('saleMilestonesAnchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                        class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg">
+                    <i class="fas fa-file-invoice-dollar mr-1.5"></i> UNC {{ $reviewUncCount }} đợt thanh toán
+                </button>
+            @endif
+            @if($reviewSaleExceptionPending)
+                <button type="button" onclick="document.getElementById('salePaymentExceptionPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                        class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg">
+                    <i class="fas fa-shield-alt mr-1.5"></i> Ngoại lệ thanh toán toàn đơn
+                </button>
+            @endif
+            @if($reviewMilestoneExceptionCount > 0)
+                <button type="button" onclick="document.getElementById('saleMilestonesAnchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                        class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg">
+                    <i class="fas fa-shield-alt mr-1.5"></i> Ngoại lệ {{ $reviewMilestoneExceptionCount }} đợt thanh toán
+                </button>
+            @endif
+            @if($reviewPnlPending)
+                <button type="button" onclick="window.dispatchEvent(new CustomEvent('sale-open-tab', { detail: 'pnl' })); setTimeout(() => document.getElementById('approveForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 350)"
+                        class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">
+                    <i class="fas fa-chart-line mr-1.5"></i> P&L chờ duyệt
+                </button>
+            @endif
+        </div>
+    @endif
+
     {{-- Project Closure Sync Banner --}}
     @php
         $linkedProject = $sale->project ?? $sale->items->map(fn($it) => $it->project)->filter()->first();
@@ -439,7 +520,7 @@
     @endphp
 
     @if($pnlWorkflow || $sale->status !== 'cancelled')
-    <div class="bg-white rounded-xl shadow-xs overflow-hidden border border-gray-200">
+    <div id="saleWorkflowCard" class="bg-white rounded-xl shadow-xs overflow-hidden border border-gray-200" style="scroll-margin-top: 1rem;{{ $reviewReopenPending || $reviewCancelPending ? ' order: -3' : '' }}">
         {{-- P&L Workflow Header --}}
         <div class="px-5 py-3 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-3 {{ $sale->pl_status === 'approved' ? 'bg-emerald-50/50' : ($sale->pl_status === 'rejected' ? 'bg-red-50/50' : ($sale->pl_status === 'need_revision' ? 'bg-amber-50/50' : 'bg-slate-50')) }}">
             <div class="flex items-center gap-3">
@@ -493,7 +574,8 @@
 
         {{-- Yêu cầu BOD mở lại P&L đã duyệt (để bổ sung đơn hàng) --}}
         @php
-            $pendingReopen = $sale->pnlReopenRequests()->with('requester:id,name')->where('status', 'pending')->first();
+            $pendingReopen = $sale->status === 'cancelled' ? null
+                : $sale->pnlReopenRequests()->with('requester:id,name')->where('status', 'pending')->first();
             $lastRejectedReopen = $pendingReopen ? null : $sale->pnlReopenRequests()->with('reviewer:id,name')
                 ->where('status', 'rejected')
                 ->when($sale->pl_approved_at, fn ($q) => $q->where('created_at', '>=', $sale->pl_approved_at))
@@ -658,6 +740,7 @@
             function saleCancelAction(action) {
                 const config = {
                     request: { form: 'saleCancelRequestForm', field: 'reason', title: 'Yêu cầu hủy đơn hàng', label: 'Lý do hủy đơn hàng (bắt buộc)', required: true, requiredMsg: 'Vui lòng nhập lý do hủy đơn hàng.', confirm: 'Gửi yêu cầu hủy' },
+                    direct: { form: 'saleCancelRequestForm', field: 'reason', title: 'Hủy đơn hàng này?', label: 'Đơn sẽ hủy ngay, không hoàn tác được. Lý do hủy đơn hàng (bắt buộc)', required: true, requiredMsg: 'Vui lòng nhập lý do hủy đơn hàng.', confirm: 'Hủy đơn' },
                     approve: { form: 'saleCancelApproveForm', field: 'review_note', title: 'Duyệt hủy đơn hàng?', label: 'Ghi chú cho Sales (không bắt buộc)', required: false, requiredMsg: '', confirm: 'Duyệt hủy' },
                     reject: { form: 'saleCancelRejectForm', field: 'review_note', title: 'Từ chối yêu cầu hủy đơn', label: 'Lý do từ chối (bắt buộc)', required: true, requiredMsg: 'Vui lòng nhập lý do từ chối hủy đơn.', confirm: 'Từ chối' },
                 }[action];
@@ -757,23 +840,6 @@
                     </form>
                 @endif
                 
-                @php
-                    $hasGoodsReceived = $sale->all_purchase_orders
-                        ->contains(fn ($purchaseOrder) => in_array($purchaseOrder->status, ['partial_received', 'received'], true));
-                    $hasPayment = $sale->hasPayment();
-                @endphp
-                @if(auth()->user()->hasAnyRole(\App\Models\SaleCancelRequest::REVIEWER_ROLES) && !$pendingCancelRequest && in_array($sale->status, ['pending', 'approved']) && !$hasGoodsReceived && !$hasPayment)
-                    <form action="{{ route('sales.updateStatus', $sale->id) }}" method="POST" class="inline">
-                        @csrf @method('PATCH')
-                        <input type="hidden" name="status" value="cancelled">
-                        <button type="button" 
-                                onclick="confirmAction(this.closest('form'), 'Xác nhận hủy đơn?', 'Bạn có chắc chắn muốn hủy đơn hàng này không?', 'warning', 'Đồng ý hủy', '#d33')"
-                                class="px-3 py-1.5 bg-white border border-red-200 text-red-600 text-xs font-bold rounded-lg hover:bg-red-50 transition-all shadow-xs">
-                            <i class="fas fa-times mr-1"></i> HỦY ĐƠN
-                        </button>
-                    </form>
-                @endif
-
                 @if(in_array($sale->dashboard_status, ['completed']) || $sale->status === 'completed')
                     <span class="text-xs text-green-700 font-bold bg-green-100 px-3 py-1.5 rounded-lg border border-green-200 inline-flex items-center gap-1 shadow-2xs">
                         <i class="fas fa-check-circle"></i> ĐÃ HOÀN TẤT
@@ -1331,6 +1397,10 @@
             </div>
         @endif
 
+    </div>
+
+    <!-- Điều khoản & lộ trình thanh toán -->
+    <div id="salePaymentCard" class="bg-white rounded-lg shadow-sm p-4 sm:p-6" @if($isPaymentFirstView) style="order: -2" @endif>
         @php
             $payStatus = $sale->getPaymentConditionStatus();
             $milestones = $payStatus['milestones'] ?? [];
@@ -1341,7 +1411,7 @@
             $hasPaidMilestone = collect($milestones)->contains(fn($m) => in_array($m['status'] ?? '', ['paid', 'partially_paid']));
         @endphp
 
-        <div class="mt-8 bg-gray-50 border border-gray-200 rounded-xl p-5 mb-6 shadow-sm">
+        <div class="bg-gray-50 border border-gray-200 rounded-xl p-5 shadow-sm">
             <h4 class="text-sm font-semibold text-gray-800 mb-3 flex flex-wrap items-center justify-between gap-3">
                 <span class="flex items-center"><i class="fas fa-file-invoice-dollar text-primary mr-2"></i> Lộ trình thanh toán chi tiết & Kiểm soát quy trình</span>
                 <div class="flex items-center gap-2 flex-wrap">
@@ -2645,47 +2715,8 @@
     <!-- Tabs Header -->
     @php
         $defaultSaleTab = $isSaleReviewerView ? 'pnl' : 'items';
-
-        // "Cần bạn duyệt": P&L đang chờ đúng cấp của người xem, yêu cầu ngoại lệ thanh toán Sales gửi lên
-        $reviewPnlPending = false;
-        if ($sale->pl_status === 'pending') {
-            $reviewPnlWorkflow = \App\Models\ApprovalWorkflow::getForDocumentType('sale_pnl');
-            $reviewPendingHist = $reviewPnlWorkflow ? \App\Models\ApprovalHistory::where('document_type', 'sale_pnl')
-                ->where('document_id', $sale->id)->where('action', 'pending')->orderBy('level')->first() : null;
-            $reviewPnlLevel = $reviewPendingHist ? $reviewPnlWorkflow->levels()->where('level', $reviewPendingHist->level)->first() : null;
-            $reviewPnlPending = $reviewPnlLevel && $reviewPnlLevel->canApprove(auth()->user(), $sale->total ?? 0);
-        }
-        $reviewSchedulesById = $sale->paymentSchedules->keyBy('id');
-        $reviewExceptionRequests = $sale->paymentExceptionRequests
-            ->where('status', 'pending')
-            ->filter(fn ($req) => $sale->canApprovePaymentException(auth()->user(), $req->schedule_id ? $reviewSchedulesById->get($req->schedule_id) : null));
-        $reviewSaleExceptionPending = $reviewExceptionRequests->whereNull('schedule_id')->isNotEmpty();
-        $reviewMilestoneExceptionCount = $reviewExceptionRequests->whereNotNull('schedule_id')->count();
     @endphp
-    <div @if($isSaleReviewerView) style="order: -1" @endif x-data="{ activeTab: window.location.hash ? window.location.hash.substring(1) : '{{ $defaultSaleTab }}' }" x-init="$watch('activeTab', value => window.location.hash = value)">
-        @if($reviewPnlPending || $reviewSaleExceptionPending || $reviewMilestoneExceptionCount > 0)
-            <div class="mb-4 flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 shadow-xs">
-                <span class="text-xs font-bold text-amber-900 uppercase tracking-wider mr-1"><i class="fas fa-bell mr-1"></i>Cần bạn duyệt:</span>
-                @if($reviewPnlPending)
-                    <button type="button" @click="activeTab = 'pnl'; $nextTick(() => document.getElementById('approveForm')?.scrollIntoView({ behavior: 'smooth', block: 'center' }))"
-                            class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">
-                        <i class="fas fa-chart-line mr-1.5"></i> P&L chờ duyệt
-                    </button>
-                @endif
-                @if($reviewSaleExceptionPending)
-                    <button type="button" onclick="document.getElementById('salePaymentExceptionPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
-                            class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg">
-                        <i class="fas fa-shield-alt mr-1.5"></i> Ngoại lệ thanh toán toàn đơn
-                    </button>
-                @endif
-                @if($reviewMilestoneExceptionCount > 0)
-                    <button type="button" onclick="document.getElementById('saleMilestonesAnchor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
-                            class="inline-flex items-center px-3 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg">
-                        <i class="fas fa-shield-alt mr-1.5"></i> Ngoại lệ {{ $reviewMilestoneExceptionCount }} đợt thanh toán
-                    </button>
-                @endif
-            </div>
-        @endif
+    <div @if($isSaleReviewerView) style="order: -1" @endif x-data="{ activeTab: window.location.hash ? window.location.hash.substring(1) : '{{ $defaultSaleTab }}' }" x-init="$watch('activeTab', value => window.location.hash = value)" @sale-open-tab.window="activeTab = $event.detail">
         <div class="border-b border-gray-200 bg-white rounded-t-lg shadow-sm">
             <nav class="flex -mb-px px-4 space-x-8" aria-label="Tabs">
                 <button @click="activeTab = 'items'"

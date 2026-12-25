@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\Notification;
+use App\Models\PaymentExceptionRequest;
+use App\Models\PnlReopenRequest;
 use App\Models\Sale;
 use App\Models\SaleCancelRequest;
 use App\Models\User;
@@ -26,6 +28,11 @@ class SaleCancelRequestController extends Controller
 
     public function store(Request $request, Sale $sale)
     {
+        // BOD hủy ngay: vẫn bắt nhập lý do, xử lý như một yêu cầu hủy đã duyệt
+        if ($request->boolean('direct')) {
+            return $this->cancelDirectly($request, $sale);
+        }
+
         $user = auth()->user();
         $isSalesOfOrder = in_array($user->id, $sale->salesRecipientIds(), true);
         if (!$isSalesOfOrder && !$user->hasAnyRole(['sales_manager', 'admin', 'super_admin'])) {
@@ -48,16 +55,9 @@ class SaleCancelRequestController extends Controller
             return back()->with('error', 'Đơn hàng đang có yêu cầu hủy chờ BOD duyệt.');
         }
 
-        $validated = $request->validate([
-            'reason' => 'required|string|min:3|max:1000',
-        ], [
-            'reason.required' => 'Vui lòng nhập lý do hủy đơn hàng.',
-            'reason.min' => 'Lý do hủy cần ít nhất 3 ký tự.',
-        ]);
-
         $cancelRequest = $sale->cancelRequests()->create([
             'requested_by' => $user->id,
-            'reason' => trim($validated['reason']),
+            'reason' => $this->validatedReason($request),
             'status' => SaleCancelRequest::STATUS_PENDING,
         ]);
 
@@ -104,40 +104,7 @@ class SaleCancelRequestController extends Controller
         $sale = $cancelRequest->sale;
         $note = trim((string) $request->input('review_note', ''));
 
-        DB::transaction(function () use ($cancelRequest, $sale, $user, $note) {
-            $cancelRequest->update([
-                'status' => SaleCancelRequest::STATUS_APPROVED,
-                'reviewed_by' => $user->id,
-                'review_note' => $note ?: null,
-                'reviewed_at' => now(),
-            ]);
-
-            $sale->status = 'cancelled';
-            $reasonLine = "[Hủy đơn (BOD duyệt - {$user->name})]: {$cancelRequest->reason}" . ($note ? " | Ghi chú BOD: {$note}" : '');
-            $sale->note = trim(($sale->note ? $sale->note . "\n" : '') . $reasonLine);
-            $sale->save();
-
-            $this->saleExportSyncService->cancelExportFromSale($sale);
-
-            // Chuyển sản phẩm sang mục "Sản phẩm đã hủy" ở Gom đơn & báo PO Team xử lý PO
-            $this->purchaseGuard->onCancelApproved($cancelRequest);
-
-            $this->recordActivityLog(
-                $user,
-                'sale_cancel_approved',
-                "{$user->name} đã duyệt hủy đơn hàng {$sale->code}. Lý do: \"{$cancelRequest->reason}\"",
-                $sale
-            );
-
-            $this->notifySales(
-                $cancelRequest,
-                $sale,
-                'BOD đã duyệt hủy đơn hàng',
-                "{$user->name} đã duyệt yêu cầu hủy đơn hàng {$sale->code}. Đơn đã chuyển trạng thái Đã hủy." . ($note ? " Ghi chú: \"{$note}\"" : ''),
-                'fas fa-ban',
-                'red'
-            );
-        });
+        $this->cancelSale($cancelRequest, $note);
 
         return back()->with('success', "Đã duyệt hủy đơn hàng {$sale->code}.");
     }
@@ -188,6 +155,97 @@ class SaleCancelRequestController extends Controller
         );
 
         return back()->with('success', "Đã từ chối yêu cầu hủy đơn hàng {$sale->code}.");
+    }
+
+    private function validatedReason(Request $request): string
+    {
+        return trim($request->validate([
+            'reason' => 'required|string|min:3|max:1000',
+        ], [
+            'reason.required' => 'Vui lòng nhập lý do hủy đơn hàng.',
+            'reason.min' => 'Lý do hủy cần ít nhất 3 ký tự.',
+        ])['reason']);
+    }
+
+    /**
+     * BOD hủy đơn ngay, không qua bước gửi yêu cầu. Vẫn lưu một yêu cầu hủy đã duyệt để giữ lý do và lịch sử.
+     */
+    private function cancelDirectly(Request $request, Sale $sale)
+    {
+        $user = auth()->user();
+        $reason = $this->validatedReason($request);
+
+        $error = DB::transaction(function () use ($sale, $user, $reason) {
+            // Khóa dòng đơn để hai người bấm cùng lúc không hủy hai lần
+            $locked = Sale::lockForUpdate()->findOrFail($sale->id);
+            if ($blocked = $locked->directCancelBlockedReason($user)) {
+                return $blocked;
+            }
+
+            $cancelRequest = $locked->cancelRequests()->create([
+                'requested_by' => $user->id,
+                'reason' => $reason,
+                'status' => SaleCancelRequest::STATUS_PENDING,
+            ]);
+            $this->cancelSale($cancelRequest, '', true);
+
+            return null;
+        });
+
+        return $error ? back()->with('error', $error) : back()->with('success', "Đã hủy đơn hàng {$sale->code}.");
+    }
+
+    /**
+     * Chuyển đơn sang Đã hủy theo yêu cầu đã được BOD duyệt: hủy phiếu xuất, xử lý PO, ghi nhật ký, báo Sales.
+     */
+    private function cancelSale(SaleCancelRequest $cancelRequest, string $note, bool $direct = false): void
+    {
+        $user = auth()->user();
+        $sale = $cancelRequest->sale;
+
+        DB::transaction(function () use ($cancelRequest, $sale, $user, $note, $direct) {
+            $cancelRequest->update([
+                'status' => SaleCancelRequest::STATUS_APPROVED,
+                'reviewed_by' => $user->id,
+                'review_note' => $note ?: null,
+                'reviewed_at' => now(),
+            ]);
+
+            $sale->status = 'cancelled';
+            $reasonLine = "[Hủy đơn (BOD duyệt - {$user->name})]: {$cancelRequest->reason}" . ($note ? " | Ghi chú BOD: {$note}" : '');
+            $sale->note = trim(($sale->note ? $sale->note . "\n" : '') . $reasonLine);
+            $sale->save();
+
+            // Đơn đã hủy thì đóng luôn các yêu cầu khác đang chờ BOD (mở lại P&L, ngoại lệ thanh toán)
+            $closedNote = 'Tự đóng vì đơn hàng đã hủy.';
+            $sale->pnlReopenRequests()->where('status', PnlReopenRequest::STATUS_PENDING)
+                ->update(['status' => PnlReopenRequest::STATUS_REJECTED, 'reviewed_by' => $user->id, 'review_note' => $closedNote, 'reviewed_at' => now()]);
+            $sale->paymentExceptionRequests()->where('status', PaymentExceptionRequest::STATUS_PENDING)
+                ->update(['status' => PaymentExceptionRequest::STATUS_REJECTED, 'decided_by' => $user->id, 'decision_note' => $closedNote, 'decided_at' => now()]);
+
+            $this->saleExportSyncService->cancelExportFromSale($sale);
+
+            // Chuyển sản phẩm sang mục "Sản phẩm đã hủy" ở Gom đơn & báo PO Team xử lý PO
+            $direct ? $this->purchaseGuard->onCancelledDirectly($cancelRequest) : $this->purchaseGuard->onCancelApproved($cancelRequest);
+
+            $this->recordActivityLog(
+                $user,
+                'sale_cancel_approved',
+                "{$user->name} đã " . ($direct ? 'hủy' : 'duyệt hủy') . " đơn hàng {$sale->code}. Lý do: \"{$cancelRequest->reason}\"",
+                $sale
+            );
+
+            $this->notifySales(
+                $cancelRequest,
+                $sale,
+                $direct ? 'BOD đã hủy đơn hàng' : 'BOD đã duyệt hủy đơn hàng',
+                ($direct
+                    ? "{$user->name} đã hủy đơn hàng {$sale->code}. Lý do: \"{$cancelRequest->reason}\"."
+                    : "{$user->name} đã duyệt yêu cầu hủy đơn hàng {$sale->code}. Đơn đã chuyển trạng thái Đã hủy.") . ($note ? " Ghi chú: \"{$note}\"" : ''),
+                'fas fa-ban',
+                'red'
+            );
+        });
     }
 
     private function recordActivityLog(User $user, string $action, string $description, Sale $sale): void

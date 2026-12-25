@@ -107,6 +107,15 @@ class Sale extends Model
 
     protected static function booted()
     {
+        // Đơn đã hủy là trạng thái cuối: các luồng mở lại / trả về P&L (BOD, Admin, PO Team, Hold PO...) không làm đơn sống lại
+        static::updating(function ($sale) {
+            if ($sale->getOriginal('status') === 'cancelled' && $sale->status !== 'cancelled') {
+                \Illuminate\Support\Facades\Log::warning("Bỏ qua đổi trạng thái đơn đã hủy {$sale->code} sang {$sale->status}");
+                $sale->status = 'cancelled';
+                $sale->pl_status = $sale->getOriginal('pl_status');
+            }
+        });
+
         // Ghi nhận thời điểm gửi duyệt P&L (mọi luồng chuyển sang "Chờ duyệt")
         static::saving(function ($sale) {
             // EU nhập trên SO -> danh sách End User; không nhập thì lấy EU của dự án
@@ -1537,6 +1546,33 @@ class Sale extends Model
     public function cancelRequests()
     {
         return $this->hasMany(SaleCancelRequest::class)->latest();
+    }
+
+    /** Thông báo khi thao tác duyệt / trả về trên đơn đã hủy. */
+    public const CANCELLED_LOCKED_MESSAGE = 'Đơn hàng đã hủy, không thể thực hiện thao tác này.';
+
+    /**
+     * BOD hủy đơn ngay (không qua bước gửi yêu cầu): trả về lý do không hủy ngay được, null nếu được.
+     */
+    public function directCancelBlockedReason(?User $user): ?string
+    {
+        if (!$user || !$user->hasAnyRole(SaleCancelRequest::REVIEWER_ROLES)) {
+            return 'Chỉ BOD mới được hủy đơn hàng trực tiếp. Vui lòng gửi yêu cầu hủy đơn để BOD duyệt.';
+        }
+        if (!in_array($this->status, ['pending', 'approved'], true)) {
+            return 'Không thể hủy trực tiếp đơn hàng ở trạng thái hiện tại.';
+        }
+        if ($this->cancelRequests()->where('status', SaleCancelRequest::STATUS_PENDING)->exists()) {
+            return 'Đơn hàng đang có yêu cầu hủy chờ BOD duyệt, vui lòng duyệt yêu cầu đó.';
+        }
+        if ($this->hasPayment()) {
+            return 'Không thể hủy đơn hàng đã có thanh toán. Vui lòng hoàn tất hoặc xử lý hoàn tiền trước.';
+        }
+        if ($this->all_purchase_orders->contains(fn ($po) => in_array($po->status, ['partial_received', 'received'], true))) {
+            return 'Không thể hủy đơn hàng đã có hàng về. Vui lòng thực hiện quy trình trả hàng/điều chỉnh kho để đảm bảo tồn kho và công nợ đúng.';
+        }
+
+        return null;
     }
 
     /**

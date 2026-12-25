@@ -268,4 +268,31 @@ class PaymentExceptionRequestTest extends TestCase
             ->post(route('sales.milestones.requestException', [$sale->id, 0]), ['exception_reason' => 'Lại'])
             ->assertSessionHas('error');
     }
+
+    public function test_things_to_approve_are_listed_on_top_for_the_right_person(): void
+    {
+        $accountant = $this->userWithRole('accountant');
+        $permission = Permission::firstOrCreate(['slug' => 'view_all_sales'], ['name' => 'Xem đơn bán', 'module' => 'sales', 'action' => 'view_all']);
+        foreach (['accountant', 'director'] as $slug) {
+            Role::where('slug', $slug)->first()->permissions()->syncWithoutDetaching([$permission->id]);
+        }
+        $sale = $this->makeSale();
+        $url = route('sales.show', $sale);
+
+        // Chưa có gì chờ duyệt: Kế toán vẫn thấy điều khoản thanh toán ở trên, Sales giữ bố cục cũ
+        $this->actingAs($accountant)->get($url)->assertOk()->assertDontSee('Cần bạn duyệt:')->assertSee('style="order: -2"', false);
+        $this->actingAs($this->salesUser)->get($url)->assertOk()->assertDontSee('style="order: -2"', false);
+
+        $sale->paymentSchedules()->firstOrFail()->update(['status' => 'pending_finance']);
+        \App\Models\PnlReopenRequest::create(['sale_id' => $sale->id, 'requested_by' => $this->salesUser->id, 'reason' => 'Bổ sung hàng', 'status' => 'pending']);
+        \App\Models\SaleCancelRequest::create(['sale_id' => $sale->id, 'requested_by' => $this->salesUser->id, 'reason' => 'Khách hủy', 'status' => 'pending']);
+
+        $this->actingAs($this->directorUser)->get($url)->assertOk()
+            ->assertSee('Cần bạn duyệt:')->assertSee('UNC 1 đợt thanh toán')
+            ->assertSee('</i> Mở lại P&L', false)->assertSee('</i> Hủy đơn hàng', false)->assertSee('order: -3', false);
+        // Kế toán chỉ thấy phần UNC, không thấy việc của BOD
+        $this->actingAs($accountant)->get($url)->assertOk()
+            ->assertSee('UNC 1 đợt thanh toán')->assertDontSee('</i> Mở lại P&L', false)->assertDontSee('order: -3', false);
+        $this->actingAs($this->salesUser)->get($url)->assertOk()->assertDontSee('Cần bạn duyệt:');
+    }
 }

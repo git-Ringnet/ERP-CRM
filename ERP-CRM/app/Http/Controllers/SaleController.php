@@ -2330,26 +2330,9 @@ class SaleController extends Controller
             return back()->with('error', 'Không thể chuyển trạng thái từ "' . $sale->status_label . '" sang trạng thái này.');
         }
 
-        // Once any payment or purchased item has been received, cancellation is not allowed directly
         if ($newStatus === 'cancelled') {
-            if (!auth()->user()->hasAnyRole(\App\Models\SaleCancelRequest::REVIEWER_ROLES)) {
-                return back()->with('error', 'Sales không thể tự hủy đơn hàng trực tiếp. Vui lòng gửi yêu cầu hủy đơn để BOD duyệt.');
-            }
-            if ($sale->hasPayment()) {
-                return back()->with('error', 'Không thể hủy đơn hàng đã có thanh toán. Vui lòng hoàn tất hoặc xử lý hoàn tiền trước.');
-            }
-
-            $hasGoodsReceived = $sale->all_purchase_orders
-                ->contains(fn ($purchaseOrder) => in_array($purchaseOrder->status, ['partial_received', 'received'], true));
-            if ($hasGoodsReceived) {
-                return back()->with('error', 'Không thể hủy đơn hàng đã có hàng về. Vui lòng thực hiện quy trình trả hàng/điều chỉnh kho để đảm bảo tồn kho và công nợ đúng.');
-            }
-            if ($hasGoodsReceived && !auth()->user()->hasAnyRole(['super_admin', 'admin', 'director'])) {
-                abort(403, 'Đơn hàng đã có hàng về chỉ BOD mới được phép hủy.');
-            }
-            if ($hasGoodsReceived && blank($validated['cancellation_reason'] ?? null)) {
-                return back()->with('error', 'Cần nhập lý do hủy đơn đã có hàng về để lưu vết xử lý.');
-            }
+            // Hủy đơn chỉ đi qua SaleCancelRequestController (bắt buộc lý do, xử lý PO, báo PO Team)
+            return back()->with('error', 'Vui lòng dùng nút "Hủy đơn" ở đầu trang chi tiết đơn hàng và nhập lý do hủy.');
         }
 
         // Logic Check: Prevent Shipping/Completed if Export is not completed
@@ -3872,6 +3855,10 @@ class SaleController extends Controller
     {
         $this->authorize('update', $sale);
 
+        if ($sale->status === 'cancelled') {
+            return back()->with('error', Sale::CANCELLED_LOCKED_MESSAGE);
+        }
+
         $user = auth()->user();
         $maySubmitPnl = $sale->user_id === $user->id
             || $user->hasAnyRole(['sales_manager', 'admin', 'super_admin', 'director']);
@@ -3999,6 +3986,10 @@ class SaleController extends Controller
     {
         $this->authorize('approvePnl', $sale);
 
+        if ($sale->status === 'cancelled') {
+            return back()->with('error', Sale::CANCELLED_LOCKED_MESSAGE);
+        }
+
         $request->validate(['comment' => 'nullable|string|max:500']);
 
         $result = $this->approvalService->approve($sale, 'sale_pnl', $request->comment);
@@ -4051,6 +4042,10 @@ class SaleController extends Controller
     {
         $this->authorize('approvePnl', $sale);
 
+        if ($sale->status === 'cancelled') {
+            return back()->with('error', Sale::CANCELLED_LOCKED_MESSAGE);
+        }
+
         $request->validate(['comment' => 'required|string|min:3|max:500']);
 
         $result = $this->approvalService->reject($sale, 'sale_pnl', $request->comment);
@@ -4099,6 +4094,10 @@ class SaleController extends Controller
     public function requestRevisionPnL(Request $request, Sale $sale)
     {
         $this->authorize('approvePnl', $sale);
+
+        if ($sale->status === 'cancelled') {
+            return back()->with('error', Sale::CANCELLED_LOCKED_MESSAGE);
+        }
 
         $request->validate(['comment' => 'required|string|min:3|max:500']);
 
@@ -4154,6 +4153,10 @@ class SaleController extends Controller
         $user = auth()->user();
         if (!$user || !$user->hasAnyRole(['super_admin', 'admin', 'director', 'purchase_manager', 'order_management', 'po_staff', 'sales_manager'])) {
             abort(403, 'Bạn không có quyền hoàn tác trả về đơn hàng.');
+        }
+
+        if ($sale->status === 'cancelled') {
+            return back()->with('error', Sale::CANCELLED_LOCKED_MESSAGE);
         }
 
         $snapshot = $sale->return_undo_snapshot;
@@ -5693,6 +5696,10 @@ class SaleController extends Controller
      */
     public function approvePaymentException(Request $request, Sale $sale)
     {
+        if ($sale->status === 'cancelled') {
+            return back()->with('error', Sale::CANCELLED_LOCKED_MESSAGE);
+        }
+
         $user = auth()->user();
         // Chỉ BOD / người được ủy quyền duyệt; Sales gửi yêu cầu qua requestPaymentException
         if (!$sale->canApprovePaymentException($user)) {
@@ -6997,6 +7004,10 @@ class SaleController extends Controller
         $schedule = $sale->paymentSchedules()->skip($index)->first();
         if (!$schedule) {
             return back()->with('error', 'Mốc thanh toán không tồn tại.');
+        }
+
+        if ($sale->status === 'cancelled') {
+            return back()->with('error', Sale::CANCELLED_LOCKED_MESSAGE);
         }
 
         // Chỉ BOD / người được ủy quyền (cho đơn hoặc đợt này) duyệt; Sales gửi yêu cầu qua requestMilestoneException

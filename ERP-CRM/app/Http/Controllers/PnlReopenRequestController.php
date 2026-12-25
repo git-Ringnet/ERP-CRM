@@ -74,6 +74,9 @@ class PnlReopenRequestController extends Controller
         }
 
         $sale = $reopenRequest->sale;
+        if ($sale->status === 'cancelled') {
+            return back()->with('error', Sale::CANCELLED_LOCKED_MESSAGE);
+        }
         $note = trim((string) $request->input('review_note', ''));
 
         DB::transaction(function () use ($reopenRequest, $sale, $user, $note) {

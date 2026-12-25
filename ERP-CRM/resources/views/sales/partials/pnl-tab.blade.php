@@ -3131,7 +3131,7 @@
                     @endif
                 @endif
 
-                @if($sale->pl_status === 'pending')
+                @if($sale->pl_status === 'pending' && $sale->status !== 'cancelled')
                     @php
                         // Chỉ hiện nút duyệt nếu user này đúng là người được cấu hình duyệt
                         $pnlWorkflow  = \App\Models\ApprovalWorkflow::getForDocumentType('sale_pnl');
