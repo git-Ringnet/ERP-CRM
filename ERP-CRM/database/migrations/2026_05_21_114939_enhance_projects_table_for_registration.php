@@ -57,7 +57,7 @@ return new class extends Migration
             $table->text('bom_data')->nullable()->after('bom_file')
                   ->comment('Nội dung BOM list dạng text');
             $table->decimal('net_to_tech_horizon', 18, 2)->nullable()->after('bom_data')
-                  ->comment('Giá trị Net to Tech Horizon');
+                  ->comment('Giá trị Net to ABC');
             $table->string('stage', 50)->nullable()->after('net_to_tech_horizon')
                   ->comment('Giai đoạn dự án');
             $table->string('deal_type', 50)->nullable()->after('stage')

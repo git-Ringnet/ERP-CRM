@@ -51,10 +51,9 @@
                 <div>
                     <p class="text-sm text-gray-500">Yêu cầu báo giá</p>
                     @if($supplierQuotation->purchaseRequest)
-                        <a href="{{ route('purchase-requests.show', $supplierQuotation->purchaseRequest) }}"
-                            class="text-primary hover:underline">
+                        <span class="font-medium">
                             {{ $supplierQuotation->purchaseRequest->code }}
-                        </a>
+                        </span>
                     @else
                         <span class="text-gray-400">-</span>
                     @endif

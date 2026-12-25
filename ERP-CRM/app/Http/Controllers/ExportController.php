@@ -645,9 +645,9 @@ class ExportController extends Controller
 
         // Validate stock items: Sales must hold/borrow items first if selling from warehouse
         if ($export->reference_type === 'sale' && $export->reference_id) {
-            $sale = \App\Models\Sale::with(['items', 'user', 'employee'])->find($export->reference_id);
+            $sale = \App\Models\Sale::with(['items', 'user'])->find($export->reference_id);
             if ($sale) {
-                $salespersonName = $sale->employee?->name ?? $sale->user?->name;
+                $salespersonName = $sale->user?->name;
                 foreach ($export->items as $expItem) {
                     $saleItem = $sale->items->firstWhere('product_id', $expItem->product_id);
                     $isFromStock = $saleItem ? (bool) $saleItem->is_from_stock : false;

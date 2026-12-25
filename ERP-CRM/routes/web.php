@@ -163,7 +163,7 @@ Route::middleware(['auth'])->group(function () {
     // Ticket Routes (Yêu cầu đặt hàng/mượn hàng)
     Route::get('/tickets/holders', [App\Http\Controllers\TicketController::class, 'getHolders'])->name('tickets.holders');
     Route::get('/tickets/search-products', [App\Http\Controllers\TicketController::class, 'searchProducts'])->name('tickets.search-products');
-    Route::resource('tickets', App\Http\Controllers\TicketController::class);
+    Route::resource('tickets', App\Http\Controllers\TicketController::class)->except(['edit', 'update', 'destroy']);
     Route::post('/tickets/{ticket}/approve', [App\Http\Controllers\TicketController::class, 'approve'])->name('tickets.approve');
     Route::post('/tickets/{ticket}/reject', [App\Http\Controllers\TicketController::class, 'reject'])->name('tickets.reject');
 
@@ -266,7 +266,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/invoice-requests/{invoiceRequest}', [\App\Http\Controllers\InvoiceRequestController::class, 'cancel'])->name('invoice-requests.cancel');
 
     // Cost Formula routes
-    Route::resource('cost-formulas', CostFormulaController::class);
+    Route::resource('cost-formulas', CostFormulaController::class)->except(['show']);
     Route::post('/ajax/cost-formulas/calculate', [CostFormulaController::class, 'calculateForSale'])->name('cost-formulas.calculate');
 
     // Settings routes
@@ -291,7 +291,7 @@ Route::middleware(['auth'])->group(function () {
     // Payment Template routes
     Route::post('/settings/payment-templates/{id}/toggle', [\App\Http\Controllers\PaymentTemplateController::class, 'toggle'])->name('settings.payment-templates.toggle');
     Route::post('/settings/payment-templates/threshold', [\App\Http\Controllers\PaymentTemplateController::class, 'updateThreshold'])->name('settings.payment-templates.update-threshold');
-    Route::resource('settings/payment-templates', \App\Http\Controllers\PaymentTemplateController::class, ['names' => 'settings.payment-templates']);
+    Route::resource('settings/payment-templates', \App\Http\Controllers\PaymentTemplateController::class, ['names' => 'settings.payment-templates'])->except(['show']);
 
     // Customer Debt Management routes
     Route::get('/customer-debts', [CustomerDebtController::class, 'index'])->name('customer-debts.index');
@@ -306,7 +306,7 @@ Route::middleware(['auth'])->group(function () {
 
     // Supplier Debt Management routes (Công nợ NCC)
     Route::get('/supplier-debts', [\App\Http\Controllers\SupplierDebtController::class, 'index'])->name('supplier-debts.index');
-    Route::get('/supplier-debts/aging', [\App\Http\Controllers\SupplierDebtController::class, 'agingReport'])->name('supplier-debts.aging');
+    // Báo cáo tuổi nợ NCC (supplier-debts/aging): chưa có giao diện nên chưa mở route
     Route::get('/supplier-debts/export', [\App\Http\Controllers\SupplierDebtController::class, 'export'])->name('supplier-debts.export');
     Route::get('/supplier-debts/{supplier}', [\App\Http\Controllers\SupplierDebtController::class, 'show'])->name('supplier-debts.show');
     Route::get('/supplier-debts/{supplier}/statement', [\App\Http\Controllers\SupplierDebtController::class, 'statement'])->name('supplier-debts.statement');
@@ -382,7 +382,7 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('supplier-quotations', SupplierQuotationController::class);
     Route::post('/supplier-quotations/{supplierQuotation}/select', [SupplierQuotationController::class, 'select'])->name('supplier-quotations.select');
     Route::post('/supplier-quotations/{supplierQuotation}/reject', [SupplierQuotationController::class, 'reject'])->name('supplier-quotations.reject');
-    Route::get('/supplier-quotations-compare', [SupplierQuotationController::class, 'compare'])->name('supplier-quotations.compare');
+    // So sánh báo giá NCC (supplier-quotations-compare): chưa có giao diện nên chưa mở route
 
     // Purchase Order routes (Đơn mua hàng)
     Route::get('/purchase-orders/export/excel', [PurchaseOrderController::class, 'export'])->name('purchase-orders.export');
@@ -516,7 +516,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/marketing-items/{marketingItem}/transactions', [\App\Http\Controllers\MarketingItemController::class, 'transactions'])->name('marketing-items.transactions');
 
     // Activities (Tasks/CRM)
-    Route::resource('activities', \App\Http\Controllers\ActivityController::class);
+    Route::resource('activities', \App\Http\Controllers\ActivityController::class)->except(['create', 'show', 'edit']);
 
     // Financial Transactions (Thu Chi)
     Route::get('/financial-transactions/categories', [FinancialTransactionController::class, 'categories'])->name('financial-transactions.categories');
@@ -525,7 +525,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/financial-transactions/categories/{category}', [FinancialTransactionController::class, 'destroyCategory'])->name('financial-transactions.categories.destroy');
     Route::get('/financial-transactions/{transaction}/print', [FinancialTransactionController::class, 'print'])->name('financial-transactions.print');
     Route::get('/financial-transactions/export-misa', [FinancialTransactionController::class, 'exportMisa'])->name('financial-transactions.export-misa');
-    Route::resource('financial-transactions', FinancialTransactionController::class);
+    Route::resource('financial-transactions', FinancialTransactionController::class)->except(['show']);
 
     // Cash Flow Report (Báo cáo Dòng tiền)
     Route::get('/cash-flow-report', [\App\Http\Controllers\CashFlowReportController::class, 'index'])->name('cash-flow-report.index');
@@ -539,18 +539,18 @@ Route::middleware(['auth'])->group(function () {
 
     // Work Schedule routes
     Route::get('/work-schedules/get-events', [\App\Http\Controllers\WorkScheduleController::class, 'getEvents'])->name('work-schedules.events');
-    Route::resource('work-schedules', \App\Http\Controllers\WorkScheduleController::class);
+    Route::resource('work-schedules', \App\Http\Controllers\WorkScheduleController::class)->except(['create', 'show', 'edit']);
 
     // Activity Log routes (Nhật ký hoạt động)
     Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
-    Route::get('/users/{user}/activity-logs', [ActivityLogController::class, 'userLogs'])->name('users.activity-logs');
+    // Nhật ký theo từng người dùng: chưa có giao diện nên chưa mở route
 
     // User Group Management routes (Quản lý phân nhóm người dùng)
     Route::get('/api/user-groups/members-by-lead', [\App\Http\Controllers\UserGroupController::class, 'getMembersByLead'])->name('api.user-groups.members-by-lead');
-    Route::resource('user-groups', \App\Http\Controllers\UserGroupController::class);
+    Route::resource('user-groups', \App\Http\Controllers\UserGroupController::class)->except(['show']);
 
     // Role Management routes (Quản lý vai trò)
-    Route::resource('roles', RoleController::class);
+    Route::resource('roles', RoleController::class)->except(['show']);
 
     // Permission Management routes (Quản lý quyền)
     Route::get('/permissions', [PermissionController::class, 'index'])->name('permissions.index');
@@ -595,11 +595,11 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/communications/{log}', [\App\Http\Controllers\CommunicationLogController::class, 'destroy'])->name('communications.destroy');
 
     // Milestone Templates
-    Route::resource('milestone-templates', \App\Http\Controllers\MilestoneTemplateController::class);
+    // Mẫu mốc công việc (milestone-templates): chưa có giao diện nên chưa mở route
     Route::post('/milestone-templates/{template}/apply/{stage}', [\App\Http\Controllers\MilestoneTemplateController::class, 'apply'])->name('milestone-templates.apply');
 
     // Reminders
-    Route::get('reminders', [\App\Http\Controllers\ReminderController::class, 'index'])->name('reminders.index');
+    // Danh sách nhắc việc (reminders): chưa có giao diện nên chưa mở route
     Route::post('reminders', [\App\Http\Controllers\ReminderController::class, 'store'])->name('reminders.store');
     Route::put('reminders/{reminder}', [\App\Http\Controllers\ReminderController::class, 'update'])->name('reminders.update');
     Route::delete('reminders/{reminder}', [\App\Http\Controllers\ReminderController::class, 'destroy'])->name('reminders.destroy');
@@ -651,19 +651,19 @@ Route::middleware(['auth'])->group(function () {
     // Department KPI - Ghi nhận KPI Bộ phận
     // =========================================================================
     Route::get('/api/department-kpi-criteria', [\App\Http\Controllers\DepartmentKpiCriterionController::class, 'getByDepartment'])->name('api.department-kpi-criteria');
-    Route::resource('department-kpi-criteria', \App\Http\Controllers\DepartmentKpiCriterionController::class);
+    Route::resource('department-kpi-criteria', \App\Http\Controllers\DepartmentKpiCriterionController::class)->except(['show']);
     Route::resource('department-kpis', \App\Http\Controllers\DepartmentKpiController::class);
     // =========================================================================
     // Employee Sale Revenue - Ghi nhận doanh số nhân viên kinh doanh
     // =========================================================================
     Route::get('/employee-sales-revenues/get-suggested', [\App\Http\Controllers\EmployeeSaleRevenueController::class, 'getSuggestedRevenue'])->name('employee-sales-revenues.suggested');
-    Route::resource('employee-sales-revenues', \App\Http\Controllers\EmployeeSaleRevenueController::class);
+    Route::resource('employee-sales-revenues', \App\Http\Controllers\EmployeeSaleRevenueController::class)->except(['show', 'edit', 'update']);
 
     // =========================================================================
     // Payroll & Attendance - Lương và chấm công
     // =========================================================================
-    Route::resource('work-locations', WorkLocationController::class);
-    Route::resource('salary-components', SalaryComponentController::class);
+    Route::resource('work-locations', WorkLocationController::class)->except(['show']);
+    Route::resource('salary-components', SalaryComponentController::class)->except(['show']);
     Route::get('employees/{employee}/salary-setup', [EmployeeSalaryComponentController::class, 'edit'])->name('employees.salary-setup');
     Route::put('employees/{employee}/salary-setup', [EmployeeSalaryComponentController::class, 'update'])->name('employees.salary-setup.update');
     
@@ -673,7 +673,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/attendance/resolve-location', [AttendanceController::class, 'resolveLocation'])->name('attendance.resolve-location');
     Route::get('attendances/manage', [AttendanceController::class, 'manage'])->name('attendance.manage');
     
-    Route::resource('payrolls', PayrollController::class);
+    Route::resource('payrolls', PayrollController::class)->except(['edit', 'update']);
     Route::patch('payrolls/{payroll}/status', [PayrollController::class, 'updateStatus'])->name('payrolls.updateStatus');
 
     // =========================================================================

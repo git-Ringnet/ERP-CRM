@@ -125,6 +125,7 @@ return [
     */
 
     'attributes' => [
+        'net_to_tech_horizon'   => 'Net to FTN',
         'name'                  => 'Họ và tên',
         'username'              => 'Tên đăng nhập',
         'email'                 => 'Địa chỉ email',

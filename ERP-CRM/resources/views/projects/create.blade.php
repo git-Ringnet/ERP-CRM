@@ -62,7 +62,7 @@
                             <!-- Distributor -->
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Distributor</label>
-                                <input type="text" name="distributor" value="{{ old('distributor', 'Tech Horizon Corporation') }}"
+                                <input type="text" name="distributor" value="{{ old('distributor', 'ABC Corporation') }}"
                                     class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary">
                             </div>
                             <!-- Người phụ trách chính (Mặc định: Người tạo) -->
@@ -673,11 +673,11 @@
                                 </div>
                             </div>
 
-                            <!-- Net to FTN / Tech Horizon -->
+                            <!-- Net to FTN / ABC -->
                             <div id="net_to_ftn_container" class="md:col-span-2 bg-gray-50 border border-gray-200 rounded-lg p-4 transition-all">
                                 <div class="flex items-center justify-between mb-1">
                                     <label class="block text-sm font-semibold text-gray-700">
-                                        Net to FTN (Net to Tech Horizon) <span id="net_to_ftn_required" class="text-red-500 hidden">*</span>
+                                        Net to FTN (Net to ABC) <span id="net_to_ftn_required" class="text-red-500 hidden">*</span>
                                     </label>
                                     <span id="net_to_ftn_badge" class="hidden text-xs bg-orange-100 text-orange-800 font-bold px-2.5 py-0.5 rounded-full border border-orange-200">
                                         <i class="fas fa-exclamation-circle mr-1"></i> Bắt buộc với Fortinet (FTN)

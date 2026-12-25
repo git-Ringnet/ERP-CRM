@@ -597,7 +597,7 @@
                     </div>
                     <div class="flex items-center justify-between py-2 border-b border-gray-50">
                         <span class="text-sm text-gray-500">Distributor</span>
-                        <span class="text-sm font-medium text-gray-800">Tech Horizon Corporation</span>
+                        <span class="text-sm font-medium text-gray-800">ABC Corporation</span>
                     </div>
                     <div class="flex items-center justify-between py-2 border-b border-gray-50">
                         <span class="text-sm text-gray-500">P.I.C chính (Người tạo)</span>
@@ -807,7 +807,7 @@
                         @endif
                     </div>
                     <div>
-                        <p class="text-xs text-gray-400 mb-1">Net to Tech Horizon</p>
+                        <p class="text-xs text-gray-400 mb-1">Net to ABC</p>
                         <p class="text-sm font-medium text-gray-800">{{ $project->net_to_tech_horizon ? number_format($project->net_to_tech_horizon) . ' đ' : '-' }}</p>
                     </div>
                     <div>
@@ -2309,7 +2309,7 @@ Mã dự án: {{ $project->code }}
 Tên dự án (VN): {{ $project->name }}
 Tên dự án (EN): {{ $project->name_en ?: $project->name }}
 Hãng sản xuất (Vendor): {{ $project->vendor?->name ?? 'Fortinet' }}
-Distributor: Tech Horizon Corporation
+Distributor: ABC Corporation
 Distributor AM: {{ $project->distributor_am }}
 
 --- KHÁCH HÀNG CUỐI (END-USER) ---
@@ -2340,7 +2340,7 @@ Loại Deal: {{ $project->deal_type === 'new_buy' ? 'New Buy (Mua mới)' : 'Tra
 S/N Thiết bị cũ (Trade Up): {{ $project->sn_numbers }}
 @endif
 @if($project->net_to_tech_horizon)
-Net to Tech Horizon / FTN: {{ number_format($project->net_to_tech_horizon) }} VNĐ
+Net to ABC / FTN: {{ number_format($project->net_to_tech_horizon) }} VNĐ
 @endif
 @if($project->budget)
 Dự toán / Budget: {{ number_format($project->budget) }} VNĐ
@@ -2999,7 +2999,7 @@ Ghi chú dự án: {{ $project->note ?: 'Không có' }}
 - Mã dự án (Project Code): {{ $project->code }}
 - Tên dự án (Project Name): {{ $project->name }}
 - Hãng (Vendor): {{ $project->vendor->name ?? 'N/A' }}
-- Nhà phân phối (Distributor): {{ $project->distributor ?: 'Tech Horizon Corporation' }}
+- Nhà phân phối (Distributor): {{ $project->distributor ?: 'ABC Corporation' }}
 - AM phụ trách (Distributor AM): {{ $project->manager->name ?? $project->distributor_am ?? 'N/A' }}
 - Ngày đăng ký (Deal Reg Date): {{ $project->created_at ? $project->created_at->format('d/m/Y') : '' }}
 - Dự kiến chốt (Expected Close Date): {{ $project->end_date ? $project->end_date->format('d/m/Y') : 'N/A' }}

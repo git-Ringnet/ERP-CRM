@@ -296,9 +296,9 @@
                                     </span>
                                     
                                     @if($activity->lead)
-                                        <a href="{{ route('leads.show', $activity->lead) }}" class="flex items-center hover:text-blue-600">
+                                        <span class="flex items-center">
                                             <i class="fas fa-bullseye mr-1"></i> {{ $activity->lead->name }}
-                                        </a>
+                                        </span>
                                     @elseif($activity->customer)
                                         <a href="{{ route('customers.show', $activity->customer) }}" class="flex items-center hover:text-blue-600">
                                             <i class="fas fa-building mr-1"></i> {{ $activity->customer->name }}

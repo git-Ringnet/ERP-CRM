@@ -63,7 +63,7 @@ class ProjectActivityLogPresenter
         'collaborate_pic_phone' => 'SĐT người liên hệ',
         'collaborate_pic_email' => 'Email người liên hệ',
         'budget' => 'Dự toán ngân sách',
-        'net_to_tech_horizon' => 'Net Tech Horizon',
+        'net_to_tech_horizon' => 'Net ABC',
         'start_date' => 'Ngày bắt đầu',
         'end_date' => 'Ngày dự kiến kết thúc',
         'stage' => 'Giai đoạn cơ hội',

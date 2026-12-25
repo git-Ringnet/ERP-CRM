@@ -404,7 +404,7 @@ class SupplierController extends Controller
     {
         $this->authorize('viewAny', \App\Models\Supplier::class);
 
-        $query = DB::table('suppliers');
+        $query = \App\Models\Supplier::query();
 
         // Apply filters if present (Requirement 7.6)
         if ($request->filled('search')) {

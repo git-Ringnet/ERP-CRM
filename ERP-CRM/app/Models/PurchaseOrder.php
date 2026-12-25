@@ -166,10 +166,10 @@ class PurchaseOrder extends Model
     {
         $year = now()->format('Y');
         $suffix = $supplierName ? '-' . trim($supplierName) : '';
-        $tail = "/{$year}/TH{$suffix}";
+        $tail = "/{$year}/ABC{$suffix}";
 
         // Mã PO có thể được nhập tự do, nên chỉ lấy số thứ tự từ các mã đúng
-        // mẫu "NNNN/YYYY/TH-Hãng" và bỏ qua mã nhập tay khác mẫu.
+        // mẫu "NNNN/YYYY/ABC-Hãng" và bỏ qua mã nhập tay khác mẫu.
         $escapedTail = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $tail);
         $number = self::where('code', 'like', '%' . $escapedTail)
             ->pluck('code')

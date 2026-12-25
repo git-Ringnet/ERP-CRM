@@ -332,7 +332,7 @@
                 </div>
             </div>
 
-            {{-- 2. BUYER (TECH HORIZON CORP) --}}
+            {{-- 2. BUYER (ABC CORP) --}}
             <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
                 <div class="p-5 border-b border-gray-100 bg-gradient-to-r from-gray-50 to-white">
                     <h3 class="text-base font-bold text-gray-900 flex items-center">
@@ -485,7 +485,7 @@
                             <label class="block text-sm font-semibold text-gray-700 mb-1">Tên người ký</label>
                             <input type="text" name="signer_name" value="{{ old('signer_name', $company->signer_name) }}"
                                    class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                   placeholder="VD: TRAN QUOC TRUNG">
+                                   placeholder="VD: NGUYEN VAN A">
                         </div>
                         <div>
                             <label class="block text-sm font-semibold text-gray-700 mb-1">Chức danh</label>

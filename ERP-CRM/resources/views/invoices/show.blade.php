@@ -217,7 +217,7 @@
                         @endif
                         <div>
                             <div class="text-xs text-gray-500">Đơn vị bán hàng</div>
-                            <div class="text-sm font-semibold text-gray-800">{{ $invoiceRequest->seller_company ?: 'TECH HORIZON CORP' }}</div>
+                            <div class="text-sm font-semibold text-gray-800">{{ $invoiceRequest->seller_company ?: 'ABC CORP' }}</div>
                         </div>
                     </div>
                     

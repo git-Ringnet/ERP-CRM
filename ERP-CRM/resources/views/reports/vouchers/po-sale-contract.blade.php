@@ -63,7 +63,7 @@
                 <td></td>
             @endif
             <td colspan="4" style="font-weight: bold; font-size: 14pt; color: #153E7E; font-family: Arial; text-align: left;">
-                {{ $company->company_full_name ?: 'TECH HORIZON CORP' }}
+                {{ $company->company_full_name ?: 'ABC CORP' }}
             </td>
         </tr>
         @php $currentRow++; @endphp

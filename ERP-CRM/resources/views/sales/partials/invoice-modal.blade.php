@@ -31,7 +31,7 @@
                         <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Đơn vị bán
                             hàng <span class="text-red-500">*</span></label>
                         <input type="text" name="seller_company"
-                            value="{{ \App\Models\PoCompanyConfig::first()->buyer_name ?? 'TECH HORIZON CORP' }}"
+                            value="{{ \App\Models\PoCompanyConfig::first()->buyer_name ?? 'ABC CORP' }}"
                             required
                             class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
                     </div>

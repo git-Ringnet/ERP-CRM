@@ -217,7 +217,7 @@
                                     Chủ đề / Tên hoạt động <span class="text-red-500">*</span>
                                 </label>
                                 <input type="text" name="name" value="{{ old('name', $opportunity->name) }}" required
-                                    placeholder="Ví dụ: Demo tường lửa Sophos cho TechHorizon..."
+                                    placeholder="Ví dụ: Demo tường lửa Sophos cho ABC..."
                                     class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary">
                                 @error('name') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                             </div>
