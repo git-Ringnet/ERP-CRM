@@ -148,11 +148,34 @@
         </div>
 
 
+        @php
+            // Ô chọn chỉ hiện khi có quyền duyệt và trang đang xem có phiếu chờ xử lý
+            $canBulkApprove = auth()->user()->can('approve', new \App\Models\Import())
+                && $imports->contains(fn ($i) => $i->status === 'pending');
+            $columnCount = $canBulkApprove ? 11 : 10;
+        @endphp
+
+        @if($canBulkApprove)
+            <div class="px-4 py-3 border-b border-gray-200 flex flex-wrap items-center gap-3">
+                <button type="button" id="bulkApproveBtn" onclick="bulkApproveImports()" disabled
+                    class="inline-flex items-center px-4 py-2 text-sm font-medium bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                    <i class="fas fa-check-double mr-2"></i>Duyệt các phiếu đã chọn (<span id="bulkApproveCount">0</span>)
+                </button>
+                <span class="text-xs text-gray-500">Tích chọn các phiếu chờ xử lý trên trang này để duyệt cùng lúc.</span>
+            </div>
+        @endif
+
         <!-- Table -->
         <div class="overflow-x-auto" x-data="{ expanded: null }">
             <table class="w-full">
                 <thead class="bg-gray-50">
                     <tr>
+                        @if($canBulkApprove)
+                            <th class="pl-4 py-3 text-center w-10">
+                                <input type="checkbox" id="bulkSelectAll" title="Chọn tất cả phiếu chờ xử lý trên trang" aria-label="Chọn tất cả phiếu chờ xử lý trên trang"
+                                    class="w-4 h-4 rounded border-gray-300 text-green-600 cursor-pointer">
+                            </th>
+                        @endif
                         <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider w-10"></th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap w-32">Mã phiếu</th>
                         <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">Mã PO</th>
@@ -168,6 +191,15 @@
                 <tbody class="bg-white divide-y divide-gray-200">
                     @forelse($imports as $import)
                         <tr class="hover:bg-gray-50 cursor-pointer" @click="expanded === {{ $import->id }} ? expanded = null : expanded = {{ $import->id }}">
+                            @if($canBulkApprove)
+                                <td class="pl-4 py-3 text-center" @click.stop>
+                                    @if($import->status === 'pending')
+                                        <input type="checkbox" class="bulk-import-checkbox w-4 h-4 rounded border-gray-300 text-green-600 cursor-pointer"
+                                            data-url="{{ route('imports.approve', $import) }}" data-code="{{ $import->code }}" data-qty="{{ (int) $import->total_qty }}"
+                                            aria-label="Chọn phiếu {{ $import->code }}">
+                                    @endif
+                                </td>
+                            @endif
                             <td class="px-4 py-3 text-center">
                                 <i class="fas fa-chevron-right transition-transform duration-200" :class="expanded === {{ $import->id }} ? 'rotate-90 text-primary' : 'text-gray-400'"></i>
                             </td>
@@ -275,7 +307,7 @@
                         </tr>
                         <!-- Details Row (Hidden by default) -->
                         <tr x-show="expanded === {{ $import->id }}" x-cloak class="bg-gray-50">
-                            <td colspan="10" class="px-8 py-4">
+                            <td colspan="{{ $columnCount }}" class="px-8 py-4">
                                 <div class="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
                                     <h4 class="font-bold text-sm mb-3 text-gray-700">Chi tiết sản phẩm nhập kho:</h4>
                                     <div class="overflow-x-auto">
@@ -314,7 +346,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="10" class="px-4 py-8 text-center text-gray-500">
+                            <td colspan="{{ $columnCount }}" class="px-4 py-8 text-center text-gray-500">
                                 <i class="fas fa-inbox text-4xl mb-2"></i>
                                 <p>Chưa có phiếu nhập kho nào.</p>
                             </td>
@@ -498,6 +530,94 @@
                     });
                 }
             });
+
+            // ===== Duyệt hàng loạt phiếu nhập =====
+            const bulkBoxes = () => Array.from(document.querySelectorAll('.bulk-import-checkbox'));
+
+            function refreshBulkApprove() {
+                const btn = document.getElementById('bulkApproveBtn');
+                if (!btn) return;
+                const boxes = bulkBoxes();
+                const checked = boxes.filter(b => b.checked).length;
+                document.getElementById('bulkApproveCount').textContent = checked;
+                btn.disabled = checked === 0;
+                const all = document.getElementById('bulkSelectAll');
+                all.checked = boxes.length > 0 && checked === boxes.length;
+                all.indeterminate = checked > 0 && checked < boxes.length;
+            }
+
+            document.getElementById('bulkSelectAll')?.addEventListener('change', function () {
+                bulkBoxes().forEach(b => b.checked = this.checked);
+                refreshBulkApprove();
+            });
+            bulkBoxes().forEach(b => b.addEventListener('change', refreshBulkApprove));
+            // Trình duyệt có thể giữ lại ô đã tích khi quay lại trang
+            window.addEventListener('pageshow', refreshBulkApprove);
+
+            async function bulkApproveImports() {
+                const escapeHtml = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+                const slips = bulkBoxes().filter(b => b.checked)
+                    .map(b => ({ url: b.dataset.url, code: b.dataset.code, qty: Number(b.dataset.qty) }));
+                if (slips.length === 0) return;
+
+                const listHtml = slips.map(s => `<li>${escapeHtml(s.code)} (SL: ${s.qty.toLocaleString('vi-VN')})</li>`).join('');
+                const confirmed = await Swal.fire({
+                    title: `Duyệt ${slips.length} phiếu nhập kho?`,
+                    html: `<ul style="text-align:left;max-height:220px;overflow:auto;list-style:disc;padding-left:1.5rem">${listHtml}</ul>
+                           <p style="margin-top:12px">Hàng trong các phiếu này sẽ được nhập vào kho.</p>`,
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonColor: '#27ae60',
+                    cancelButtonColor: '#95a5a6',
+                    confirmButtonText: `Duyệt ${slips.length} phiếu`,
+                    cancelButtonText: 'Hủy'
+                });
+                if (!confirmed.isConfirmed) return;
+
+                Swal.fire({
+                    title: 'Đang duyệt...',
+                    html: `<span id="bulkApproveProgress">0/${slips.length}</span><p>Vui lòng không đóng trang.</p>`,
+                    allowOutsideClick: false,
+                    allowEscapeKey: false,
+                    showConfirmButton: false,
+                    didOpen: () => Swal.showLoading()
+                });
+
+                // Duyệt lần lượt: các phiếu có thể cùng một PO nên không gửi song song
+                const failed = [];
+                for (let i = 0; i < slips.length; i++) {
+                    const progress = document.getElementById('bulkApproveProgress');
+                    if (progress) progress.textContent = `${i + 1}/${slips.length}: ${slips[i].code}`;
+                    try {
+                        const response = await fetch(slips[i].url, {
+                            method: 'POST',
+                            headers: {
+                                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json'
+                            }
+                        });
+                        const data = await response.json().catch(() => ({}));
+                        if (!response.ok || !data.success) {
+                            throw new Error(data.message || `Lỗi máy chủ (${response.status})`);
+                        }
+                    } catch (error) {
+                        failed.push({ code: slips[i].code, message: error.message });
+                    }
+                }
+
+                const okCount = slips.length - failed.length;
+                const failedHtml = failed.map(f => `<li><strong>${escapeHtml(f.code)}</strong>: ${escapeHtml(f.message)}</li>`).join('');
+                await Swal.fire({
+                    title: failed.length === 0 ? 'Thành công!' : `Duyệt được ${okCount}/${slips.length} phiếu`,
+                    html: failed.length === 0
+                        ? `Đã duyệt ${okCount} phiếu nhập kho.`
+                        : `<p>Các phiếu chưa duyệt được:</p><ul style="text-align:left;max-height:260px;overflow:auto;list-style:disc;padding-left:1.5rem">${failedHtml}</ul>`,
+                    icon: failed.length === 0 ? 'success' : (okCount > 0 ? 'warning' : 'error'),
+                    confirmButtonColor: '#27ae60'
+                });
+                window.location.reload();
+            }
 
             function openImportModal() {
 
