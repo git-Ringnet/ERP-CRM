@@ -331,10 +331,10 @@ class SaleOrderRequestItem extends Model
 
         // 0b. Phân loại theo deal_item_type của SaleItem nếu có
         $dealItemType = $this->saleItem?->deal_item_type;
-        if ($dealItemType === 'project') {
+        if (in_array($dealItemType, SaleItem::PROJECT_DEAL_ITEM_TYPES, true)) {
             return true;
         }
-        if (in_array($dealItemType, ['runrate_no_cq', 'runrate_with_cq'])) {
+        if (in_array($dealItemType, SaleItem::NON_PROJECT_DEAL_ITEM_TYPES, true)) {
             return false;
         }
 

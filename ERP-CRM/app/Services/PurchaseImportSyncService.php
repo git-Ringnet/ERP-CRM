@@ -432,9 +432,10 @@ class PurchaseImportSyncService
      * 2. Runrate:
      *    - PO team tự tạo (Standalone PO - không gắn SOR) → Kho runrate (WH_RUNRATE)
      *    - Đặt từ Ticket → Kho runrate (WH_RUNRATE)
+     *    - Hàng R/ RMA (bảo hành) → Kho runrate, kể cả khi đơn bán có dự án
      * 3. Dự án: Hàng được đặt cho đơn hàng Bán có DỰ ÁN:
      *    - Đơn hàng bán có project_id, hoặc type = 'project', hoặc isProjectOrder() = true
-     *    - HOẶC dòng sản phẩm được phân loại là 'project' (deal_item_type = 'project')
+     *    - HOẶC dòng sản phẩm được phân loại là hàng dự án (SaleItem::PROJECT_DEAL_ITEM_TYPES)
      *    - HOẶC SOR item có thông tin dự án (isProjectItem() = true)
      *    → Kho dự án (WH_PROJECT)
      * 4. Hàng thuộc đơn hàng bán lẻ / Run-rate (không có dự án) → Kho runrate (WH_RUNRATE)
@@ -469,6 +470,14 @@ class PurchaseImportSyncService
             }
         }
 
+        // 2c. Hàng R/ RMA (bảo hành) → WH_RUNRATE, kể cả khi đơn bán có dự án
+        if ($sorItem->saleItem?->deal_item_type === 'rma') {
+            $runrateWh = \App\Models\Warehouse::where('code', 'WH_RUNRATE')->first();
+            if ($runrateWh) {
+                return $runrateWh->id;
+            }
+        }
+
         // 3. Liên kết với Đơn hàng bán (Sale Order)
         $sale = $sor->sale;
         $isProject = false;
@@ -480,7 +489,7 @@ class PurchaseImportSyncService
 
         // 3b. Kiểm tra phân loại deal của sản phẩm (deal_item_type)
         $dealItemType = $sorItem->saleItem?->deal_item_type;
-        if ($dealItemType === 'project') {
+        if (in_array($dealItemType, \App\Models\SaleItem::PROJECT_DEAL_ITEM_TYPES, true)) {
             $isProject = true;
         } elseif (in_array($dealItemType, ['runrate_no_cq', 'runrate_with_cq'])) {
             // Nếu sản phẩm được chọn rõ là Runrate và đơn hàng không có mã dự án

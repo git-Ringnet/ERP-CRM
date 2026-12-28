@@ -256,7 +256,7 @@ class ProductItem extends Model
     /**
      * Loại dòng bán bắt buộc xuất đúng thiết bị / S/N theo PO đã đặt cho đơn.
      */
-    public const PO_LOCKED_DEAL_ITEM_TYPES = ['runrate_with_cq', 'project'];
+    public const PO_LOCKED_DEAL_ITEM_TYPES = ['runrate_with_cq', ...SaleItem::PROJECT_DEAL_ITEM_TYPES];
 
     /**
      * Ghép thiết bị (product_items) với dòng PO (cq_poi) đã nhận nó.

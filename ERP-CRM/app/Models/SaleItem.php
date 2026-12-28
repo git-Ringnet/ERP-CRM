@@ -90,7 +90,33 @@ class SaleItem extends Model
             'require_project' => true,
             'description' => 'Bắt buộc dự án đính kèm, Margin thường >= 10%',
         ],
+        'project_gov' => [
+            'name' => 'Project GOV',
+            'short_name' => 'Project GOV',
+            'standard_discount' => null,
+            'min_margin' => 10.0,
+            'require_project' => true,
+            'description' => 'Dự án khối nhà nước, quy định như Project tiêu chuẩn (Margin thường >= 10%)',
+        ],
+        'rma' => [
+            'name' => 'Hàng R/ RMA',
+            'short_name' => 'R/ RMA',
+            'standard_discount' => null,
+            'min_margin' => null,
+            'require_project' => false,
+            'description' => 'Hàng bảo hành, nhập kho runrate, không áp ngưỡng margin riêng',
+        ],
     ];
+
+    /**
+     * Các phân loại tính là hàng dự án (margin, kho nhập, khoá S/N theo PO)
+     */
+    public const PROJECT_DEAL_ITEM_TYPES = ['project', 'project_gov'];
+
+    /**
+     * Các phân loại không phải hàng dự án (khi đơn không gắn dự án)
+     */
+    public const NON_PROJECT_DEAL_ITEM_TYPES = ['runrate_no_cq', 'runrate_with_cq', 'rma'];
 
     protected $fillable = [
         'sale_id',
@@ -484,10 +510,10 @@ class SaleItem extends Model
         }
 
         // 0b. Phân loại theo deal_item_type nếu có
-        if ($this->deal_item_type === 'project') {
+        if (in_array($this->deal_item_type, self::PROJECT_DEAL_ITEM_TYPES, true)) {
             return true;
         }
-        if (in_array($this->deal_item_type, ['runrate_no_cq', 'runrate_with_cq'])) {
+        if (in_array($this->deal_item_type, self::NON_PROJECT_DEAL_ITEM_TYPES, true)) {
             return false;
         }
 
@@ -647,6 +673,8 @@ class SaleItem extends Model
             'runrate_no_cq' => 'bg-sky-100 text-sky-800 border-sky-300',
             'runrate_with_cq' => 'bg-cyan-100 text-cyan-800 border-cyan-300',
             'project' => 'bg-violet-100 text-violet-800 border-violet-300',
+            'project_gov' => 'bg-red-100 text-red-800 border-red-300',
+            'rma' => 'bg-yellow-100 text-yellow-800 border-yellow-300',
         ];
 
         $style = $styles[$type] ?? 'bg-gray-100 text-gray-700 border-gray-300';

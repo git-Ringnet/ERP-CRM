@@ -206,7 +206,7 @@
     $saleMarginPercent = (float) ($sale->margin_percent ?? 0);
     $isFulfillDeal = (bool) ($sale->is_fulfill ?? false);
     $allVnetItems = $sale->items->isNotEmpty() && $sale->items->every(fn($it) => $it->deal_item_type === 'license_vnet');
-    $isVnetOnly = $allVnetItems || ((bool) ($sale->is_license_vnet ?? false) && !$sale->items->contains(fn($it) => in_array($it->deal_item_type, ['project', 'runrate_with_cq'], true)));
+    $isVnetOnly = $allVnetItems || ((bool) ($sale->is_license_vnet ?? false) && !$sale->items->contains(fn($it) => in_array($it->deal_item_type, ['runrate_with_cq', ...\App\Models\SaleItem::PROJECT_DEAL_ITEM_TYPES], true)));
     $hasProjectAttached = !empty($sale->project_id) || ($sale->type === 'project');
 
     $marginThreshold = null;
@@ -221,7 +221,7 @@
     } elseif ($sale->items->contains(fn($it) => $it->deal_item_type === 'runrate_with_cq')) {
         $marginThreshold = 10.0;
         $dealCategoryName = 'Runrate yêu cầu cấp CQ';
-    } elseif ($sale->items->contains(fn($it) => $it->deal_item_type === 'project')) {
+    } elseif ($sale->items->contains(fn($it) => in_array($it->deal_item_type, \App\Models\SaleItem::PROJECT_DEAL_ITEM_TYPES, true))) {
         $marginThreshold = 10.0;
         $dealCategoryName = 'Project (Dự án)';
     }
