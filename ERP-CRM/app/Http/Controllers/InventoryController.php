@@ -416,9 +416,9 @@ class InventoryController extends Controller
         $baseCurrencyId = (int) Currency::getBaseCurrencyId();
         $vndThreshold = PurchaseOrder::VND_PRICED_THRESHOLD;
         $vndMinPrice = PurchaseOrder::VND_MIN_UNIT_PRICE;
-        $poIsVndExpr = "(COALESCE(po.currency_id, {$baseCurrencyId}) = {$baseCurrencyId} AND COALESCE(po.exchange_rate, 0) <= 1
+        $poIsVndExpr = "(CASE WHEN po.price_currency IS NOT NULL THEN po.price_currency = 'VND' ELSE COALESCE(po.currency_id, {$baseCurrencyId}) = {$baseCurrencyId} AND COALESCE(po.exchange_rate, 0) <= 1
             AND COALESCE((SELECT MAX(x.unit_price) >= {$vndThreshold} AND MIN(x.unit_price) >= {$vndMinPrice}
-                FROM purchase_order_items x WHERE x.purchase_order_id = po.id AND x.unit_price > 0), 0) = 1)";
+                FROM purchase_order_items x WHERE x.purchase_order_id = po.id AND x.unit_price > 0), 0) = 1 END)";
         $isUsdExpr = "(COALESCE(pi.cost_usd, 0) > 0 OR (CASE WHEN {$poPriceExpr} IS NOT NULL THEN NOT {$poIsVndExpr} ELSE {$unitPriceExpr} < {$vndThreshold} END))";
 
         $allMatchingSummary = $base()

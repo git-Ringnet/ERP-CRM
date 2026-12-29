@@ -452,6 +452,9 @@ class PurchaseOrderRequestController extends Controller
                 ];
 
                 $currentGroup['sales_orders'][$soKey]['total_usd'] += ($unitPriceUsd * $remaining);
+                // Hãng mua bằng VND: P&L có tỷ giá thì quy ra VND, tỷ giá 1 thì giá đã là VND
+                $currentGroup['sales_orders'][$soKey]['total_vnd'] = ($currentGroup['sales_orders'][$soKey]['total_vnd'] ?? 0)
+                    + $unitPriceUsd * max(1, (float) ($item->saleItem?->exchange_rate ?? 1)) * $remaining;
                 $currentGroup['sales_orders'][$soKey]['requested'] += $item->quantity;
                 $currentGroup['sales_orders'][$soKey]['ordered'] += $ordered;
             }
@@ -635,6 +638,11 @@ class PurchaseOrderRequestController extends Controller
             if ($usdCurrency && $poCurrencyId == Currency::getBaseCurrencyId()) {
                 $poCurrencyId = $usdCurrency->id;
             }
+            // Hãng mua trong nước (cài ở Nhà cung cấp): PO và giá theo VND
+            $inVnd = $vendor->buysInVnd();
+            if ($inVnd) {
+                $poCurrencyId = Currency::getBaseCurrencyId();
+            }
             // Tỷ giá thiếu thì lấy theo chính loại tiền đã chọn (không mặc định tỷ giá USD cho EUR, JPY...)
             $exchangeRate = PurchaseOrder::rateForCurrency(Currency::find($poCurrencyId), $exchangeRate);
 
@@ -696,20 +704,10 @@ class PurchaseOrderRequestController extends Controller
                 }
 
                 // Tự động tính giá list và discount từ P&L nếu có
-                $warehousePrice = 0;
-                $discountPercent = 0;
-                
-                if ($prItem->saleItem) {
-                    $saleItem = $prItem->saleItem;
-                    
-                    // Giá list gốc từ P&L
-                    $warehousePrice = (float) ($saleItem->usd_price ?? 0);
-                    // Discount gốc từ P&L
-                    $discountPercent = (float) ($saleItem->discount_rate ?? 0);
-                }
-
-                // Giá mua thực tế mặc định = Giá list * (1 - Discount / 100)
-                $unitPrice = round($warehousePrice * (1 - ($discountPercent / 100)), 2); // 2 số lẻ giống file PO của hãng
+                // Giá mua mặc định = Giá list * (1 - Discount / 100), 2 số lẻ giống file PO của hãng (VND không có số lẻ)
+                ['list' => $warehousePrice, 'discount' => $discountPercent, 'unit' => $unitPrice] = $prItem->saleItem
+                    ? $prItem->saleItem->poPrice($inVnd)
+                    : ['list' => 0, 'discount' => 0, 'unit' => 0];
 
                 // Tạo Purchase Order Item
                 $itemTotal = round($itemData['quantity'] * $unitPrice, 2);
@@ -756,7 +754,7 @@ class PurchaseOrderRequestController extends Controller
             $this->purchaseOrderApprovalNotificationService->notifyApprovers($po);
 
             return redirect()->route('purchase-orders.index', ['status' => 'pending_approval'])
-                ->with('success', 'Đã tạo Đơn đặt hàng ' . $po->code . ' thành công từ các yêu cầu.');
+                ->with('success', 'Đã tạo Đơn đặt hàng ' . $po->code . ' thành công từ các yêu cầu.' . $this->vndPriceNote($inVnd));
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Error creating PO from PR: ' . $e->getMessage());
@@ -791,6 +789,7 @@ class PurchaseOrderRequestController extends Controller
         DB::beginTransaction();
         try {
             $vendor = Supplier::findOrFail($validated['vendor_id']);
+            $inVnd = $vendor->buysInVnd();
             $isFortinet = str_contains(strtolower($vendor->name), 'fortinet') || str_contains(strtolower($vendor->code ?? ''), 'ftn');
             $paymentTerms = $validated['payment_terms'] ?? ($isFortinet ? 'net45' : 'net30');
             
@@ -807,8 +806,9 @@ class PurchaseOrderRequestController extends Controller
                 'status' => 'draft',
                 'created_by' => auth()->id(),
                 'note' => $validated['note'],
-                'currency_id' => $validated['currency_id'],
-                'exchange_rate' => $validated['exchange_rate'],
+                'currency_id' => $inVnd ? Currency::getBaseCurrencyId() : $validated['currency_id'],
+                'price_currency' => $inVnd ? 'VND' : null,
+                'exchange_rate' => $inVnd ? 1 : $validated['exchange_rate'],
                 'payment_terms' => $paymentTerms,
             ]);
 
@@ -830,14 +830,10 @@ class PurchaseOrderRequestController extends Controller
                 }
 
                 // Tính giá
-                $warehousePrice = 0;
-                $discountPercent = 0;
-                if ($prItem->saleItem) {
-                    $saleItem = $prItem->saleItem;
-                    $warehousePrice = (float) ($saleItem->usd_price ?? 0);
-                    $discountPercent = (float) ($saleItem->discount_rate ?? 0);
-                }
-                $unitPrice = round($warehousePrice * (1 - ($discountPercent / 100)), 2); // 2 số lẻ giống file PO của hãng
+                // Giá mua mặc định = Giá list * (1 - Discount / 100), 2 số lẻ giống file PO của hãng (VND không có số lẻ)
+                ['list' => $warehousePrice, 'discount' => $discountPercent, 'unit' => $unitPrice] = $prItem->saleItem
+                    ? $prItem->saleItem->poPrice($inVnd)
+                    : ['list' => 0, 'discount' => 0, 'unit' => 0];
                 $itemTotal = round($itemData['quantity'] * $unitPrice, 2);
 
                 $prSerials = [];
@@ -881,12 +877,18 @@ class PurchaseOrderRequestController extends Controller
             DB::commit();
             
             return redirect()->route('purchase-requests.needs-ordering', ['tab' => 'drafts'])
-                ->with('success', 'Đã tạo đơn nháp ' . $po->code . ' thành công từ các yêu cầu.');
+                ->with('success', 'Đã tạo đơn nháp ' . $po->code . ' thành công từ các yêu cầu.' . $this->vndPriceNote($inVnd));
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error('Error creating Draft PO from PR: ' . $e->getMessage());
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage())->withInput();
         }
+    }
+
+    /** Nhắc PO Team kiểm tra giá thật của PO mua bằng VND (giá đang điền là giá lấy từ P&L) */
+    private function vndPriceNote(bool $inVnd): string
+    {
+        return $inVnd ? ' PO tính bằng VNĐ, giá đang lấy từ P&L: vui lòng kiểm tra lại theo báo giá của nhà cung cấp.' : '';
     }
 
     /**
@@ -1028,6 +1030,12 @@ class PurchaseOrderRequestController extends Controller
             $supplierIds = $draftPos->pluck('supplier_id')->unique();
             if ($supplierIds->count() > 1) {
                 return back()->with('error', 'Chỉ có thể gộp các đơn nháp cùng một Hãng!');
+            }
+
+            // Khác loại tiền thì không cộng chung giá được
+            if ($draftPos->map(fn ($po) => $po->isVndPriced())->unique()->count() > 1) {
+                DB::rollBack();
+                return back()->with('error', 'Các đơn nháp đang khác loại tiền (VNĐ / USD). Vui lòng sửa về cùng loại tiền trước khi gộp.');
             }
 
             // Đơn nháp đầu tiên (cũ nhất) sẽ là đơn chính để gộp vào

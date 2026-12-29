@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Currency;
 use App\Models\PurchaseOrder;
+use App\Services\PurchaseOrderPriceCorrectionService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -24,7 +25,7 @@ class SetPurchaseOrderPriceCurrency extends Command
 
     protected $description = 'Liệt kê / sửa loại tiền giá nhập (VND / USD) của PO cũ';
 
-    public function handle(): int
+    public function handle(PurchaseOrderPriceCorrectionService $corrections): int
     {
         $refs = $this->argument('po');
         if ($refs === ['suspect']) {
@@ -49,7 +50,7 @@ class SetPurchaseOrderPriceCurrency extends Command
 
         $this->info($apply ? 'CHẾ ĐỘ GHI THAY ĐỔI' : 'XEM TRƯỚC (thêm --apply để ghi)');
         $rows = [];
-        DB::transaction(function () use ($orders, $currency, $apply, &$rows) {
+        DB::transaction(function () use ($orders, $currency, $apply, $corrections, &$rows) {
             foreach ($orders as $po) {
                 $before = $po->valueAmounts();
                 $beforeCurrency = $po->isVndPriced() ? 'VND' : 'USD';
@@ -70,6 +71,7 @@ class SetPurchaseOrderPriceCurrency extends Command
 
                 if ($apply) {
                     $po->save();
+                    $corrections->syncImportCosts($po);
                 }
             }
         });

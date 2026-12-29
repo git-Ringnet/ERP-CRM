@@ -206,6 +206,7 @@ class PurchaseOrderHoldService
                     'part' => $item->part_number,
                     'serial' => $item->serial_number,
                     'usd' => $item->saleItem ? (float) $item->saleItem->usd_price : null,
+                    'vnd' => $item->saleItem?->poPrice(true)['list'],
                     'discount' => $item->saleItem ? (float) $item->saleItem->discount_rate : null,
                 ];
                 $vendors[$item->sale_order_request_id][] = (int) $item->vendor_id;
@@ -264,7 +265,7 @@ class PurchaseOrderHoldService
                 continue;
             }
 
-            $this->refreshLine($poItem, $item, $old, $changes);
+            $this->refreshLine($po, $poItem, $item, $old, $changes);
         }
 
         // 2. Số lượng và sản phẩm mới
@@ -298,7 +299,7 @@ class PurchaseOrderHoldService
         return $changes;
     }
 
-    private function refreshLine(PurchaseOrderItem $poItem, SaleOrderRequestItem $item, array $old, array &$changes): void
+    private function refreshLine(PurchaseOrder $po, PurchaseOrderItem $poItem, SaleOrderRequestItem $item, array $old, array &$changes): void
     {
         $data = [];
 
@@ -314,12 +315,14 @@ class PurchaseOrderHoldService
         // Chỉ đổi giá khi dòng PO còn theo giá P&L cũ, không ghi đè giá PO Team đã tự sửa
         // (PO lưu giá / chiết khấu 2 số lẻ nên so sánh có sai số làm tròn)
         $sameAs = fn ($a, $b) => abs((float) $a - (float) $b) < 0.006;
-        $followsPnl = $old['usd'] !== null
-            && $sameAs($poItem->warehouse_unit_price, $old['usd'])
+        $inVnd = $po->isVndPriced();
+        $oldList = $inVnd ? ($old['vnd'] ?? $old['usd']) : $old['usd'];
+        $followsPnl = $oldList !== null
+            && $sameAs($poItem->warehouse_unit_price, $oldList)
             && $sameAs($poItem->discount_percent, $old['discount']);
         if ($followsPnl && $item->saleItem) {
-            $price = $this->priceOf($item);
-            if ($price['warehouse_unit_price'] != $old['usd'] || $price['discount_percent'] != $old['discount']) {
+            $price = $this->priceOf($item, $inVnd);
+            if ($price['warehouse_unit_price'] != $oldList || $price['discount_percent'] != $old['discount']) {
                 $changes[] = "{$item->part_number}: cập nhật giá theo P&L mới";
                 $data += $price + ['total' => round((float) $poItem->quantity * $price['unit_price'], 2)];
             }
@@ -361,7 +364,7 @@ class PurchaseOrderHoldService
 
     private function addLine(PurchaseOrder $po, SaleOrderRequestItem $item, float $quantity): void
     {
-        $price = $this->priceOf($item);
+        $price = $this->priceOf($item, $po->isVndPriced());
         $po->items()->create($price + [
             'sale_order_request_item_id' => $item->id,
             'product_id' => $item->product_id,
@@ -377,15 +380,14 @@ class PurchaseOrderHoldService
     }
 
     /** Giá theo P&L, cùng cách tính với Gom đơn. */
-    private function priceOf(SaleOrderRequestItem $item): array
+    private function priceOf(SaleOrderRequestItem $item, bool $inVnd): array
     {
-        $list = (float) ($item->saleItem?->usd_price ?? 0);
-        $discount = (float) ($item->saleItem?->discount_rate ?? 0);
+        $price = $item->saleItem?->poPrice($inVnd, 4) ?? ['list' => 0.0, 'discount' => 0.0, 'unit' => 0.0];
 
         return [
-            'warehouse_unit_price' => $list,
-            'discount_percent' => $discount,
-            'unit_price' => round($list * (1 - $discount / 100), 4),
+            'warehouse_unit_price' => $price['list'],
+            'discount_percent' => $price['discount'],
+            'unit_price' => $price['unit'],
         ];
     }
 

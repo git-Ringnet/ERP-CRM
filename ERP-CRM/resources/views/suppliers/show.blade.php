@@ -366,6 +366,7 @@
                         <label class="block text-sm font-medium text-blue-700 mb-1">Điều khoản thanh toán</label>
                         <p class="text-2xl font-bold text-blue-900">{{ $supplier->payment_terms }} ngày</p>
                     </div>
+                    <p class="mt-3 text-sm text-gray-600">Loại tiền mua hàng (PO): <span class="font-semibold text-gray-900">{{ $supplier->buysInVnd() ? 'VNĐ' : 'USD' }}</span></p>
                 </div>
             </div>
 

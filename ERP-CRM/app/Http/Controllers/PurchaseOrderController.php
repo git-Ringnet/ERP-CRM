@@ -1883,7 +1883,7 @@ class PurchaseOrderController extends Controller
                     'estimated_cost_usd' => (float) ($item->saleItem->estimated_cost_usd ?? 0),
                     'cost_price_vnd' => (float) ($item->saleItem ? $item->saleItem->calculateVndCost() : 0),
                     'list_price_usd' => (float) ($item->saleItem->usd_price ?? 0),
-                    'list_price_vnd' => (float) (($item->saleItem->usd_price ?? 0) * ($item->saleItem->exchange_rate ?? 1)),
+                    'list_price_vnd' => $item->saleItem?->poPrice(true)['list'] ?? 0.0,
                     'discount_percent' => (float) ($item->saleItem->discount_rate ?? 0),
                     'vat_percent' => PurchaseOrderItem::defaultVatFor($item),
                 ];
@@ -1957,6 +1957,47 @@ class PurchaseOrderController extends Controller
         $item->purchaseOrder->save();
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Sửa loại tiền và giá mua của PO đã lập (kể cả PO đã nhận hàng), không đổi số lượng / trạng thái.
+     */
+    public function correctPrices(Request $request, PurchaseOrder $purchaseOrder, \App\Services\PurchaseOrderPriceCorrectionService $service)
+    {
+        $this->authorize('update', $purchaseOrder);
+        $this->authorize('viewPrices', $purchaseOrder);
+
+        $validated = $request->validate([
+            'price_currency' => 'required|in:USD,VND',
+            'items' => 'required|array|min:1',
+            'items.*.unit_price' => 'required|numeric|min:0',
+            'items.*.warehouse_unit_price' => 'nullable|numeric|min:0',
+            'shipping_cost' => 'nullable|numeric|min:0',
+            'other_cost' => 'nullable|numeric|min:0',
+        ], [
+            'items.*.unit_price.required' => 'Vui lòng nhập giá mua cho tất cả các dòng.',
+        ], [
+            'price_currency' => 'Loại tiền giá nhập',
+            'items.*.unit_price' => 'Giá mua',
+            'items.*.warehouse_unit_price' => 'Giá list',
+            'shipping_cost' => 'Phí vận chuyển',
+            'other_cost' => 'Chi phí khác',
+        ]);
+
+        try {
+            $service->correct(
+                $purchaseOrder,
+                $validated['price_currency'],
+                $validated['items'],
+                isset($validated['shipping_cost']) ? (float) $validated['shipping_cost'] : null,
+                isset($validated['other_cost']) ? (float) $validated['other_cost'] : null,
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return redirect()->route('purchase-orders.show', $purchaseOrder)
+            ->with('success', 'Đã cập nhật loại tiền và giá mua của PO ' . $purchaseOrder->code . '.');
     }
 
     /**

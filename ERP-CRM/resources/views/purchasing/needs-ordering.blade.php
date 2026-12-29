@@ -2,6 +2,11 @@
 
 @section('content')
     @php
+        // Hãng mua trong nước: giá và PO gom ra hiển thị bằng VNĐ
+        $vndSupplierIds = \App\Models\Supplier::where('po_currency', 'VND')->pluck('id');
+        $poMoney = fn ($amount, $po) => $po->isVndPriced() ? number_format((float) $amount) . 'đ' : '$' . number_format((float) $amount, 2);
+    @endphp
+    @php
         // Cùng điều kiện với PurchaseOrderRequestController@updateEu
         $canEditEu = auth()->user()->hasAnyRole(['super_admin', 'admin', 'purchase_manager', 'purchase_staff', 'order_management'])
             || in_array(auth()->user()->department, ['PO', 'PO Team'], true);
@@ -211,7 +216,7 @@
                                             <th class="px-6 py-3">Phân loại SP</th>
                                             <th class="px-6 py-3">Partner</th>
                                             <th class="px-6 py-3">End user</th>
-                                            <th class="px-6 py-3 text-center">Total Giá nhập USD</th>
+                                            <th class="px-6 py-3 text-center">Total Giá nhập {{ $vndSupplierIds->contains($vId) ? 'VNĐ' : 'USD' }}</th>
                                             <th class="px-6 py-3 text-center">Đã đặt</th>
                                             <th class="px-6 py-3 text-center">Còn thiếu</th>
                                             <th class="px-6 py-3 text-center w-28">Thao tác</th>
@@ -288,7 +293,7 @@
                                                     {{ $so['end_user'] ?: '-' }}
                                                 </td>
                                                 <td class="px-6 py-4 text-center font-bold text-teal-700">
-                                                    ${{ number_format($so['total_usd'], 2) }}
+                                                    {{ $vndSupplierIds->contains($vId) ? number_format($so['total_vnd'] ?? 0) . 'đ' : '$' . number_format($so['total_usd'], 2) }}
                                                 </td>
                                                 <td class="px-6 py-4 text-center text-blue-600 text-sm">
                                                     {{ number_format($so['ordered'], 0) }}</td>
@@ -1010,7 +1015,7 @@
                                         <th class="px-6 py-3">Phân loại SP</th>
                                         <th class="px-6 py-3">Partner</th>
                                         <th class="px-6 py-3">End user</th>
-                                        <th class="px-6 py-3 text-center">Total Giá nhập USD</th>
+                                        <th class="px-6 py-3 text-center">Total Giá nhập {{ $vndSupplierIds->contains($vId) ? 'VNĐ' : 'USD' }}</th>
                                         <th class="px-6 py-3 text-center">Đã đặt</th>
                                         <th class="px-6 py-3 text-center">Còn thiếu</th>
                                     </tr>
@@ -1070,7 +1075,7 @@
                                             </td>
                                             <td class="px-6 py-4 text-sm text-gray-700">{{ $so['partner'] ?: '-' }}</td>
                                             <td class="px-6 py-4 text-sm text-gray-700">{{ $so['end_user'] ?: '-' }}</td>
-                                            <td class="px-6 py-4 text-center font-bold text-amber-800">${{ number_format($so['total_usd'], 2) }}</td>
+                                            <td class="px-6 py-4 text-center font-bold text-amber-800">{{ $vndSupplierIds->contains($vId) ? number_format($so['total_vnd'] ?? 0) . 'đ' : '$' . number_format($so['total_usd'], 2) }}</td>
                                             <td class="px-6 py-4 text-center text-blue-600 text-sm">{{ number_format($so['ordered'], 0) }}</td>
                                             <td class="px-6 py-4 text-center font-bold text-red-500 text-sm">{{ number_format($soRemaining, 0) }}</td>
                                         </tr>
@@ -1444,7 +1449,7 @@
                                             
                                             <!-- Summary badge when collapsed -->
                                             <span x-show="!expanded" x-cloak class="bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-semibold px-2 py-0.5 rounded-lg flex items-center gap-1 transition-all">
-                                                <i class="fas fa-box text-[9px]"></i> {{ $po->items->count() }} sản phẩm | ${{ number_format($po->total_foreign ?: $po->subtotal, 2) }}
+                                                <i class="fas fa-box text-[9px]"></i> {{ $po->items->count() }} sản phẩm | {{ $poMoney($po->isVndPriced() ? $po->total : ($po->total_foreign ?: $po->subtotal), $po) }}
                                             </span>
                                         </div>
                                         <p class="text-xs text-gray-500">
@@ -1491,8 +1496,8 @@
                                                 <th class="px-6 py-3">End User (EU)</th>
                                                 <th class="px-6 py-3">S/N (Nếu có)</th>
                                                 <th class="px-6 py-3 text-center">Số lượng</th>
-                                                <th class="px-6 py-3 text-right">Đơn giá (USD)</th>
-                                                <th class="px-6 py-3 text-right">Thành tiền (USD)</th>
+                                                <th class="px-6 py-3 text-right">Đơn giá ({{ $po->isVndPriced() ? 'VNĐ' : 'USD' }})</th>
+                                                <th class="px-6 py-3 text-right">Thành tiền ({{ $po->isVndPriced() ? 'VNĐ' : 'USD' }})</th>
                                                 <th class="px-6 py-3 w-16 text-center"></th>
                                             </tr>
                                         </thead>
@@ -1587,10 +1592,10 @@
                                                         {{ number_format($item->quantity, 0) }}
                                                     </td>
                                                     <td class="px-6 py-4 text-right text-gray-500 font-mono">
-                                                        ${{ number_format($item->unit_price, 2) }}
+                                                        {{ $poMoney($item->unit_price, $po) }}
                                                     </td>
                                                     <td class="px-6 py-4 text-right text-teal-700 font-bold font-mono">
-                                                        ${{ number_format($item->total, 2) }}
+                                                        {{ $poMoney($item->total, $po) }}
                                                     </td>
                                                     <td class="px-6 py-4 text-center">
                                                         <form action="{{ route('purchase-orders.draft-items.destroy', $item->id) }}" method="POST" class="inline"
@@ -1609,7 +1614,7 @@
                                                 <td colspan="6" class="px-6 py-4 text-right text-gray-500 text-xs">TỔNG ĐƠN HÀNG:</td>
                                                 <td class="px-6 py-4 text-center text-gray-800">{{ number_format($po->items->sum('quantity'), 0) }}</td>
                                                 <td></td>
-                                                <td class="px-6 py-4 text-right text-teal-700 font-mono text-base">${{ number_format($po->total_foreign ?: $po->subtotal, 2) }}</td>
+                                                <td class="px-6 py-4 text-right text-teal-700 font-mono text-base">{{ $poMoney($po->isVndPriced() ? $po->total : ($po->total_foreign ?: $po->subtotal), $po) }}</td>
                                                 <td></td>
                                             </tr>
                                         </tbody>
@@ -2034,7 +2039,8 @@
                 <div class="flex items-center justify-between border-t border-gray-100 pt-3">
                     <div class="text-left">
                         <p class="text-xs text-gray-400 font-medium">Đang chọn <span id="selectedCount"
-                                class="font-bold text-teal-600">0</span> mặt hàng</p>
+                                class="font-bold text-teal-600">0</span> mặt hàng · Giá nhập theo <span id="gomCurrency"
+                                class="font-bold text-teal-600">USD</span></p>
                     </div>
                     <div class="flex items-center gap-3">
                         <button type="button" onclick="resetSelections()"
@@ -2058,6 +2064,8 @@
     @push('scripts')
         <script>
             let currentVendorId = null;
+            // Hãng mua trong nước: PO gom ra tính bằng VNĐ
+            const vndSupplierIds = @json($vndSupplierIds->map(fn ($id) => (string) $id)->values());
 
             // Sử dụng Event Delegation để xử lý tất cả checkbox
             document.addEventListener('change', async function (e) {
@@ -2195,6 +2203,7 @@
                 if (checkedCount > 0) {
                     bar.classList.remove('hidden');
                     if (countSpan) countSpan.innerText = checkedCount;
+                    document.getElementById('gomCurrency').innerText = vndSupplierIds.includes(String(currentVendorId)) ? 'VNĐ' : 'USD';
                 } else {
                     bar.classList.add('hidden');
                     currentVendorId = null;

@@ -16,7 +16,7 @@ class Supplier extends Model
 
     protected $fillable = [
         'code', 'name', 'email', 'phone', 'address', 'tax_code',
-        'website', 'contact_person', 'payment_terms', 'product_type',
+        'website', 'contact_person', 'payment_terms', 'po_currency', 'product_type',
         'base_discount', 'volume_discount', 'volume_threshold',
         'early_payment_discount', 'early_payment_days',
         'special_discount', 'special_discount_condition', 'note',
@@ -33,6 +33,12 @@ class Supplier extends Model
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
+
+    /** PO mới của nhà cung cấp này mặc định mua bằng VND */
+    public function buysInVnd(): bool
+    {
+        return $this->po_currency === 'VND';
+    }
 
     public function purchaseOrders(): HasMany
     {

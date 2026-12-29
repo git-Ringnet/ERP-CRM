@@ -7,6 +7,7 @@
     @php
         // Người chỉ có quyền xem (vd. Legal Team) không thấy các nút sửa dòng hàng
         $canEditItems = auth()->user()->can('update', $purchaseOrder);
+        $canCorrectPrices = $canEditItems && $purchaseOrder->status !== 'cancelled' && $purchaseOrder->items->isNotEmpty() && auth()->user()->can('viewPrices', $purchaseOrder);
         // Calculate order duration and expected arrival
         $orderDate = $purchaseOrder->order_date;
         $daysElapsed = $orderDate->diffInDays(now());
@@ -816,8 +817,14 @@
             }
         @endphp
         <div class="bg-white rounded-lg shadow overflow-hidden">
-            <div class="px-6 py-4 border-b bg-gray-50">
+            <div class="px-6 py-4 border-b bg-gray-50 flex items-center justify-between gap-3">
                 <h3 class="font-semibold">Chi tiết sản phẩm</h3>
+                @if($canCorrectPrices)
+                    <button type="button" onclick="togglePriceCorrection(true)" class="px-3 py-1.5 text-sm font-semibold text-amber-700 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100"
+                        title="Dùng khi PO nhập sai loại tiền hoặc sai giá, kể cả PO đã nhận hàng">
+                        <i class="fas fa-coins mr-1"></i> Sửa loại tiền & giá mua
+                    </button>
+                @endif
             </div>
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-gray-50">
@@ -1237,6 +1244,10 @@
         @csrf
         <input type="hidden" name="file_index" id="delete-license-file-index">
     </form>
+
+    @if($canCorrectPrices)
+        @include('purchase-orders.partials.price-correction-modal')
+    @endif
 
     {{-- Manual Serial Input Modal --}}
     <div id="manual-serial-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-50">

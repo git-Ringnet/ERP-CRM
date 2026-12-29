@@ -201,6 +201,25 @@ class SaleItem extends Model
     ];
 
     /**
+     * Giá list và chiết khấu trên P&L để điền vào PO theo loại tiền của PO.
+     * P&L có tỷ giá thì usd_price là USD; tỷ giá 1 thì usd_price đã là VND (hàng mua trong nước).
+     *
+     * @return array{list: float, discount: float, unit: float}
+     */
+    public function poPrice(bool $inVnd, int $unitDecimals = 2): array
+    {
+        $list = (float) $this->usd_price;
+        if ($inVnd) {
+            $rate = (float) $this->exchange_rate;
+            $list = round($list * ($rate > 1 ? $rate : 1));
+            $unitDecimals = 0;
+        }
+        $discount = (float) $this->discount_rate;
+
+        return ['list' => $list, 'discount' => $discount, 'unit' => round($list * (1 - $discount / 100), $unitDecimals)];
+    }
+
+    /**
      * Calculate Price VND from USD fields
      */
     public function calculateVndCost(): float

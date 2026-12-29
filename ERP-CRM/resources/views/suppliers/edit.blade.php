@@ -247,6 +247,14 @@
                         <input type="number" name="payment_terms" id="payment_terms" value="{{ old('payment_terms', $supplier->payment_terms) }}" min="0"
                                class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-primary focus:border-primary">
                         <p class="mt-1 text-xs text-gray-500">Số ngày được phép thanh toán sau khi nhận hàng</p>
+
+                        <label for="po_currency" class="block text-sm font-medium text-gray-700 mb-1 mt-4">Loại tiền mua hàng (PO)</label>
+                        <select name="po_currency" id="po_currency"
+                                class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-md focus:ring-2 focus:ring-primary focus:border-primary">
+                            <option value="USD">USD ($) - mua bằng ngoại tệ</option>
+                            <option value="VND" {{ old('po_currency', $supplier->po_currency) === 'VND' ? 'selected' : '' }}>VNĐ (đ) - mua trong nước</option>
+                        </select>
+                        <p class="mt-1 text-xs text-gray-500">PO mới của nhà cung cấp này tự lấy loại tiền này. PO đã tạo không đổi.</p>
                     </div>
                 </div>
 

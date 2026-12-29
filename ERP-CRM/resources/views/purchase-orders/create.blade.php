@@ -80,7 +80,7 @@
 
         <!-- Loại tiền giá nhập (USD / VNĐ) & tỷ giá kế toán theo ngày tạo PO -->
         @include('purchase-orders.partials.currency-picker', [
-            'priceCurrency' => old('price_currency', 'USD'),
+            'priceCurrency' => old('price_currency', $quotation?->supplier?->buysInVnd() ? 'VND' : 'USD'),
             'foreignCurrency' => \App\Models\PurchaseOrder::usdCurrency(),
             'baseCurrencyId' => $baseCurrencyId,
             'exchangeRate' => old('exchange_rate', \App\Models\ExchangeRatePeriod::usdRateFor(now()) ?? \App\Models\PurchaseOrder::DEFAULT_USD_RATE),
@@ -488,7 +488,24 @@ function updatePoCodeWithSupplier(force = false) {
 document.getElementById('supplierSelect').addEventListener('change', function() {
     updateImportPrBtn();
     updatePoCodeWithSupplier();
+    applySupplierCurrency();
 });
+
+// Chọn nhà cung cấp mua trong nước: tự chuyển giá nhập sang VNĐ (PO Team vẫn đổi lại được).
+// Chuyển sang nhà cung cấp khác thì chỉ trả về USD nếu VNĐ do phần mềm tự chọn
+const vndSupplierIds = @json($suppliers->filter->buysInVnd()->pluck('id')->map(fn ($id) => (string) $id)->values());
+let currencySetBySupplier = false;
+function applySupplierCurrency() {
+    const select = document.getElementById('priceCurrencySelect');
+    const supplierId = document.getElementById('supplierSelect').value;
+    if (!select || !supplierId) return;
+    const wantsVnd = vndSupplierIds.includes(supplierId);
+    if (wantsVnd === (select.value === 'VND') || (!wantsVnd && !currencySetBySupplier)) return;
+    select.value = wantsVnd ? 'VND' : 'USD';
+    select.dispatchEvent(new Event('change'));
+    currencySetBySupplier = wantsVnd;
+}
+document.getElementById('priceCurrencySelect')?.addEventListener('change', () => { currencySetBySupplier = false; });
 
 // Chạy khi load trang xong để điền tên hãng nếu có sẵn nhà cung cấp
 document.addEventListener('DOMContentLoaded', function() {
