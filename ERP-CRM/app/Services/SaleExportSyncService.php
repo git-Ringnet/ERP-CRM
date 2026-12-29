@@ -275,7 +275,10 @@ class SaleExportSyncService
     }
 
     /**
-     * Automatically sync/allocate available serial numbers (ProductItems) for a Sale's export items
+     * Đồng bộ kho xuất cho dòng phiếu theo đơn bán và tự gán hàng cho dòng ở Kho license.
+     * Kho khác không tự gán S/N: S/N tự gán chiếm máy kho chưa hề quét, khiến phiếu khác không chọn được
+     * máy đó và phiếu duyệt được dù S/N khác máy giao thật. Kho tự quét, thiếu thì chặn khi duyệt (processExport).
+     * Ngoại lệ: hàng dự án / yêu cầu CQ mà máy từ PO của đơn còn đúng bằng số lượng xuất thì điền sẵn các máy đó.
      */
     public function syncExportSerialsFromSale(Sale $sale): void
     {
@@ -317,7 +320,7 @@ class SaleExportSyncService
                 // trước đây serial trùng phiếu khác bị bỏ âm thầm và bù bằng thiết bị Sales đang giữ nên xuất lệch S/N.
                 // Serial không hợp lệ sẽ bị chặn khi lưu (ExportRequest) hoặc khi duyệt (processExport).
                 $currentIds = array_map('intval', json_decode((string) $exportItem->serial_number, true) ?: []);
-                if (!empty($currentIds)) {
+                if (!empty($currentIds) || $exportItem->no_serial_qty !== null) {
                     continue;
                 }
                 $allocatedIds = [];
@@ -435,6 +438,32 @@ class SaleExportSyncService
                     ? \App\Models\ProductItem::whereIn('id', $allocatedIds)->value('warehouse_id')
                     : ($exportItem->warehouse_id ?: $warehouseId);
 
+                // Ngoài Kho license: chỉ xác định kho xuất, không gán S/N. Kho hiện tại đủ hàng xuất được cho dòng thì giữ
+                // nguyên (dòng không lưu hàng đã gán nên nếu tính lại mỗi lần mở phiếu thì kho vừa chọn sẽ bị đổi).
+                $licenseWarehouseIds ??= Warehouse::licenseIds()->map(fn ($id) => (int) $id)->all();
+                if (!in_array((int) $allocatedWarehouseId, $licenseWarehouseIds, true)) {
+                    $serialJson = null;
+                    $currentWarehouseId = (int) ($exportItem->warehouse_id ?: $warehouseId);
+                    if ($currentWarehouseId && !in_array($currentWarehouseId, $licenseWarehouseIds, true)) {
+                        $isPoLockedLine = $saleItem && in_array($saleItem->deal_item_type, \App\Models\ProductItem::PO_LOCKED_DEAL_ITEM_TYPES, true)
+                            && \App\Models\ProductItem::where('product_id', $productId)->cqLocked($sale->id)->exists();
+                        $available = \App\Models\ProductItem::where('product_id', $productId)
+                            ->where('warehouse_id', $currentWarehouseId)
+                            ->where('status', \App\Models\ProductItem::STATUS_IN_STOCK)
+                            ->when($isPoLockedLine, fn ($q) => $q->cqLocked($sale->id), fn ($q) => $q->notCqLockedForOthers($sale->id))
+                            ->sum('quantity');
+                        if ($available >= $neededQty) {
+                            $allocatedWarehouseId = $currentWarehouseId;
+                        }
+                    }
+
+                    $orderedItems = $this->exactItemsOrderedForLine($sale, $saleItem, $productId, (int) $neededQty, $reservedIds, $blockedImportIds);
+                    if ($orderedItems) {
+                        $serialJson = json_encode($orderedItems->pluck('id')->all());
+                        $allocatedWarehouseId = (int) $orderedItems->first()->warehouse_id;
+                    }
+                }
+
                 if ($exportItem->serial_number !== $serialJson || (int) $exportItem->warehouse_id !== (int) $allocatedWarehouseId) {
                     $exportItem->update([
                         'serial_number' => $serialJson,
@@ -445,6 +474,32 @@ class SaleExportSyncService
 
             $export->syncWarehouseFromItems();
         }
+    }
+
+    /**
+     * Máy từ PO đặt cho đúng đơn này khi chỉ có một cách chọn: hàng dự án / yêu cầu CQ (đã khoá cho đơn, đơn khác
+     * không xuất được), tất cả có S/N, cùng một kho và số máy còn lại bằng đúng số lượng xuất. Không thì null (kho tự quét).
+     */
+    protected function exactItemsOrderedForLine(Sale $sale, ?\App\Models\SaleItem $saleItem, int $productId, int $quantity, array $reservedIds, array $blockedImportIds): ?\Illuminate\Support\Collection
+    {
+        if (!$saleItem || !in_array($saleItem->deal_item_type, \App\Models\ProductItem::PO_LOCKED_DEAL_ITEM_TYPES, true)) {
+            return null;
+        }
+
+        $items = \App\Models\ProductItem::where('product_id', $productId)
+            ->where('status', \App\Models\ProductItem::STATUS_IN_STOCK)
+            ->cqLocked($sale->id)
+            ->whereNotIn('id', $reservedIds)
+            ->when($blockedImportIds, fn ($q) => $q->whereNotIn('import_id', $blockedImportIds))
+            ->orderBy('id')
+            ->get(['id', 'sku', 'warehouse_id']);
+
+        $allHaveSerial = $items->every(fn ($i) => !str_starts_with($i->sku, \App\Models\ProductItem::NO_SKU_PREFIX)
+            && !str_starts_with($i->sku, \App\Models\ProductItem::OLD_NO_SKU_PREFIX));
+
+        return $items->count() === $quantity && $allHaveSerial && $items->pluck('warehouse_id')->unique()->count() === 1
+            ? $items
+            : null;
     }
 
     /**

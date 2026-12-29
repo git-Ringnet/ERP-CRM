@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Product;
 use App\Models\ProductItem;
+use App\Models\Warehouse;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -37,6 +38,7 @@ class ExportRequest extends FormRequest
             'items.*.unit_price' => 'nullable|numeric|min:0',
             'items.*.total' => 'nullable|numeric|min:0',
             'items.*.serial_list' => 'nullable|string',
+            'items.*.no_serial_qty' => 'nullable|integer|min:0',
             'items.*.product_item_ids' => 'nullable|array',
             'items.*.product_item_ids.*' => 'nullable|exists:product_items,id',
         ];
@@ -205,7 +207,22 @@ class ExportRequest extends FormRequest
 
             // Check if need more serials
             $remainingQty = $quantity - $selectedCount;
-            if ($remainingQty > $noSkuCount && $serialItems->count() > 0) {
+            if (!Warehouse::licenseIds()->contains((int) $warehouseId)) {
+                // Ngoài Kho license: kho phải khai rõ, S/N đã chọn + số hàng không S/N = số lượng xuất.
+                // Mã chỉ có hàng không S/N thì không cần khai.
+                $noSerialQty = (int) ($item['no_serial_qty'] ?? 0);
+                if ($serialItems->count() > 0 && $noSerialQty > $noSkuCount) {
+                    $validator->errors()->add(
+                        "items.{$index}.no_serial_qty",
+                        "Sản phẩm '{$productName}': Khai xuất {$noSerialQty} hàng không S/N nhưng kho chỉ có {$noSkuCount}"
+                    );
+                } elseif ($serialItems->count() > 0 && $selectedCount <= $quantity && $selectedCount + $noSerialQty !== $quantity) {
+                    $validator->errors()->add(
+                        "items.{$index}.no_serial_qty",
+                        "Sản phẩm '{$productName}': Đã chọn {$selectedCount} S/N và khai {$noSerialQty} hàng không S/N, chưa khớp số lượng xuất ({$quantity})"
+                    );
+                }
+            } elseif ($remainingQty > $noSkuCount && $serialItems->count() > 0) {
                 $needSerials = $remainingQty - $noSkuCount;
                 $validator->errors()->add(
                     "items.{$index}.product_item_ids",

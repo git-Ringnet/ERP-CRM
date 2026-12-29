@@ -386,6 +386,7 @@
                                 // Get serials: from serial_number JSON (pending) or ProductItem (completed)
                                 $serialsWithSku = collect();
                                 $noSkuCount = 0;
+                                $declaration = null;
                                 
                                 if ($export->status === 'completed') {
                                     // Completed: get from ProductItem
@@ -402,6 +403,13 @@
                                     }
                                     // Calculate noSkuCount for pending
                                     $noSkuCount = $item->quantity - $serialsWithSku->count();
+                                    // Ngoài Kho license: chỉ hiện hàng kho đã khai, phần thiếu báo chưa chọn S/N
+                                    if ($export->status !== 'cancelled') {
+                                        $declaration = $item->serialDeclaration((int) $warehouseId ?: null);
+                                        if ($declaration['required']) {
+                                            $noSkuCount = $declaration['no_serial'];
+                                        }
+                                    }
                                 }
                             @endphp
                             <tr>
@@ -471,7 +479,11 @@
                                             + {{ $noSkuCount }} sản phẩm không serial
                                         </span>
                                     @endif
-                                    @if($serialsWithSku->count() === 0 && $noSkuCount === 0)
+                                    @if($declaration && $declaration['error'])
+                                        <span class="mt-1 block text-xs font-semibold text-amber-700">
+                                            <i class="fas fa-exclamation-triangle mr-1"></i>Chưa chọn đủ S/N ({{ $declaration['scanned'] + $declaration['no_serial'] }}/{{ $item->quantity }})
+                                        </span>
+                                    @elseif($serialsWithSku->count() === 0 && $noSkuCount === 0)
                                         <span class="text-gray-400 text-sm">-</span>
                                     @endif
                                 </td>

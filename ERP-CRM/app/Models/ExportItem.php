@@ -18,6 +18,7 @@ class ExportItem extends Model
         'requested_quantity',
         'unit',
         'serial_number',
+        'no_serial_qty',
         'comments',
         'is_liquidation',
         'unit_price',
@@ -27,6 +28,7 @@ class ExportItem extends Model
     protected $casts = [
         'quantity' => 'integer',
         'requested_quantity' => 'integer',
+        'no_serial_qty' => 'integer',
         'is_liquidation' => 'boolean',
         'unit_price' => 'decimal:2',
         'total' => 'decimal:2',
@@ -46,6 +48,58 @@ class ExportItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /**
+     * ID thiết bị (product_items) đã chọn cho dòng.
+     */
+    public function selectedItemIds(): array
+    {
+        return array_values(array_unique(array_map('intval', json_decode((string) $this->serial_number, true) ?: [])));
+    }
+
+    /**
+     * Khai báo S/N của dòng xuất: S/N đã quét + số hàng không S/N phải bằng số lượng xuất.
+     * Mã chỉ có hàng không S/N thì tự tính đủ; Kho license hệ thống tự gán nên không yêu cầu khai.
+     *
+     * @return array{required: bool, scanned: int, no_serial: int, serial_stock: int, no_serial_stock: int, error: ?string}
+     */
+    public function serialDeclaration(?int $warehouseId = null): array
+    {
+        $warehouseId = (int) ($warehouseId ?: $this->warehouse_id ?: $this->export?->warehouse_id);
+        $stock = fn () => ProductItem::where('product_id', $this->product_id)
+            ->where('warehouse_id', $warehouseId)
+            ->where('status', $this->is_liquidation ? ProductItem::STATUS_LIQUIDATION : ProductItem::STATUS_IN_STOCK)
+            ->where('quantity', '>', 0);
+
+        $scanned = ProductItem::whereIn('id', $this->selectedItemIds())->hasSerial()->count();
+        $serialStock = $stock()->hasSerial()->count();
+        $noSerialStock = (int) $stock()->noSerial()->sum('quantity');
+        $quantity = (int) $this->quantity;
+        $required = !Warehouse::licenseIds()->contains($warehouseId) && ($serialStock > 0 || $scanned > 0);
+        $noSerial = $required ? (int) $this->no_serial_qty : max(0, $quantity - $scanned);
+
+        $error = null;
+        if ($required) {
+            $code = $this->product?->code ?? "ID {$this->product_id}";
+            if ($noSerial > $noSerialStock) {
+                $error = "Sản phẩm {$code}: khai xuất {$noSerial} hàng không S/N nhưng kho chỉ còn {$noSerialStock}.";
+            } elseif ($scanned + $noSerial > $quantity) {
+                $error = "Sản phẩm {$code}: đã khai " . ($scanned + $noSerial) . " (S/N: {$scanned}, không S/N: {$noSerial}), nhiều hơn số lượng xuất ({$quantity}).";
+            } elseif ($scanned + $noSerial < $quantity) {
+                $error = "Sản phẩm {$code}: mới khai " . ($scanned + $noSerial) . "/{$quantity} (S/N: {$scanned}, không S/N: {$noSerial}). Vui lòng bấm Chỉnh sửa và quét đủ S/N"
+                    . ($noSerialStock > 0 ? ' hoặc nhập số hàng không S/N' : '') . ' trước khi duyệt.';
+            }
+        }
+
+        return [
+            'required' => $required,
+            'scanned' => $scanned,
+            'no_serial' => $noSerial,
+            'serial_stock' => $serialStock,
+            'no_serial_stock' => $noSerialStock,
+            'error' => $error,
+        ];
     }
 
     /**

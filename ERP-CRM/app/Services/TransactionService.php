@@ -545,6 +545,7 @@ class TransactionService
                         'unit' => $item['unit'] ?? null,
                         // Store selected serial IDs as JSON
                         'serial_number' => !empty($productItemIds) ? json_encode(array_values($productItemIds)) : null,
+                        'no_serial_qty' => $item['no_serial_qty'] ?? null,
                         'comments' => $item['comments'] ?? null,
                         'is_liquidation' => isset($item['is_liquidation']) ? (bool) $item['is_liquidation'] : false,
                         'unit_price' => $item['unit_price'] ?? 0,
@@ -640,6 +641,14 @@ class TransactionService
                         }
                     }
 
+                    // Ngoài Kho license: kho phải khai đủ S/N đã quét + số hàng không S/N, hệ thống không tự lấy máy có S/N
+                    // bù vào phần thiếu (xuất lệch S/N với máy giao thật).
+                    $declaration = $item->serialDeclaration($itemWarehouseId);
+                    if ($declaration['error']) {
+                        throw new Exception($declaration['error']);
+                    }
+                    $isLicenseLine = \App\Models\Warehouse::licenseIds()->contains($itemWarehouseId);
+
                     // Hàng runrate yêu cầu CQ / hàng dự án: bắt buộc xuất đúng thiết bị thuộc PO đặt cho đơn này;
                     // dòng khác không được lấy thiết bị đã khoá cho đơn khác.
                     $cqSaleId = $transaction->reference_type === 'sale' ? (int) $transaction->reference_id : null;
@@ -700,6 +709,7 @@ class TransactionService
                                     ->where('warehouse_id', $itemWarehouseId)
                                     ->where('status', $targetStatus)
                                     ->where('borrower', $salespersonName)
+                                    ->when(!$isLicenseLine, fn ($q) => $q->noSerial())
                                     ->whereNotIn('id', $productItemIds)
                                     ->where($notBlocked)
                                     ->where($cqScope)
@@ -728,11 +738,17 @@ class TransactionService
                             ->where($notBlocked)
                             ->where($cqScope)
                             ->noSerial()
+                            // Lấy hàng chưa ai giữ trước
+                            ->when(!$isLicenseLine, fn ($q) => $q->orderByRaw("CASE WHEN borrower IS NULL OR borrower = '' THEN 0 ELSE 1 END")->orderBy('id'))
                             ->limit($remainingQty)
                             ->pluck('id')
                             ->toArray();
 
                         if (!empty($noSkuItems)) {
+                            // Trừ / bù suất giữ như khi quét S/N (Sales có thể đang giữ máy có S/N cùng model)
+                            if (!$isLicenseLine) {
+                                $this->rebalanceRunrateHoldsForScannedItems($noSkuItems, $transaction, $saleItem ? (bool) $saleItem->is_from_stock : false);
+                            }
                             ProductItem::whereIn('id', $noSkuItems)->update([
                                 'status' => ProductItem::STATUS_SOLD,
                                 'export_id' => $transaction->id,
@@ -740,6 +756,12 @@ class TransactionService
                             ]);
                             $remainingQty -= count($noSkuItems);
                         }
+                    }
+
+                    // Đã khai đủ nhưng hàng không S/N còn lại đang khoá cho đơn khác / PO chưa liên kết đơn
+                    if ($remainingQty > 0 && !$isLicenseLine && $declaration['required']) {
+                        $productCode = $item->product?->code ?? "ID {$item->product_id}";
+                        throw new Exception("Sản phẩm {$productCode}: thiếu {$remainingQty} hàng không S/N được phép xuất cho đơn này (phần còn lại đã đặt riêng cho đơn khác hoặc thuộc PO chưa liên kết đơn).");
                     }
 
                     if ($remainingQty > 0) {
