@@ -192,11 +192,13 @@
                     @endif
                 @endcan
 
-                <a href="{{ route('suppliers.po-config', $purchaseOrder->supplier_id) }}"
-                    class="p-2 bg-white text-gray-500 border border-gray-300 rounded-lg hover:bg-gray-50 transition-all duration-200 shadow-xs"
-                    title="Cài đặt biểu mẫu PO">
-                    <i class="fas fa-cog text-sm"></i>
-                </a>
+                @if($purchaseOrder->supplier && auth()->user()->can('update', $purchaseOrder->supplier))
+                    <a href="{{ route('suppliers.po-config', ['supplier' => $purchaseOrder->supplier_id, 'po' => $purchaseOrder->id]) }}"
+                        class="px-3 py-2 bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 text-xs font-bold transition-all duration-200 flex items-center shadow-xs"
+                        title="Sửa chữ, điều khoản, thông tin trên mẫu PO của {{ $purchaseOrder->supplier->name }}">
+                        <i class="fas fa-pen mr-1 text-gray-400"></i> Chỉnh mẫu PO
+                    </a>
+                @endif
 
                 <!-- 3. Dropdown Thao tác nguy hiểm / Khác -->
                 @php

@@ -3,8 +3,7 @@
 namespace App\Exports;
 
 use App\Models\PurchaseOrder;
-use App\Models\PoCompanyConfig;
-use App\Models\SupplierPoConfig;
+use App\Services\PoTemplate;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\FromView;
@@ -18,11 +17,15 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle, WithColumnWidths, WithDrawings
 {
     protected PurchaseOrder $po;
+    protected PoTemplate $template;
 
-    public function __construct(PurchaseOrder $po)
+    public function __construct(PurchaseOrder $po, ?PoTemplate $template = null)
     {
         $this->po = $po;
-        $this->po->load(['supplier', 'items.product', 'items.saleOrderRequestItem.saleItem', 'currency']);
+        if ($po->exists) {
+            $this->po->load(['supplier', 'items.product', 'items.saleOrderRequestItem.saleItem', 'currency']);
+        }
+        $this->template = ($template ?? PoTemplate::for($po->supplier, 'sale_contract'))->withOrder($po);
     }
 
     public function title(): string
@@ -33,19 +36,7 @@ class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle
 
     public function view(): View
     {
-        $company = PoCompanyConfig::getConfig();
-        $config = $this->po->supplier->poConfig ?: new SupplierPoConfig([
-            'template_type' => 'sale_contract',
-            'seller_name' => $this->po->supplier->name,
-            'port_loading' => 'TAIWAN/ USA',
-            'port_discharge' => 'HOCHIMINH CITY, VIETNAM',
-        ]);
-
-        return view('reports.vouchers.po-sale-contract', [
-            'po' => $this->po,
-            'company' => $company,
-            'config' => $config,
-        ]);
+        return view('reports.vouchers.po-sale-contract', ['po' => $this->po, 't' => $this->template]);
     }
 
     public function columnWidths(): array
@@ -64,16 +55,8 @@ class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle
     public function drawings()
     {
         $drawings = [];
-        $company = PoCompanyConfig::getConfig();
-        
-        $bannerPath = null;
-        if ($company->header_banner_path && file_exists(public_path($company->header_banner_path))) {
-            $bannerPath = $company->header_banner_path;
-        } elseif (file_exists(public_path('images/default-banner.png'))) {
-            $bannerPath = 'images/default-banner.png';
-        } elseif (file_exists(public_path('uploads/po-logos/default-banner.png'))) {
-            $bannerPath = 'uploads/po-logos/default-banner.png';
-        }
+        $company = $this->template->company;
+        $bannerPath = $this->template->bannerPath();
 
         if ($bannerPath) {
             // Full-width banner image spanning all header rows
@@ -81,7 +64,11 @@ class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle
             $drawing->setName('Header Banner');
             $drawing->setDescription('Company Header Banner');
             $drawing->setPath(public_path($bannerPath));
-            $drawing->setHeight(115);
+            // Vừa phần đầu trang: 6 dòng cao 20pt, bề ngang các cột A-G
+            $drawing->setHeight(150);
+            if ($drawing->getWidth() > 1060) {
+                $drawing->setWidth(1060);
+            }
             $drawing->setCoordinates('A1');
             $drawing->setOffsetX(2);
             $drawing->setOffsetY(2);
@@ -135,6 +122,11 @@ class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle
         $grandTotalRow = $lastItemRow + 1;
         $sayInWordsRow = $lastItemRow + 2;
 
+        // Vị trí các điều khoản và chữ ký, theo số dòng của mẫu PO
+        $firstTermRow = $lastItemRow + 4;
+        $termLines = $this->template->noteLines();
+        $signatureRow = $firstTermRow + count($termLines) + 1;
+
         // Apply row heights globally for active rows
         $lastRow = $sayInWordsRow + 60;
         for ($r = 1; $r <= $lastRow; $r++) {
@@ -155,7 +147,7 @@ class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle
                 $sheet->getRowDimension($r)->setRowHeight(-1);
             } elseif ($r >= $lastItemRow + 4) {
                 // Terms, spacer, and signatures: auto height (excluding signature spacer)
-                if ($r == $lastItemRow + 16) {
+                if ($r == $signatureRow + 2) {
                     $sheet->getRowDimension($r)->setRowHeight(50);
                 } else {
                     $sheet->getRowDimension($r)->setRowHeight(-1);
@@ -163,6 +155,14 @@ class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle
             } else {
                 $sheet->getRowDimension($r)->setRowHeight(17.5);
             }
+        }
+
+        // Ô gộp thì Excel không tự giãn dòng: tính chiều cao theo độ dài nội dung
+        for ($r = 11; $r <= 28; $r++) {
+            $sheet->getRowDimension($r)->setRowHeight(max(
+                PoTemplate::rowHeight((string) $sheet->getCell('A' . $r)->getValue(), $r === 28 ? 153 : 98),
+                PoTemplate::rowHeight((string) $sheet->getCell('E' . $r)->getValue(), 55)
+            ));
         }
 
         // Taller row heights for static header
@@ -196,12 +196,12 @@ class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle
         ];
 
         // Apply outline border to Buyer and Seller boxes
-        $sheet->getStyle('A11:D20')->applyFromArray($outlineBorder); // THE BUYER
-        $sheet->getStyle('E11:G20')->applyFromArray($outlineBorder); // THE SELLER
-        $sheet->getStyle('A21:D24')->applyFromArray($outlineBorder); // SHIP TO
-        $sheet->getStyle('E21:G24')->applyFromArray($outlineBorder); // INVOICE TO
-        $sheet->getStyle('A25:D25')->applyFromArray($outlineBorder); // Port of loading
-        $sheet->getStyle('E25:G25')->applyFromArray($outlineBorder); // Port of discharge
+        $sheet->getStyle('A11:D21')->applyFromArray($outlineBorder); // THE BUYER
+        $sheet->getStyle('E11:G21')->applyFromArray($outlineBorder); // THE SELLER
+        $sheet->getStyle('A22:D25')->applyFromArray($outlineBorder); // SHIP TO
+        $sheet->getStyle('E22:G25')->applyFromArray($outlineBorder); // INVOICE TO
+        $sheet->getStyle('A26:D26')->applyFromArray($outlineBorder); // Port of loading
+        $sheet->getStyle('E26:G26')->applyFromArray($outlineBorder); // Port of discharge
 
         // Apply RichText parsing to Card Details (rows 11 to 26)
         for ($r = 11; $r <= 26; $r++) {
@@ -234,57 +234,40 @@ class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle
         $sheet->getStyle('E9')->getFont()->setBold(true);
         $sheet->getStyle('E9')->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_RIGHT);
 
-        // Parse Signatures styling (rows lastItemRow+14 to lastItemRow+17)
-        $sheet->getStyle('A' . ($lastItemRow + 14) . ':G' . ($lastItemRow + 17))->getFont()->setBold(true);
-        $sheet->getStyle('A' . ($lastItemRow + 14) . ':G' . ($lastItemRow + 17))->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+        // Parse Signatures styling 
+        $sheet->getStyle('A' . ($signatureRow) . ':G' . ($signatureRow + 3))->getFont()->setBold(true);
+        $sheet->getStyle('A' . ($signatureRow) . ':G' . ($signatureRow + 3))->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
 
-        // Apply RichText parsing to Terms 1-10 (underline only the title, regular text)
-        for ($r = $lastItemRow + 5; $r <= $lastItemRow + 12; $r++) {
-            $this->makeTermRichTextCell($sheet, 'A' . $r);
-            $this->makeTermRichTextCell($sheet, 'E' . $r);
+        // Điều khoản: chỉ gạch chân tên, chiều cao theo độ dài nội dung
+        foreach ($termLines as $i => $line) {
+            $r = $firstTermRow + $i;
+            $height = 17.5;
+            foreach ($line as $j => $note) {
+                if ($note['type'] === 'term') {
+                    $this->makeTermCell($sheet, ($j === 0 ? 'A' : 'E') . $r, $note);
+                }
+                $width = count($line) === 1 ? 153 : ($j === 0 ? 98 : 55);
+                $height = max($height, PoTemplate::rowHeight($note['label'] . $note['value'], $width));
+            }
+            $sheet->getRowDimension($r)->setRowHeight($height);
         }
 
         return [];
     }
 
-    private function makeTermRichTextCell(Worksheet $sheet, string $cellCoordinate)
+    private function makeTermCell(Worksheet $sheet, string $cellCoordinate, array $note): void
     {
-        $cell = $sheet->getCell($cellCoordinate);
-        $text = $cell->getValue();
-        if ($text instanceof RichText) {
-            $text = $text->getPlainText();
+        $richText = new RichText();
+        $add = fn (string $text, bool $underline = false) => $richText->createTextRun($text)
+            ->getFont()->setName('Arial')->setSize(9)->setBold(false)->setUnderline($underline);
+
+        $add($note['no'] . '. ');
+        if ($note['label'] !== '') {
+            $add($note['label'], true);
         }
-        
-        if (is_string($text) && preg_match('/^(\d+)\.\s*([^:]+):(.*)$/s', $text, $matches)) {
-            $number = $matches[1] . '. ';
-            $title = $matches[2];
-            $suffix = ':' . $matches[3];
-            
-            $richText = new RichText();
-            
-            // Run 1: Number (e.g. "1. ") - Regular
-            $run1 = $richText->createTextRun($number);
-            $run1->getFont()->setBold(false);
-            $run1->getFont()->setUnderline(false);
-            $run1->getFont()->setName('Arial');
-            $run1->getFont()->setSize(9);
-            
-            // Run 2: Title (e.g. "Prices") - Underlined
-            $run2 = $richText->createTextRun($title);
-            $run2->getFont()->setBold(false);
-            $run2->getFont()->setUnderline(true);
-            $run2->getFont()->setName('Arial');
-            $run2->getFont()->setSize(9);
-            
-            // Run 3: Suffix (e.g. ": in US Dollars, FOB, USA.") - Regular
-            $run3 = $richText->createTextRun($suffix);
-            $run3->getFont()->setBold(false);
-            $run3->getFont()->setUnderline(false);
-            $run3->getFont()->setName('Arial');
-            $run3->getFont()->setSize(9);
-            
-            $cell->setValue($richText);
-        }
+        $add(($note['label'] !== '' ? ': ' : '') . $note['value']);
+
+        $sheet->getCell($cellCoordinate)->setValue($richText);
     }
 
     private function makeRichTextColonCell(Worksheet $sheet, string $cellCoordinate, bool $underlinePrefix = false, bool $boldSuffix = false, bool $boldPrefix = true, bool $underlineSuffix = false)

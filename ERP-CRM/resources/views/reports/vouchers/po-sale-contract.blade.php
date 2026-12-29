@@ -4,19 +4,21 @@
     <meta charset="UTF-8">
     @if(isset($isPreview) && $isPreview)
         <title>Sale Contract - {{ $po->code }}</title>
+        <style>
+            body { margin: 24px; }
+            table { border-collapse: collapse; width: 1060px; }
+            td, th { padding: 3px 4px; }
+        </style>
+    @endif
+    @if($isEditor ?? false)
+        @include('suppliers.partials.po-editor-style')
     @endif
 </head>
 <body style="font-family: Arial; font-size: 9pt;">
 @php
+    $company = $t->company;
     $currentRow = 1;
-    $bannerPath = null;
-    if ($company->header_banner_path && file_exists(public_path($company->header_banner_path))) {
-        $bannerPath = $company->header_banner_path;
-    } elseif (file_exists(public_path('images/default-banner.png'))) {
-        $bannerPath = 'images/default-banner.png';
-    } elseif (file_exists(public_path('uploads/po-logos/default-banner.png'))) {
-        $bannerPath = 'uploads/po-logos/default-banner.png';
-    }
+    $bannerPath = $t->bannerPath();
 @endphp
 
 <table style="font-family: Arial; font-size: 9pt;">
@@ -25,8 +27,8 @@
         {{-- Banner image mode: single image spans full header --}}
         <tr>
             @if(isset($isPreview) && $isPreview)
-                <td colspan="7" rowspan="6" style="text-align: center; vertical-align: middle; padding: 0;">
-                    <img src="{{ asset($bannerPath) }}" style="max-height: 120px; max-width: 100%; height: auto; object-fit: contain;">
+                <td colspan="7" style="text-align: center; vertical-align: middle; padding: 0;">
+                    <img class="po-banner" src="{{ asset($bannerPath) }}" style="max-height: 150px; max-width: 100%; height: auto; object-fit: contain;">
                 </td>
             @else
                 {{-- Excel mode: empty cells; Drawing overlay will be applied by the Export class --}}
@@ -34,7 +36,7 @@
             @endif
         </tr>
         @if(isset($isPreview) && $isPreview)
-            {{-- Rows already spanned by rowspan="6" in preview --}}
+            {{-- Xem trước: ảnh nằm gọn trong một dòng --}}
         @else
             <tr><td colspan="7" style="height: 20px;"></td></tr>
             @php $currentRow++; @endphp
@@ -63,7 +65,7 @@
                 <td></td>
             @endif
             <td colspan="4" style="font-weight: bold; font-size: 14pt; color: #153E7E; font-family: Arial; text-align: left;">
-                {{ $company->company_full_name ?: 'TECH HORIZON CORP' }}
+                {{ $t->companyValue('company_full_name') ?: 'TECH HORIZON CORP' }}
             </td>
         </tr>
         @php $currentRow++; @endphp
@@ -84,7 +86,7 @@
                 <td></td>
                 <td></td>
             @endif
-            <td colspan="4" style="font-size: 8pt; font-family: Arial; text-align: left;">{{ $company->hcmc_address }}</td>
+            <td colspan="4" style="font-size: 8pt; font-family: Arial; text-align: left;">{!! $t->company('hcmc_address') !!}</td>
         </tr>
         @php $currentRow++; @endphp
 
@@ -104,7 +106,7 @@
                 <td></td>
                 <td></td>
             @endif
-            <td colspan="4" style="font-size: 8pt; font-family: Arial; text-align: left;">{{ $company->hanoi_address }}</td>
+            <td colspan="4" style="font-size: 8pt; font-family: Arial; text-align: left;">{!! $t->company('hanoi_address') !!}</td>
         </tr>
         @php $currentRow++; @endphp
 
@@ -114,7 +116,7 @@
                 <td></td>
                 <td></td>
             @endif
-            <td colspan="4" style="font-size: 8pt; font-family: Arial; text-align: left;">Website: {{ $company->website }} | Email: {{ $company->email }} | Tel: {{ $company->phone }}</td>
+            <td colspan="4" style="font-size: 8pt; font-family: Arial; text-align: left;">{!! $t->text('lbl_website', 'Website') !!}: {!! $t->company('website') !!} | Email: {!! $t->company('email') !!} | Tel: {!! $t->company('phone') !!}</td>
         </tr>
         @php $currentRow++; @endphp
     @endif
@@ -128,7 +130,7 @@
     {{-- Title: SALE CONTRACT --}}
     <tr>
         <td colspan="7" style="text-align: center; font-weight: bold; font-size: 16pt; font-family: 'Times New Roman'; height: 35px; vertical-align: middle;">
-            SALE CONTRACT
+            {!! $t->text('title', "SALE CONTRACT") !!}
         </td>
     </tr>
     @php $currentRow++; @endphp
@@ -148,71 +150,71 @@
 
     {{-- Cards: THE BUYER & THE SELLER --}}
     <tr>
-        <td colspan="4" style="font-weight: bold; font-family: Arial; border-top: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">THE BUYER: {{ $company->buyer_name }}</td>
-        <td colspan="3" style="font-weight: bold; font-family: Arial; border-top: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">THE SELLER: {{ $config->seller_name }}</td>
+        <td colspan="4" style="font-weight: bold; font-family: Arial; border-top: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_buyer_name', 'THE BUYER') !!}: {!! $t->company('buyer_name') !!}</td>
+        <td colspan="3" style="font-weight: bold; font-family: Arial; border-top: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_name', 'THE SELLER') !!}: {!! $t->seller('seller_name') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Address: {{ $company->buyer_address_line1 }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Address: {{ $config->seller_address_line1 }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_buyer_address_line1', '-Address') !!}: {!! $t->company('buyer_address_line1') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_address_line1', '-Address') !!}: {!! $t->seller('seller_address_line1') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{{ $company->buyer_address_line2 }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{{ $config->seller_address_line2 }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->company('buyer_address_line2') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->seller('seller_address_line2') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Tel: {{ $company->buyer_tel }} Fax: {{ $company->buyer_fax }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Tel: {{ $config->seller_tel }} Fax: {{ $config->seller_fax }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_buyer_tel', '-Tel') !!}: {!! $t->company('buyer_tel') !!} Fax: {!! $t->company('buyer_fax') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_tel', '-Tel') !!}: {!! $t->seller('seller_tel') !!} Fax: {!! $t->seller('seller_fax') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Contact: {{ $company->buyer_contact }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Contact: {{ $config->seller_contact }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_buyer_contact', '-Contact') !!}: {!! $t->company('buyer_contact') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_contact', '-Contact') !!}: {!! $t->seller('seller_contact') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Bank Account: USD: {{ $company->buyer_bank_account }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Beneficiary: {{ $config->seller_beneficiary }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_buyer_bank_account', '-Bank Account') !!}: USD: {!! $t->company('buyer_bank_account') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_beneficiary', '-Beneficiary') !!}: {!! $t->seller('seller_beneficiary') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Bank name: {{ $company->buyer_bank_name }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Address: {{ $config->seller_beneficiary_address }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_buyer_bank_name', '-Bank name') !!}: {!! $t->company('buyer_bank_name') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_beneficiary_address', '-Address') !!}: {!! $t->seller('seller_beneficiary_address') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Bank Address: {{ $company->buyer_bank_address_line1 }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Bank: {{ $config->seller_bank_name }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_buyer_bank_address_line1', '-Bank Address') !!}: {!! $t->company('buyer_bank_address_line1') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_bank_name', '-Bank') !!}: {!! $t->seller('seller_bank_name') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{{ $company->buyer_bank_address_line2 }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Bank account: {{ $config->seller_bank_account }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->company('buyer_bank_address_line2') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_bank_account', '-Bank account') !!}: {!! $t->seller('seller_bank_account') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Swift code: {{ $company->buyer_swift_code }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Bank address: {{ $config->seller_bank_address_line1 }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_buyer_swift_code', '-Swift code') !!}: {!! $t->company('buyer_swift_code') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_seller_bank_address_line1', '-Bank address') !!}: {!! $t->seller('seller_bank_address_line1') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
         <td colspan="4" style="font-family: Arial; border-bottom: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;"></td>
         <td colspan="3" style="font-family: Arial; border-bottom: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">
-            -BANK SWIFT CODE: {{ $config->seller_swift_code }}
-            @if($config->seller_bank_address_line2)
-                <br>{!! $config->seller_bank_address_line2 !!}
+            {!! $t->text('lbl_seller_swift_code', '-BANK SWIFT CODE') !!}: {!! $t->seller('seller_swift_code') !!}
+            @if($t->editing || $t->sellerValue('seller_bank_address_line2') !== '')
+                <br>{!! $t->seller('seller_bank_address_line2') !!}
             @endif
         </td>
     </tr>
@@ -220,32 +222,32 @@
 
     {{-- Cards: SHIP TO & INVOICE TO --}}
     <tr>
-        <td colspan="4" style="font-weight: bold; font-family: Arial; border-top: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">SHIP TO: {{ $company->ship_to_name }}</td>
-        <td colspan="3" style="font-weight: bold; font-family: Arial; border-top: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">INVOICE TO: {{ $company->invoice_to_name }}</td>
+        <td colspan="4" style="font-weight: bold; font-family: Arial; border-top: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_ship_to_name', 'SHIP TO') !!}: {!! $t->company('ship_to_name') !!}</td>
+        <td colspan="3" style="font-weight: bold; font-family: Arial; border-top: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_invoice_to_name', 'INVOICE TO') !!}: {!! $t->company('invoice_to_name') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Address: {{ $company->ship_to_address_line1 }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Address: {{ $company->invoice_to_address_line1 }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_ship_to_address_line1', '-Address') !!}: {!! $t->company('ship_to_address_line1') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_invoice_to_address_line1', '-Address') !!}: {!! $t->company('invoice_to_address_line1') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{{ $company->ship_to_address_line2 }}</td>
-        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{{ $company->invoice_to_address_line2 }}</td>
+        <td colspan="4" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->company('ship_to_address_line2') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->company('invoice_to_address_line2') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-family: Arial; border-bottom: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Attn: {{ $company->ship_to_attn }}</td>
-        <td colspan="3" style="font-family: Arial; border-bottom: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">-Attn: {{ $company->invoice_to_attn }}</td>
+        <td colspan="4" style="font-family: Arial; border-bottom: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_ship_to_attn', '-Attn') !!}: {!! $t->company('ship_to_attn') !!}</td>
+        <td colspan="3" style="font-family: Arial; border-bottom: 1px solid #000000; border-left: 1px solid #000000; border-right: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_invoice_to_attn', '-Attn') !!}: {!! $t->company('invoice_to_attn') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-weight: bold; font-family: Arial; border: 1px solid #000000; vertical-align: middle;">Port of loading: {{ $config->port_loading }}</td>
-        <td colspan="3" style="font-weight: bold; font-family: Arial; border: 1px solid #000000; vertical-align: middle;">Port of discharge: {{ $config->port_discharge }}</td>
+        <td colspan="4" style="font-weight: bold; font-family: Arial; border: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_port_loading', 'Port of loading') !!}: {!! $t->seller('port_loading') !!}</td>
+        <td colspan="3" style="font-weight: bold; font-family: Arial; border: 1px solid #000000; vertical-align: middle;">{!! $t->text('lbl_port_discharge', 'Port of discharge') !!}: {!! $t->seller('port_discharge') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
@@ -254,14 +256,14 @@
 
     <tr>
         <td colspan="7" style="font-family: Arial; font-size: 9.5pt; vertical-align: middle;">
-            It's mutually agreed on that the Buyer wishes to buy and the Seller agrees to sell the following commodities under the terms and conditions hereunder stipulated:
+            {!! $t->text('intro', "It's mutually agreed on that the Buyer wishes to buy and the Seller agrees to sell the following commodities under the terms and conditions hereunder stipulated:") !!}
         </td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
         <td colspan="7" style="font-weight: bold; text-decoration: underline; font-family: Arial; vertical-align: middle; text-align: left;">
-            Equipment description, Part number, Quantity, Prices:
+            {!! $t->text('items_title', "Equipment description, Part number, Quantity, Prices:") !!}
         </td>
     </tr>
     @php $currentRow++; @endphp
@@ -279,13 +281,13 @@
     @endphp
     {{-- Items Table Header --}}
     <tr>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">ITEM</th>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Goods Description</th>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Model/Part</th>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Project ID</th>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Unit Price<br>({{ $moneyUnit }})</th>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">QTY</th>
-        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">Total Net Price<br>({{ $moneyUnit }})</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">{!! $t->text('col_1', 'ITEM') !!}</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">{!! $t->text('col_2', 'Goods Description') !!}</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">{!! $t->text('col_3', 'Model/Part') !!}</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">{!! $t->text('col_4', 'Project ID') !!}</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">{!! $t->text('col_5', 'Unit Price') !!}<br>({{ $moneyUnit }})</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">{!! $t->text('col_6', 'QTY') !!}</th>
+        <th style="font-weight: bold; text-align: center; vertical-align: middle; border: 1px solid #000000; font-family: Arial;">{!! $t->text('col_7', 'Total Net Price') !!}<br>({{ $moneyUnit }})</th>
     </tr>
     @php $currentRow++; @endphp
 
@@ -322,7 +324,7 @@
 
     {{-- Grand Total --}}
     <tr>
-        <td colspan="6" style="text-align: right; font-weight: bold; border: 1px solid #000000; font-family: Arial; vertical-align: middle;">TOTAL (EX-WORKS) ({{ $moneyUnit }}):</td>
+        <td colspan="6" style="text-align: right; font-weight: bold; border: 1px solid #000000; font-family: Arial; vertical-align: middle;">{!! $t->text('grand_total', 'TOTAL (EX-WORKS)') !!} ({{ $moneyUnit }}):</td>
         <td style="text-align: right; font-weight: bold; border: 1px solid #000000; background-color: #FFF2CC; font-family: Arial; vertical-align: middle;">
             @if(isset($isPreview) && $isPreview)
                 {{ number_format($po->items->sum(function($item) { return $item->unit_price * $item->quantity; }), $moneyDecimals, '.', ',') }}
@@ -344,67 +346,28 @@
     <tr><td colspan="7"></td></tr>
     @php $currentRow++; @endphp
 
-    {{-- Terms --}}
-    <tr>
-        <td colspan="7" style="font-family: Arial; vertical-align: middle;">-All above-prices are in accordance with INCOTERMS 2000.</td>
-    </tr>
-    @php $currentRow++; @endphp
-
-    <tr>
-        <td colspan="7" style="font-family: Arial; vertical-align: middle;">1. <u>Prices</u>: in US Dollars, FOB, USA.</td>
-    </tr>
-    @php $currentRow++; @endphp
-
-    <tr>
-        <td colspan="4" style="font-family: Arial; vertical-align: middle;">2. <u>Delivery time</u>: ASAP</td>
-        <td colspan="3" style="font-family: Arial; vertical-align: middle;">3. <u>Payment term</u>: by T/T, NET 30 DAYS.</td>
-    </tr>
-    @php $currentRow++; @endphp
-
-    <tr>
-        <td colspan="4" style="font-family: Arial; vertical-align: middle;">4. <u>Warranty time</u>: in accordance with manufacturer's standard.</td>
-        <td colspan="3" style="font-family: Arial; vertical-align: middle;">5. <u>Partial Shipment</u>: Allowed</td>
-    </tr>
-    @php $currentRow++; @endphp
-
-    <tr>
-        <td colspan="7" style="font-family: Arial; vertical-align: middle;">6. <u>Documents required</u>: Invoice, Packing list, CO ( third-party's documents is acceptable ).</td>
-    </tr>
-    @php $currentRow++; @endphp
-
-    <tr>
-        <td colspan="7" style="font-family: Arial; vertical-align: middle;">7. <u>Forwarder</u>: AOF CARGO LOGISTICS CO.,LTD.</td>
-    </tr>
-    @php $currentRow++; @endphp
-
-    <tr>
-        <td colspan="7" style="font-family: Arial; vertical-align: middle;">8. <u>Force Majeure</u>: Seller is not liable for any penalty of delay delivery of all or any of this contract caused by any contingency beyond its control or beyond the control of, or covered by its contract to furnish this commodity. Such contingencies shall include, but not limited to governmental or other restraints affecting shipment or credit, strikes, lockouts, floods, droughts, short or reduced supply of fuel or raw materials declared or undeclared wars revolutions, fires cyclones or hurricanes, epidemics or any other acts of good or force majeure.</td>
-    </tr>
-    @php $currentRow++; @endphp
-
-    <tr>
-        <td colspan="7" style="font-family: Arial; vertical-align: middle;">9. <u>Arbitration</u>: In case of disputes and it contracting parties can not reach an amicable settlement of the claim within 30 days from its occurrence the case will be transferred to the arbitration chamber of Hochiminh City Chamber of Commerce for final settlement. A panel of 3 Arbitration will be formed, each party appointing one arbitrator and both shall appointing a third one as president of panel. The decision taken by the arbitration panel shall be final and binding.</td>
-    </tr>
-    @php $currentRow++; @endphp
-
-    <tr>
-        <td colspan="7" style="font-family: Arial; vertical-align: middle;">10. <u>Other terms</u>: Any amendment of the terms and conditions of this contract must be agreed by both sides in writing. This contract is made into 04 originals in English language. Each party keeps 02 originals.</td>
-    </tr>
-    @php $currentRow++; @endphp
+    {{-- Điều khoản: lấy từ mẫu PO (chỉnh trên giao diện), file Excel định dạng theo cùng danh sách này --}}
+    @foreach($t->noteLines() as $line)
+        <tr>
+            @foreach($line as $row)
+                <td colspan="{{ count($line) === 1 ? 7 : ($loop->first ? 4 : 3) }}" style="font-family: Arial; vertical-align: middle;">@if($row['type'] === 'term'){{ $row['no'] }}. @if($t->editing || $row['label'] !== '')<u>{!! $t->note($row, 'label') !!}</u>: @endif @endif{!! $t->note($row, 'value') !!}</td>
+            @endforeach
+        </tr>
+    @endforeach
 
     <tr><td colspan="7"></td></tr>
     @php $currentRow++; @endphp
 
     {{-- Signatures --}}
     <tr>
-        <td colspan="4" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">confirm by {{ $config->seller_name }}</td>
-        <td colspan="3" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">{{ $company->company_full_name }}</td>
+        <td colspan="4" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">{!! $t->text('confirmed_by', 'confirm by ' . $t->sellerValue('seller_name')) !!}</td>
+        <td colspan="3" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">{!! $t->company('company_full_name') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
     <tr>
-        <td colspan="4" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">Manager</td>
-        <td colspan="3" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">{{ $company->signer_title }}</td>
+        <td colspan="4" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">{!! $t->text('seller_signer_title', 'Manager') !!}</td>
+        <td colspan="3" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">{!! $t->company('signer_title') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 
@@ -414,7 +377,7 @@
 
     <tr>
         <td colspan="4"></td>
-        <td colspan="3" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">{{ $company->signer_name }}</td>
+        <td colspan="3" style="font-weight: bold; font-family: Arial; text-align: center; vertical-align: middle;">{!! $t->company('signer_name') !!}</td>
     </tr>
     @php $currentRow++; @endphp
 </table>

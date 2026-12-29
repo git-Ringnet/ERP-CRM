@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\PurchaseOrder;
+use App\Services\PoTemplate;
 use PhpOffice\PhpSpreadsheet\RichText\RichText;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\FromView;
@@ -13,40 +14,16 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class FortinetPurchaseOrderExport implements FromView, WithStyles, WithTitle, WithColumnWidths
 {
-    /**
-     * Form Fortinet dùng địa chỉ mới và người nhận hóa đơn khác cấu hình công ty chung.
-     * [trường => [giá trị cũ trong cấu hình chung, giá trị trên form Fortinet]]
-     */
-    private const COMPANY_OVERRIDES = [
-        'buyer_address_line2' => ['Binh Hung Commune, Binh Chanh Dist, Ho Chi Minh City, VietNam', 'Binh Hung Commune, Ho Chi Minh City 700000, VietNam'],
-        'buyer_bank_address_line2' => ['Binh Hung commune, Hochiminh city, Vietnam', 'Binh Hung commune, Hochiminh city 700000, Vietnam'],
-        'ship_to_address_line2' => ['Binh Hung Commune, Binh Chanh Dist, Ho Chi Minh City, VietNam', 'Binh Hung Commune, Ho Chi Minh City 700000, VietNam'],
-        'invoice_to_address_line2' => ['Binh Hung Commune, Binh Chanh Dist, Ho Chi Minh City, VietNam', 'Binh Hung Commune, Ho Chi Minh City 700000, VietNam'],
-        'invoice_to_attn' => ['Tax code: 0303746883', 'Mr. TRAN QUOC TRUNG - Mail: trung.tran@techhorizonvn.com'],
-    ];
-
     protected PurchaseOrder $po;
+    protected PoTemplate $template;
 
-    public function __construct(PurchaseOrder $po)
+    public function __construct(PurchaseOrder $po, ?PoTemplate $template = null)
     {
         $this->po = $po;
-        $this->po->load(['supplier', 'items.product', 'items.saleOrderRequestItem.saleItem', 'currency']);
-    }
-
-    /**
-     * Thông tin công ty hiển thị trên form Fortinet. Chỉ thay khi cấu hình chung còn giá trị cũ:
-     * PO Team đã sửa trong phần cài đặt thì dùng đúng giá trị đã sửa. Không ghi vào CSDL.
-     */
-    public static function fortinetCompany(\App\Models\PoCompanyConfig $company): \App\Models\PoCompanyConfig
-    {
-        $company = clone $company;
-        foreach (self::COMPANY_OVERRIDES as $field => [$old, $new]) {
-            if (trim((string) $company->{$field}) === $old) {
-                $company->{$field} = $new;
-            }
+        if ($po->exists) {
+            $this->po->load(['supplier', 'items.product', 'items.saleOrderRequestItem.saleItem', 'currency']);
         }
-
-        return $company;
+        $this->template = ($template ?? PoTemplate::for($po->supplier, 'fortinet'))->withOrder($po);
     }
 
     public function title(): string
@@ -57,32 +34,7 @@ class FortinetPurchaseOrderExport implements FromView, WithStyles, WithTitle, Wi
 
     public function view(): View
     {
-        $company = \App\Models\PoCompanyConfig::getConfig();
-        $config = $this->po->supplier->poConfig ?: new \App\Models\SupplierPoConfig([
-            'template_type' => 'fortinet',
-            'seller_name' => 'FORTINET INC',
-            'seller_address_line1' => 'US Headquarters, 909 Kifer Road, Sunnyvale, CA 94086 US',
-            'seller_address_line2' => '',
-            'seller_tel' => '(408) 486-4816',
-            'seller_fax' => '(408) 235-7737',
-            'seller_contact' => "ANSON HA - Order Coordinator",
-            'seller_beneficiary' => 'Fortinet Inc., 909 Kifer Road',
-            'seller_beneficiary_address' => 'Sunnyvale, CA 94086 United States',
-            'seller_bank_name' => 'WELLS FARGO BANK, N.A',
-            'seller_bank_account' => '4040006199',
-            'seller_bank_address_line1' => 'Santa Clara Valley RCBO, 420 Montgomery St,',
-            'seller_bank_address_line2' => 'San Francisco, CA 94104',
-            'seller_bank_aba' => '121000248',
-            'seller_swift_code' => 'WFBIUS6SSFO',
-            'port_loading' => 'TAIWAN/ USA',
-            'port_discharge' => 'HOCHIMINH CITY, VIETNAM',
-        ]);
-
-        return view('reports.vouchers.po-fortinet', [
-            'po' => $this->po,
-            'company' => $company,
-            'config' => $config,
-        ]);
+        return view('reports.vouchers.po-fortinet', ['po' => $this->po, 't' => $this->template]);
     }
 
     public function columnWidths(): array
@@ -151,15 +103,14 @@ class FortinetPurchaseOrderExport implements FromView, WithStyles, WithTitle, Wi
             $sheet->getRowDimension($r)->setRowHeight(17.5);
         }
 
-        // Vị trí các dòng ghi chú, khớp thứ tự trong view po-fortinet
+        // Vị trí các dòng ghi chú, theo số dòng của mẫu PO
         $grandTotalRow = $lastItemRow + 1;
         $sayInWordsRow = $lastItemRow + 2;
         $noteRow = $lastItemRow + 3;
-        $commercialFirstRow = $lastItemRow + 19;
-        $commercialLastRow = $lastItemRow + 23;
-        $forwarderRow = $lastItemRow + 29;
-        $signatureSpaceRow = $lastItemRow + 33;
-        $signerRow = $lastItemRow + 34;
+        $notes = $this->template->noteRows();
+        $lastNoteRow = $noteRow + count($notes);
+        $signatureSpaceRow = $lastNoteRow + 4;
+        $signerRow = $lastNoteRow + 5;
 
         // Explicitly set specific taller rows
         $sheet->getRowDimension(1)->setRowHeight(28);
@@ -169,8 +120,6 @@ class FortinetPurchaseOrderExport implements FromView, WithStyles, WithTitle, Wi
         }
         $sheet->getRowDimension($grandTotalRow)->setRowHeight(27);
         $sheet->getRowDimension($sayInWordsRow)->setRowHeight(26);
-        $sheet->getRowDimension($lastItemRow + 8)->setRowHeight(27); // Address của End-User
-        $sheet->getRowDimension($forwarderRow)->setRowHeight(106);
         $sheet->getRowDimension($signatureSpaceRow)->setRowHeight(50);
 
         // Thin border style definition
@@ -237,16 +186,33 @@ class FortinetPurchaseOrderExport implements FromView, WithStyles, WithTitle, Wi
         $sheet->getStyle('A' . $grandTotalRow . ':I' . $grandTotalRow)->getFont()->setBold(true);
         $sheet->getStyle('A' . $sayInWordsRow)->getFont()->setItalic(true);
 
-        // Commercial Terms: tên điều khoản in đậm
-        for ($r = $commercialFirstRow; $r <= $commercialLastRow; $r++) {
-            $this->makeRichTextColonCell($sheet, 'B' . $r, false, false, true, false);
+        // Ghi chú: định dạng theo kiểu dòng, chiều cao theo độ dài nội dung
+        foreach ($notes as $i => $note) {
+            $r = $noteRow + 1 + $i;
+            if ($note['type'] === 'term') {
+                $this->makeTermCell($sheet, 'B' . $r, $note['label'], $note['value']);
+                $height = PoTemplate::rowHeight($note['label'] . ' ' . $note['value'], 126.5);
+            } elseif ($note['type'] === 'block') {
+                $this->makeBlockCell($sheet, 'B' . $r, $note['value']);
+                $height = PoTemplate::rowHeight($note['value'], 126.5);
+            } elseif ($note['value'] === '') {
+                $height = PoTemplate::rowHeight($note['label'], $note['type'] === 'heading' ? 126.5 : 28.5);
+            } else {
+                $height = max(PoTemplate::rowHeight($note['label'], 28.5), PoTemplate::rowHeight($note['value'], 98));
+            }
+            $sheet->getRowDimension($r)->setRowHeight($height);
         }
 
-        // Forwarder: gộp một ô nhiều dòng, gạch chân tên từng mục
-        $this->makeForwarderCell($sheet, 'B' . $forwarderRow);
+        // Khối Buyer / Seller / Ship to / Invoice to: giãn dòng khi nội dung dài
+        for ($r = 4; $r <= 19; $r++) {
+            $sheet->getRowDimension($r)->setRowHeight(max(
+                PoTemplate::rowHeight((string) $sheet->getCell('A' . $r)->getValue(), 61),
+                PoTemplate::rowHeight((string) $sheet->getCell('E' . $r)->getValue(), 70.5)
+            ));
+        }
 
         // Phần giá trị của ghi chú căn trái
-        $sheet->getStyle('A' . $noteRow . ':I' . $forwarderRow)->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_LEFT);
+        $sheet->getStyle('A' . $noteRow . ':I' . $lastNoteRow)->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_LEFT);
 
         // Vùng in vừa một trang giấy theo chiều ngang
         $sheet->getPageSetup()
@@ -258,9 +224,19 @@ class FortinetPurchaseOrderExport implements FromView, WithStyles, WithTitle, Wi
         return [];
     }
 
-    private function makeForwarderCell(Worksheet $sheet, string $cellCoordinate): void
+    private function makeTermCell(Worksheet $sheet, string $cellCoordinate, string $label, string $value): void
     {
-        $lines = preg_split('/\R/', trim((string) $sheet->getCell($cellCoordinate)->getValue()));
+        $richText = new RichText();
+        $richText->createTextRun($label)->getFont()->setName('Arial')->setSize(9)->setBold(true);
+        $richText->createTextRun(' ' . $value)->getFont()->setName('Arial')->setSize(9);
+
+        $sheet->getCell($cellCoordinate)->setValue($richText);
+    }
+
+    /** Đoạn nhiều dòng (vd. Forwarder): gộp một ô, gạch chân tên từng mục */
+    private function makeBlockCell(Worksheet $sheet, string $cellCoordinate, string $text): void
+    {
+        $lines = explode("\n", $text);
         $richText = new RichText();
 
         foreach ($lines as $index => $line) {

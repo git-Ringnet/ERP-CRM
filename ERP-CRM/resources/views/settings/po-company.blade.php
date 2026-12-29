@@ -62,7 +62,7 @@
                             <input type="file"
                                    id="logo-input"
                                    name="header_logo"
-                                   accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/svg+xml"
+                                   accept="image/png,image/jpeg,image/gif"
                                    class="block w-full text-sm text-gray-600
                                           file:mr-3 file:py-1.5 file:px-4 file:rounded-lg file:border-0
                                           file:text-sm file:font-semibold file:bg-primary file:text-white
@@ -104,7 +104,7 @@
                             <input type="file"
                                    id="banner-input"
                                    name="header_banner"
-                                   accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/svg+xml"
+                                   accept="image/png,image/jpeg,image/gif"
                                    class="block w-full text-sm text-gray-600
                                           file:mr-3 file:py-1.5 file:px-4 file:rounded-lg file:border-0
                                           file:text-sm file:font-semibold file:bg-blue-600 file:text-white

@@ -2481,25 +2481,15 @@ class PurchaseOrderController extends Controller
         $this->authorize('viewPrices', $purchaseOrder);
 
         $purchaseOrder->load(['supplier.poConfig']);
-        $supplierName = $purchaseOrder->supplier->name ?? '';
-        $poConfig = $purchaseOrder->supplier->poConfig ?? null;
 
         $safeCode = str_replace(['/', '\\'], '-', $purchaseOrder->code);
         $filename = $safeCode . '-' . date('Y-m-d') . '.xlsx';
 
-        if ($poConfig) {
-            if ($poConfig->template_type === 'fortinet') {
-                return Excel::download(new FortinetPurchaseOrderExport($purchaseOrder), $filename);
-            } elseif ($poConfig->template_type === 'sale_contract') {
-                return Excel::download(new SaleContractPurchaseOrderExport($purchaseOrder), $filename);
-            }
-        }
+        $export = \App\Services\PoTemplate::typeFor($purchaseOrder->supplier) === 'fortinet'
+            ? new FortinetPurchaseOrderExport($purchaseOrder)
+            : new SaleContractPurchaseOrderExport($purchaseOrder);
 
-        if (stripos($supplierName, 'fortinet') !== false) {
-            return Excel::download(new FortinetPurchaseOrderExport($purchaseOrder), $filename);
-        }
-
-        return Excel::download(new SaleContractPurchaseOrderExport($purchaseOrder), $filename);
+        return Excel::download($export, $filename);
     }
 
     public function previewHtml(PurchaseOrder $purchaseOrder)
@@ -2508,60 +2498,13 @@ class PurchaseOrderController extends Controller
         $this->authorize('viewPrices', $purchaseOrder);
 
         $purchaseOrder->load(['supplier.poConfig', 'items.product', 'items.saleOrderRequestItem.saleItem', 'currency']);
-        $company = \App\Models\PoCompanyConfig::getConfig();
-        $poConfig = $purchaseOrder->supplier->poConfig ?? null;
+        $template = \App\Services\PoTemplate::for($purchaseOrder->supplier)->withOrder($purchaseOrder);
 
-        // Determine template type
-        $templateType = $poConfig->template_type ?? 'sale_contract';
-        
-        // Fallback for Fortinet supplier names
-        $supplierName = $purchaseOrder->supplier->name ?? '';
-        if (!$poConfig && stripos($supplierName, 'fortinet') !== false) {
-            $templateType = 'fortinet';
-        }
-
-        if ($templateType === 'fortinet') {
-            $config = $poConfig ?: new \App\Models\SupplierPoConfig([
-                'template_type' => 'fortinet',
-                'seller_name' => 'FORTINET INC',
-                'seller_address_line1' => 'US Headquarters, 909 Kifer Road, Sunnyvale, CA 94086 US',
-                'seller_address_line2' => '',
-                'seller_tel' => '(408) 486-4816',
-                'seller_fax' => '(408) 235-7737',
-                'seller_contact' => "ANSON HA - Order Coordinator",
-                'seller_beneficiary' => 'Fortinet Inc., 909 Kifer Road',
-                'seller_beneficiary_address' => 'Sunnyvale, CA 94086 United States',
-                'seller_bank_name' => 'WELLS FARGO BANK, N.A',
-                'seller_bank_account' => '4040006199',
-                'seller_bank_address_line1' => 'Santa Clara Valley RCBO, 420 Montgomery St,',
-                'seller_bank_address_line2' => 'San Francisco, CA 94104',
-                'seller_bank_aba' => '121000248',
-                'seller_swift_code' => 'WFBIUS6SSFO',
-                'port_loading' => 'TAIWAN/ USA',
-                'port_discharge' => 'HOCHIMINH CITY, VIETNAM',
-            ]);
-
-            return view('reports.vouchers.po-fortinet', [
-                'po' => $purchaseOrder,
-                'company' => $company,
-                'config' => $config,
-                'isPreview' => true,
-            ]);
-        } else {
-            $config = $poConfig ?: new \App\Models\SupplierPoConfig([
-                'template_type' => 'sale_contract',
-                'seller_name' => $purchaseOrder->supplier->name,
-                'port_loading' => 'TAIWAN/ USA',
-                'port_discharge' => 'HOCHIMINH CITY, VIETNAM',
-            ]);
-
-            return view('reports.vouchers.po-sale-contract', [
-                'po' => $purchaseOrder,
-                'company' => $company,
-                'config' => $config,
-                'isPreview' => true,
-            ]);
-        }
+        return view($template->type === 'fortinet' ? 'reports.vouchers.po-fortinet' : 'reports.vouchers.po-sale-contract', [
+            'po' => $purchaseOrder,
+            't' => $template,
+            'isPreview' => true,
+        ]);
     }
 
     public function generateCodeApi(Request $request)

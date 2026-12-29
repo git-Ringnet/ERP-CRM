@@ -80,6 +80,8 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('suppliers', SupplierController::class);
     Route::get('/suppliers/{supplier}/po-config', [SupplierController::class, 'poConfig'])->name('suppliers.po-config');
     Route::put('/suppliers/{supplier}/po-config', [SupplierController::class, 'updatePoConfig'])->name('suppliers.po-config.update');
+    Route::post('/suppliers/{supplier}/po-config/preview', [SupplierController::class, 'previewPoConfig'])->name('suppliers.po-config.preview');
+    Route::post('/suppliers/{supplier}/po-config/export', [SupplierController::class, 'exportPoConfig'])->name('suppliers.po-config.export');
     Route::resource('employees', EmployeeController::class);
     Route::resource('products', ProductController::class);
     Route::get('/products/{product}/items', [ProductController::class, 'items'])->name('products.items');

@@ -480,50 +480,145 @@ class SupplierController extends Controller
     }
 
     /**
-     * Show PO template configuration for a supplier.
+     * Trang chỉnh mẫu PO của nhà cung cấp: hiện nguyên mẫu, bấm vào chữ để sửa.
      */
-    public function poConfig($supplierId)
+    public function poConfig(Request $request, $supplierId)
     {
-        $supplier = \App\Models\Supplier::findOrFail($supplierId);
+        $supplier = \App\Models\Supplier::with('poConfig')->findOrFail($supplierId);
         $this->authorize('update', $supplier);
 
-        $config = $supplier->poConfig ?: new \App\Models\SupplierPoConfig();
+        $orders = auth()->user()->can('viewPrices', \App\Models\PurchaseOrder::class)
+            ? \App\Models\PurchaseOrder::where('supplier_id', $supplier->id)->has('items')->latest('id')->limit(50)->get()
+                ->filter(fn ($po) => auth()->user()->can('view', $po))->values()
+            : collect();
 
-        return view('suppliers.po-config', compact('supplier', 'config'));
+        // Mở từ trang chi tiết PO: xem trước bằng chính PO đó
+        $current = $this->findPreviewOrder($supplier, $request->integer('po'));
+        if ($current && !$orders->contains('id', $current->id)) {
+            $orders->prepend($current);
+        }
+
+        return view('suppliers.po-config', [
+            'supplier' => $supplier,
+            'type' => \App\Services\PoTemplate::typeFor($supplier),
+            'orders' => $orders,
+            'currentOrderId' => $current->id ?? $orders->first()?->id,
+        ]);
     }
 
     /**
-     * Update PO template configuration for a supplier.
+     * Mẫu PO ở chế độ chỉnh sửa, dựng theo nội dung đang chỉnh (chưa lưu).
+     */
+    public function previewPoConfig(Request $request, $supplierId)
+    {
+        $supplier = \App\Models\Supplier::with('poConfig')->findOrFail($supplierId);
+        $this->authorize('update', $supplier);
+        [$type, $content] = $this->poTemplateInput($request);
+
+        $po = $this->findPreviewOrder($supplier, $request->integer('po_id')) ?? \App\Services\PoTemplate::sampleOrder($supplier);
+        $template = \App\Services\PoTemplate::for($supplier, $type, $content, true)->withOrder($po);
+
+        return response()->json([
+            'html' => view($type === 'fortinet' ? 'reports.vouchers.po-fortinet' : 'reports.vouchers.po-sale-contract', [
+                'po' => $po, 't' => $template, 'isPreview' => true, 'isEditor' => true,
+            ])->render(),
+            'notes' => $template->notes(),
+        ]);
+    }
+
+    /**
+     * Tải file Excel theo nội dung đang chỉnh (chưa lưu) để kiểm tra trước.
+     */
+    public function exportPoConfig(Request $request, $supplierId)
+    {
+        $supplier = \App\Models\Supplier::with('poConfig')->findOrFail($supplierId);
+        $this->authorize('update', $supplier);
+        [$type, $content] = $this->poTemplateInput($request);
+
+        $po = $this->findPreviewOrder($supplier, $request->integer('po_id')) ?? \App\Services\PoTemplate::sampleOrder($supplier);
+        $template = \App\Services\PoTemplate::for($supplier, $type, $content);
+        $export = $type === 'fortinet'
+            ? new \App\Exports\FortinetPurchaseOrderExport($po, $template)
+            : new \App\Exports\SaleContractPurchaseOrderExport($po, $template);
+
+        return Excel::download($export, 'XEM-THU-' . str_replace(['/', '\\'], '-', $po->code) . '.xlsx');
+    }
+
+    /**
+     * Lưu mẫu PO của nhà cung cấp.
      */
     public function updatePoConfig(Request $request, $supplierId)
     {
-        $supplier = \App\Models\Supplier::findOrFail($supplierId);
+        $supplier = \App\Models\Supplier::with('poConfig')->findOrFail($supplierId);
         $this->authorize('update', $supplier);
+        [$type, $content] = $this->poTemplateInput($request);
 
-        $data = $request->validate([
-            'template_type' => 'required|in:fortinet,sale_contract',
-            'seller_name' => 'nullable|string|max:255',
-            'seller_address_line1' => 'nullable|string|max:255',
-            'seller_address_line2' => 'nullable|string|max:255',
-            'seller_tel' => 'nullable|string|max:255',
-            'seller_fax' => 'nullable|string|max:255',
-            'seller_contact' => 'nullable|string|max:1000',
-            'seller_beneficiary' => 'nullable|string|max:255',
-            'seller_beneficiary_address' => 'nullable|string|max:500',
-            'seller_bank_name' => 'nullable|string|max:255',
-            'seller_bank_account' => 'nullable|string|max:255',
-            'seller_bank_address_line1' => 'nullable|string|max:255',
-            'seller_bank_address_line2' => 'nullable|string|max:255',
-            'seller_bank_aba' => 'nullable|string|max:255',
-            'seller_swift_code' => 'nullable|string|max:255',
-            'port_loading' => 'nullable|string|max:255',
-            'port_discharge' => 'nullable|string|max:255',
-        ]);
+        \App\Services\PoTemplate::save($supplier, $type, $content);
 
-        $supplier->poConfig()->updateOrCreate(['supplier_id' => $supplier->id], $data);
+        $message = 'Xem trước và Xuất Excel PO của ' . $supplier->name . ' sẽ dùng mẫu này.';
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $message]);
+        }
 
-        // Redirect back to supplier show
-        return redirect()->route('suppliers.show', $supplier->id)->with('success', 'Cập nhật cấu hình biểu mẫu PO thành công!');
+        return redirect()->route('suppliers.po-config', $supplier->id)->with('success', 'Đã lưu mẫu PO. ' . $message);
+    }
+
+    private function findPreviewOrder(\App\Models\Supplier $supplier, int $poId): ?\App\Models\PurchaseOrder
+    {
+        $po = $poId ? \App\Models\PurchaseOrder::where('supplier_id', $supplier->id)->has('items')->find($poId) : null;
+
+        return $po && auth()->user()->can('view', $po) && auth()->user()->can('viewPrices', $po) ? $po : null;
+    }
+
+    /**
+     * @return array{0: string, 1: array|null} Loại mẫu và nội dung đang chỉnh (null: không gửi nội dung)
+     */
+    private function poTemplateInput(Request $request): array
+    {
+        $type = $request->validate([
+            'template_type' => ['required', \Illuminate\Validation\Rule::in(array_keys(\App\Services\PoTemplate::TYPES))],
+            'payload' => ['nullable', 'json'],
+        ])['template_type'];
+
+        if (!$request->filled('payload')) {
+            return [$type, null];
+        }
+
+        // Dấu "=" ở đầu ô sẽ bị Excel hiểu là công thức
+        $text = fn (int $max) => ['nullable', 'string', 'max:' . $max, 'not_regex:/^\s*=/'];
+        $content = \Illuminate\Support\Facades\Validator::make((array) json_decode($request->input('payload'), true), [
+            'seller' => ['nullable', 'array:' . implode(',', \App\Services\PoTemplate::SELLER_FIELDS)],
+            'seller.*' => $text(255),
+            'texts' => ['nullable', 'array', 'max:150'],
+            'texts.*' => $text(1000),
+            'notes' => ['nullable', 'array', 'max:80'],
+            'notes.*.type' => ['required', \Illuminate\Validation\Rule::in(array_keys(\App\Services\PoTemplate::NOTE_TYPES[$type]))],
+            'notes.*.label' => $text(255),
+            'notes.*.value' => $text(3000),
+            'notes.*.half' => ['nullable', 'boolean'],
+        ], [
+            'not_regex' => 'Nội dung không được bắt đầu bằng dấu "=" (Excel hiểu là công thức).',
+            'seller.*.max' => 'Mỗi ô thông tin người bán tối đa 255 ký tự.',
+            'texts.*.max' => 'Mỗi ô chữ tối đa 1000 ký tự.',
+            'notes.max' => 'Phần ghi chú tối đa 80 dòng.',
+            'notes.*.label.max' => 'Tên dòng ghi chú tối đa 255 ký tự.',
+            'notes.*.value.max' => 'Nội dung mỗi dòng ghi chú tối đa 3000 ký tự.',
+        ])->validate();
+
+        $result = [
+            'seller' => array_map('strval', $content['seller'] ?? []),
+            'texts' => array_map('strval', array_filter($content['texts'] ?? [], fn ($key) => preg_match('/^[a-z0-9_.]{1,60}$/', (string) $key), ARRAY_FILTER_USE_KEY)),
+        ];
+        if (isset($content['notes'])) {
+            $result['notes'] = array_map(fn ($row) => [
+                'type' => $row['type'],
+                'label' => (string) ($row['label'] ?? ''),
+                'value' => (string) ($row['value'] ?? ''),
+                'half' => (bool) ($row['half'] ?? false),
+            ], array_values($content['notes']));
+        }
+
+        return [$type, $result];
     }
 
     /**
@@ -574,11 +669,16 @@ class SupplierController extends Controller
             'website' => 'nullable|string|max:255',
             'email' => 'nullable|string|max:255',
             'phone' => 'nullable|string|max:255',
-            'header_logo' => 'nullable|image|max:2048',
-            'header_banner' => 'nullable|image|max:4096',
+            'header_logo' => 'nullable|mimes:png,jpg,jpeg,gif|max:2048',
+            'header_banner' => 'nullable|mimes:png,jpg,jpeg,gif|max:4096',
             
             'signer_name' => 'nullable|string|max:255',
             'signer_title' => 'nullable|string|max:255',
+        ], [
+            'mimes' => 'Ảnh phải là PNG, JPG hoặc GIF (file Excel không nhận định dạng khác).',
+            'header_logo.max' => 'Logo tối đa 2MB.',
+            'header_banner.max' => 'Ảnh đầu trang tối đa 4MB.',
+            'uploaded' => 'Không tải được ảnh lên, có thể file quá lớn.',
         ]);
 
         if ($request->hasFile('header_logo') && $request->file('header_logo')->isValid()) {
@@ -609,6 +709,10 @@ class SupplierController extends Controller
 
         $config = \App\Models\PoCompanyConfig::getConfig();
         $config->update($data);
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'Cập nhật cấu hình công ty PO thành công!']);
+        }
 
         return back()->with('success', 'Cập nhật cấu hình công ty PO thành công!');
     }

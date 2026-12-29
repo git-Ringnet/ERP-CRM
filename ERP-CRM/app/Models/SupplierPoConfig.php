@@ -31,6 +31,11 @@ class SupplierPoConfig extends Model
         'seller_swift_code',
         'port_loading',
         'port_discharge',
+        'template_texts',
+    ];
+
+    protected $casts = [
+        'template_texts' => 'array',
     ];
 
     public function supplier(): BelongsTo
