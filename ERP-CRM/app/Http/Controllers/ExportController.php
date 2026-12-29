@@ -269,6 +269,7 @@ class ExportController extends Controller
                 'total' => $item->total,
                 'comments' => $item->comments ?? '',
                 'product_item_ids' => $productItemIds,
+                'no_serial_qty' => $item->no_serial_qty,
                 'serials' => $serials,
             ];
         })->toArray();
@@ -327,6 +328,7 @@ class ExportController extends Controller
                     'quantity' => $itemData['quantity'],
                     'requested_quantity' => $itemData['requested_quantity'] ?? null,
                     'serial_number' => !empty($productItemIds) ? json_encode(array_values($productItemIds)) : null,
+                    'no_serial_qty' => $itemData['no_serial_qty'] ?? null,
                     'comments' => $itemData['comments'] ?? null,
                     'is_liquidation' => isset($itemData['is_liquidation']) ? (bool) $itemData['is_liquidation'] : false,
                     'unit_price' => $itemData['unit_price'] ?? 0,
@@ -1170,7 +1172,7 @@ class ExportController extends Controller
             if ($export->reference_type === 'sale') {
                 $export->items()
                     ->where(fn ($q) => $q->whereNull('serial_number')->orWhere('serial_number', '')->orWhere('serial_number', '[]'))
-                    ->update(['warehouse_id' => $request->warehouse_id]);
+                    ->update(['warehouse_id' => $request->warehouse_id, 'no_serial_qty' => null]);
             }
         });
 

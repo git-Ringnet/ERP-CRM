@@ -342,6 +342,22 @@ class ProductItem extends Model
     }
 
     /**
+     * Thiết bị nhập từ đúng dòng PO đặt cho đơn bán (mọi loại hàng, qua yêu cầu đặt hàng).
+     */
+    public function scopeOrderedForSale($query, int $saleId)
+    {
+        return $query->whereExists(fn ($q) => $q->select(DB::raw(1))
+            ->from('imports as cq_i')
+            ->join('purchase_order_items as cq_poi', 'cq_poi.purchase_order_id', '=', 'cq_i.reference_id')
+            ->whereRaw(self::PO_ITEM_MATCH_SQL)
+            ->join('sale_order_request_items as cq_sori', 'cq_sori.id', '=', 'cq_poi.sale_order_request_item_id')
+            ->join('sale_order_requests as cq_sor', 'cq_sor.id', '=', 'cq_sori.sale_order_request_id')
+            ->whereColumn('cq_i.id', 'product_items.import_id')
+            ->where('cq_i.reference_type', 'purchase_order')
+            ->where('cq_sor.sale_id', $saleId));
+    }
+
+    /**
      * Loại thiết bị khoá CQ cho đơn khác (null: loại mọi thiết bị khoá CQ).
      */
     public function scopeNotCqLockedForOthers($query, ?int $saleId = null)

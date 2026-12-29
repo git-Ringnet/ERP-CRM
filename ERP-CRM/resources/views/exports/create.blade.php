@@ -581,6 +581,13 @@ function addItem(existingData = null) {
                 <div id="availableSerialsContainer_${itemIndex}" class="flex flex-wrap gap-1 mt-1 max-h-24 overflow-y-auto p-1.5 bg-gray-100 rounded border border-gray-200">
                 </div>
             </div>
+            <div id="noSerialRow_${itemIndex}" class="hidden mt-2 flex items-center gap-2">
+                <label class="text-xs font-medium text-gray-600">Xuất hàng không S/N:</label>
+                <input type="number" name="items[${itemIndex}][no_serial_qty]" value="" min="0" step="1"
+                       class="no-serial-qty w-24 px-2 py-1 text-sm border border-gray-300 rounded" placeholder="0"
+                       oninput="validateExportSerials(${itemIndex})">
+                <span id="noSerialStock_${itemIndex}" class="text-xs text-gray-500"></span>
+            </div>
             <p id="serialWarning_${itemIndex}" class="text-xs mt-2 hidden"></p>
         </div>
     `;
@@ -598,8 +605,17 @@ function removeItem(index) {
 }
 
 // Kho license là kho ảo: S/N ở đây là S/N thiết bị mà license được gắn vào, dễ nhầm với S/N HW
+function isLicenseWarehouse(warehouseId) {
+    return warehouses.some(w => w.id == warehouseId && (w.type === 'virtual' || w.code === 'WH_LICENSE'));
+}
+
+// Kho license và mã chỉ có hàng không S/N: không cần khai. Còn lại S/N đã quét + số không S/N = số lượng xuất
+function mustDeclareNoSerial(warehouseId, data) {
+    return !isLicenseWarehouse(warehouseId) && (data.items || []).length > 0;
+}
+
 function updateLicenseHint(itemIdx, warehouseId) {
-    const isLicense = warehouses.some(w => w.id == warehouseId && w.type === 'virtual');
+    const isLicense = isLicenseWarehouse(warehouseId);
     document.getElementById(`licenseBadge_${itemIdx}`)?.classList.toggle('hidden', !isLicense);
     document.getElementById(`licenseNote_${itemIdx}`)?.classList.toggle('hidden', !isLicense);
 }
@@ -872,6 +888,16 @@ function validateExportSerials(itemIdx) {
         });
     }
     
+    const mustDeclare = mustDeclareNoSerial(warehouseId, data);
+    const noSerialInput = itemCard.querySelector('.no-serial-qty');
+    const showNoSerial = mustDeclare && noSkuCount > 0;
+    document.getElementById(`noSerialRow_${itemIdx}`)?.classList.toggle('hidden', !showNoSerial);
+    // Chỉ xóa khi đã tải xong tồn kho, tránh mất số đã khai lúc mới mở phiếu
+    if (noSerialInput && !showNoSerial && stockCache[cacheKey]) noSerialInput.value = '';
+    const noSerialQty = showNoSerial ? (parseInt(noSerialInput?.value) || 0) : 0;
+    const noSerialStockEl = document.getElementById(`noSerialStock_${itemIdx}`);
+    if (noSerialStockEl) noSerialStockEl.innerText = `(kho có ${noSkuCount})`;
+
     // Validate individual serials
     let invalidSerials = [];
     enteredSerials.forEach(sku => {
@@ -898,7 +924,21 @@ function validateExportSerials(itemIdx) {
         textarea.classList.remove('border-red-500');
         const remainingQty = qty - enteredSerials.length;
         
-        if (remainingQty > noSkuCount) {
+        if (mustDeclare) {
+            const declared = enteredSerials.length + noSerialQty;
+            if (noSerialQty > noSkuCount || declared > qty) {
+                warningEl.className = 'text-xs mt-2 text-red-600';
+                warningEl.innerHTML = `<i class="fas fa-exclamation-triangle mr-1"></i>` + (noSerialQty > noSkuCount
+                    ? `Kho chỉ có ${noSkuCount} hàng không S/N`
+                    : `Đã khai ${declared}/${qty}, nhiều hơn số lượng xuất`);
+            } else if (declared < qty) {
+                warningEl.className = 'text-xs mt-2 text-yellow-600';
+                warningEl.innerHTML = `<i class="fas fa-exclamation-triangle mr-1"></i>Đã khai ${declared}/${qty}, còn thiếu ${qty - declared}: quét thêm S/N${showNoSerial ? ' hoặc nhập số hàng không S/N' : ''}`;
+            } else {
+                warningEl.className = 'text-xs mt-2 text-green-600';
+                warningEl.innerHTML = `<i class="fas fa-check-circle mr-1"></i>Đã khai ${declared}/${qty}: ${enteredSerials.length} S/N${noSerialQty > 0 ? `, ${noSerialQty} không S/N` : ''}.` + serialPoSummary(data, enteredSerials);
+            }
+        } else if (remainingQty > noSkuCount) {
             const needSerials = remainingQty - noSkuCount;
             warningEl.className = 'text-xs mt-2 text-yellow-600';
             warningEl.innerHTML = `<i class="fas fa-exclamation-triangle mr-1"></i>Cần nhập thêm ${needSerials} serial (chỉ có ${noSkuCount} sản phẩm không serial)`;
@@ -969,6 +1009,16 @@ function validateForm() {
         if (qty > totalStock) {
             hasError = true;
             errorMessages.push(`Sản phẩm "${productName}": Số lượng (${qty}) vượt quá tồn kho (${totalStock})`);
+        }
+        else if (mustDeclareNoSerial(warehouseId, data) && selectedCount <= qty) {
+            const noSerialQty = parseInt(item.querySelector('.no-serial-qty')?.value) || 0;
+            if (noSerialQty > noSkuCount) {
+                hasError = true;
+                errorMessages.push(`Sản phẩm "${productName}": Khai xuất ${noSerialQty} hàng không S/N nhưng kho chỉ có ${noSkuCount}`);
+            } else if (selectedCount + noSerialQty !== qty) {
+                hasError = true;
+                errorMessages.push(`Sản phẩm "${productName}": Đã khai ${selectedCount + noSerialQty}/${qty} (S/N: ${selectedCount}, không S/N: ${noSerialQty}). Quét đủ S/N${noSkuCount > 0 ? ' hoặc nhập số hàng không S/N' : ''}.`);
+            }
         }
         // Check if need more serials
         else if (remainingQty > noSkuCount && serialItems.length > 0) {
