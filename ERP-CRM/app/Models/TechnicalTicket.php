@@ -836,7 +836,9 @@ class TechnicalTicket extends Model
         ];
 
         try {
-            $saved = Setting::get('technical_ticket_work_type_permissions');
+            // Đọc thẳng DB, không qua cache: nếu server không ghi/xóa được file cache thì cấu hình vừa lưu
+            // sẽ bị hiện và áp dụng theo giá trị cũ hoặc mặc định.
+            $saved = Setting::where('key', 'technical_ticket_work_type_permissions')->value('value');
             if ($saved) {
                 $decoded = is_array($saved) ? $saved : json_decode($saved, true);
                 if (is_array($decoded)) {
@@ -855,7 +857,7 @@ class TechnicalTicket extends Model
                 }
             }
         } catch (\Throwable $e) {
-            // fallback to defaults
+            report($e); // dùng mặc định nhưng vẫn ghi log
         }
 
         return $defaults;
