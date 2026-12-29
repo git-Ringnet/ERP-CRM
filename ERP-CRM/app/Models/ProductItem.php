@@ -428,6 +428,15 @@ class ProductItem extends Model
         if (!$this->purchase_order) {
             return null;
         }
+        // PO có nhiều dòng cùng mã hàng cho nhiều đơn: lấy đúng dòng đã nhận thiết bị (thẻ [POItem:id] ghi lúc nhập)
+        if (preg_match('/\[POItem:(\d+)\]/', (string) $this->comments, $matches)) {
+            $taggedItem = $this->purchase_order->relationLoaded('items')
+                ? $this->purchase_order->items->firstWhere('id', (int) $matches[1])
+                : $this->purchase_order->items()->whereKey((int) $matches[1])->first();
+            if ($taggedItem) {
+                return $taggedItem;
+            }
+        }
         if ($this->purchase_order->relationLoaded('items')) {
             return $this->purchase_order->items->firstWhere('product_id', $this->product_id);
         }
@@ -490,6 +499,35 @@ class ProductItem extends Model
 
         // Fallback to eu_name_mst or sale's customer_name
         return $this->sale_order_request_item?->eu_name_mst ?: ($sale?->customer_name ?: null);
+    }
+
+    /** Đơn bán mà thiết bị được đặt cho (PO gom nhiều đơn thì lấy theo đúng dòng PO). */
+    public function getLinkedSaleAttribute(): ?Sale
+    {
+        return $this->sale_order_request_item?->saleOrderRequest?->sale ?: $this->purchase_order?->sale;
+    }
+
+    /** Mã - tên dự án; null khi đơn không gắn dự án (khác project_name: không thay bằng End User). */
+    public function getLinkedProjectLabelAttribute(): ?string
+    {
+        $project = $this->linked_sale?->project;
+
+        return $project ? implode(' - ', array_filter([$project->code, $project->name])) : null;
+    }
+
+    public function getEndUserNameAttribute(): ?string
+    {
+        return $this->sale_order_request_item?->eu_name_mst ?: ($this->linked_sale?->eu_name ?: null);
+    }
+
+    /** Người phụ trách chính, phụ của dự án; đơn không gắn dự án thì lấy Sales phụ trách đơn. */
+    public function getProjectOwnerNameAttribute(): ?string
+    {
+        $sale = $this->linked_sale;
+        $project = $sale?->project;
+        $names = array_unique(array_filter([$project?->manager?->name, $project?->secondaryManager?->name]));
+
+        return $names ? implode(', ', $names) : $sale?->user?->name;
     }
 
     /**

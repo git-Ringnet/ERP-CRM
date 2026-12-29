@@ -292,6 +292,10 @@
                                     <i class="fas fa-question-circle text-gray-400 hover:text-primary text-xs"></i>
                                 </span>
                             </th>
+                            @if($activeTab === 'project')
+                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase min-w-[180px]">End User</th>
+                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase min-w-[150px]" title="Đơn không gắn dự án thì hiện Sales phụ trách đơn">Người phụ trách dự án</th>
+                            @endif
                             @if(in_array($activeTab, ['runrate', 'license']))
                                 <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-600 uppercase min-w-[150px]">Người giữ thiết bị</th>
                             @endif
@@ -323,7 +327,7 @@
                         @php
                             $lastVendorKey = null;
                             $lastProjectStockGroupKey = null;
-                            $columnCount = 10 + (in_array($activeTab, ['runrate', 'license']) ? 2 : 0) + ($activeTab === 'license' ? 2 : 0) + $cols->count();
+                            $columnCount = 10 + (in_array($activeTab, ['project', 'runrate', 'license']) ? 2 : 0) + ($activeTab === 'license' ? 2 : 0) + $cols->count();
                             $canEditItemPoCode = auth()->user()?->hasAnyRole(['super_admin', 'admin']);
                         @endphp
                         @forelse($items as $item)
@@ -344,7 +348,7 @@
                                 <tr class="bg-indigo-50/80 border-y border-indigo-100">
                                     <td colspan="{{ $columnCount }}" class="px-3 py-2 text-xs font-bold text-indigo-900">
                                         <i class="fas fa-folder-open mr-1"></i>
-                                        Dự án: {{ $project?->name ?: ($item->project_name ?: 'Chưa xác định dự án') }}
+                                        {{ $project ? 'Dự án: ' . $project->name : ($item->project_name ? 'Chưa gắn dự án – ' . $item->project_name : 'Chưa xác định dự án') }}
                                         <span class="font-normal text-indigo-700">| Đơn Sales: {{ $sale?->code ?: 'Chưa liên kết' }}</span>
                                         <span class="font-normal text-indigo-700">| PO: {{ $item->purchase_order_code ?: 'Chưa xác định' }}</span>
                                     </td>
@@ -451,8 +455,12 @@
                                     @endif
                                 </td>
                                 <td class="px-3 py-2 text-gray-700">
-                                    {{ $item->project_name ?: '-' }}
+                                    {{ ($activeTab === 'project' ? $item->linked_project_label : $item->project_name) ?: '-' }}
                                 </td>
+                                @if($activeTab === 'project')
+                                    <td class="px-3 py-2 text-gray-700">{{ $item->end_user_name ?: '-' }}</td>
+                                    <td class="px-3 py-2 text-gray-700">{{ $item->project_owner_name ?: '-' }}</td>
+                                @endif
                                 @if(in_array($activeTab, ['runrate', 'license']))
                                     <td class="px-3 py-1.5">
                                         @if($item->borrower_display)
@@ -1012,6 +1020,7 @@
                             <p><strong>1. Ưu tiên 1 (Dự án liên kết):</strong> Mã dự án - Tên dự án từ đơn SO tương ứng.<br><span class="text-xs text-blue-600 font-mono"></span></p>
                             <p><strong>2. Ưu tiên 2 (EU của Phiếu đặt hàng):</strong> Tên End-User/Mã số thuế của phiếu yêu cầu đặt hàng (SOR) nếu đơn SO không liên kết dự án.<br><span class="text-xs text-blue-600 font-mono"></span></p>
                             <p><strong>3. Ưu tiên 3 (Khách hàng đơn SO):</strong> Tên khách hàng của đơn SO làm phương án dự phòng cuối cùng.</p>
+                            <p class="text-xs text-gray-600">Riêng tab <strong>Hàng dự án</strong>: cột Dự án chỉ hiện dự án liên kết, End User nằm ở cột riêng. Người phụ trách lấy theo dự án; đơn không gắn dự án thì hiện Sales phụ trách đơn.</p>
                         </div>
                     `,
                     icon: 'info',

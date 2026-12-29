@@ -34,8 +34,14 @@ class InventoryExport implements FromCollection, WithHeadings, WithMapping, With
         $query = ProductItem::with([
             'product', 
             'warehouse', 
-            'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.creator', 
-            'import.purchaseOrder.sale.project'
+            'import.purchaseOrder.creator',
+            'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.creator',
+            'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.sale.user',
+            'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.sale.project.manager',
+            'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.sale.project.secondaryManager',
+            'import.purchaseOrder.sale.user',
+            'import.purchaseOrder.sale.project.manager',
+            'import.purchaseOrder.sale.project.secondaryManager',
         ])
         ->select(
             'product_id',
@@ -92,6 +98,20 @@ class InventoryExport implements FromCollection, WithHeadings, WithMapping, With
                 'Người mượn thiết bị',
                 'Ghi chú',
             ];
+        } elseif ($tab === 'project') {
+            $headers = [
+                'Mã thiết bị',
+                'Tên thiết bị',
+                'Số Serial (S/N)',
+                'Số lượng',
+                'Số PO',
+                'Đơn hàng bán',
+                'Dự án',
+                'End User',
+                'Người phụ trách dự án',
+                'Người đặt hàng',
+                'Ghi chú',
+            ];
         } else {
             $headers = [
                 'Mã thiết bị',
@@ -101,7 +121,7 @@ class InventoryExport implements FromCollection, WithHeadings, WithMapping, With
                 'Người đặt hàng',
                 'Số PO',
                 'Dự án / End User',
-                'Người mượn thiết bị',
+                'Người giữ hàng',
                 'Ghi chú',
             ];
         }
@@ -133,6 +153,20 @@ class InventoryExport implements FromCollection, WithHeadings, WithMapping, With
                 $item->quantity,
                 $item->r_model_orderer_info ?? '',
                 $item->borrower ?? '',
+                $item->comments ?? '',
+            ];
+        } elseif ($tab === 'project') {
+            $row = [
+                $item->product->code ?? '',
+                $item->product->name ?? '',
+                $serial,
+                $item->quantity,
+                $item->purchase_order_code ?? '',
+                $item->linked_sale?->code ?? '',
+                $item->linked_project_label ?? '',
+                $item->end_user_name ?? '',
+                $item->project_owner_name ?? '',
+                $item->order_creator_name ?? '',
                 $item->comments ?? '',
             ];
         } else {

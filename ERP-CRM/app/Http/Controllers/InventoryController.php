@@ -293,8 +293,11 @@ class InventoryController extends Controller
                     'import.purchaseOrder.creator',
                     'import.purchaseOrder.items.saleOrderRequestItem.saleItem',
                     'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.creator',
-                    'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.sale.project',
-                    'import.purchaseOrder.sale.project',
+                    'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.sale.user',
+                    'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.sale.project.manager',
+                    'import.purchaseOrder.items.saleOrderRequestItem.saleOrderRequest.sale.project.secondaryManager',
+                    'import.purchaseOrder.sale.project.manager',
+                    'import.purchaseOrder.sale.project.secondaryManager',
                     'import.purchaseOrder.sale.user',
                 ])
                 ->select(
