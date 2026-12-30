@@ -18,12 +18,17 @@
 
             <div class="flex flex-wrap items-center gap-3 text-sm text-gray-700">
                 <span class="font-semibold">Loại mẫu:</span>
+                @if(\App\Services\PoTemplate::isFortinet($supplier))
+                    <input type="hidden" name="template_type" value="fortinet">
+                    <span>{{ \App\Services\PoTemplate::TYPES['fortinet'] }} - form riêng của hãng</span>
+                @else
                 @foreach(\App\Services\PoTemplate::TYPES as $value => $label)
                     <label class="inline-flex items-center gap-1 cursor-pointer">
                         <input type="radio" name="template_type" value="{{ $value }}" @checked($type === $value)>
                         <span>{{ $label }}</span>
                     </label>
                 @endforeach
+                @endif
             </div>
 
             <label class="flex items-center gap-2 text-sm text-gray-700">
@@ -63,7 +68,9 @@
         Phần không có viền và chữ nền xám được lấy tự động từ từng PO.
         <br>Thay đổi ở đây chỉ áp dụng cho <b>{{ $supplier->name }}</b>.
         @can('update', \App\Models\Setting::class)
-            Riêng ảnh đầu trang (mẫu SALE CONTRACT) dùng chung cho mọi NCC, bấm vào ảnh để thay.
+            @unless(\App\Services\PoTemplate::isFortinet($supplier))
+                Riêng ảnh đầu trang (mẫu SALE CONTRACT) dùng chung cho mọi NCC, bấm vào ảnh để thay.
+            @endunless
             Muốn đổi địa chỉ, tài khoản công ty mình cho mọi NCC thì vào
             <a href="{{ route('settings.po-company') }}" class="underline font-semibold">Cấu hình PO công ty</a>.
         @endcan

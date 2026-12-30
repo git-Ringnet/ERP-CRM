@@ -10,11 +10,12 @@ use Maatwebsite\Excel\Concerns\FromView;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
+use Maatwebsite\Excel\Concerns\WithPreCalculateFormulas;
 use Maatwebsite\Excel\Concerns\WithDrawings;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Worksheet\Drawing;
 
-class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle, WithColumnWidths, WithDrawings
+class SaleContractPurchaseOrderExport implements FromView, WithStyles, WithTitle, WithColumnWidths, WithPreCalculateFormulas, WithDrawings
 {
     protected PurchaseOrder $po;
     protected PoTemplate $template;

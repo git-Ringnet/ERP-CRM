@@ -10,9 +10,10 @@ use Maatwebsite\Excel\Concerns\FromView;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
+use Maatwebsite\Excel\Concerns\WithPreCalculateFormulas;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
-class FortinetPurchaseOrderExport implements FromView, WithStyles, WithTitle, WithColumnWidths
+class FortinetPurchaseOrderExport implements FromView, WithStyles, WithTitle, WithColumnWidths, WithPreCalculateFormulas
 {
     protected PurchaseOrder $po;
     protected PoTemplate $template;

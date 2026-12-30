@@ -515,7 +515,7 @@ class SupplierController extends Controller
     {
         $supplier = \App\Models\Supplier::with('poConfig')->findOrFail($supplierId);
         $this->authorize('update', $supplier);
-        [$type, $content] = $this->poTemplateInput($request);
+        [$type, $content] = $this->poTemplateInput($request, $supplier);
 
         $po = $this->findPreviewOrder($supplier, $request->integer('po_id')) ?? \App\Services\PoTemplate::sampleOrder($supplier);
         $template = \App\Services\PoTemplate::for($supplier, $type, $content, true)->withOrder($po);
@@ -535,7 +535,7 @@ class SupplierController extends Controller
     {
         $supplier = \App\Models\Supplier::with('poConfig')->findOrFail($supplierId);
         $this->authorize('update', $supplier);
-        [$type, $content] = $this->poTemplateInput($request);
+        [$type, $content] = $this->poTemplateInput($request, $supplier);
 
         $po = $this->findPreviewOrder($supplier, $request->integer('po_id')) ?? \App\Services\PoTemplate::sampleOrder($supplier);
         $template = \App\Services\PoTemplate::for($supplier, $type, $content);
@@ -553,7 +553,7 @@ class SupplierController extends Controller
     {
         $supplier = \App\Models\Supplier::with('poConfig')->findOrFail($supplierId);
         $this->authorize('update', $supplier);
-        [$type, $content] = $this->poTemplateInput($request);
+        [$type, $content] = $this->poTemplateInput($request, $supplier);
 
         \App\Services\PoTemplate::save($supplier, $type, $content);
 
@@ -575,12 +575,15 @@ class SupplierController extends Controller
     /**
      * @return array{0: string, 1: array|null} Loại mẫu và nội dung đang chỉnh (null: không gửi nội dung)
      */
-    private function poTemplateInput(Request $request): array
+    private function poTemplateInput(Request $request, \App\Models\Supplier $supplier): array
     {
         $type = $request->validate([
             'template_type' => ['required', \Illuminate\Validation\Rule::in(array_keys(\App\Services\PoTemplate::TYPES))],
             'payload' => ['nullable', 'json'],
         ])['template_type'];
+        if (\App\Services\PoTemplate::isFortinet($supplier)) {
+            $type = 'fortinet';
+        }
 
         if (!$request->filled('payload')) {
             return [$type, null];

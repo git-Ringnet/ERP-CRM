@@ -90,6 +90,43 @@ class PoTemplateEditorTest extends TestCase
         $this->assertStringNotContainsString('NEW BUYER', implode("\n", $other));
     }
 
+    public function test_fortinet_always_uses_its_own_form(): void
+    {
+        $this->actingAs($this->editor());
+        $supplier = $this->supplier('Fortinet');
+        // Đã bị lưu nhầm sang mẫu chung, thông tin người bán trống
+        $supplier->poConfig()->create(['template_type' => 'sale_contract', 'seller_name' => 'Fortinet']);
+
+        $this->get(route('suppliers.po-config', $supplier))->assertOk()->assertViewHas('type', 'fortinet')->assertDontSee('SALE CONTRACT (chung)');
+        $rows = implode("\n", $this->cells(PoTemplate::sampleOrder($supplier->refresh()), \App\Exports\FortinetPurchaseOrderExport::class));
+        $this->assertStringContainsString('FORTINET INC', $rows);
+        $this->assertStringContainsString('4040006199', $rows);
+
+        $this->save($supplier, 'sale_contract', ['seller' => ['seller_contact' => 'NEW CONTACT']])->assertOk();
+        $config = $supplier->refresh()->poConfig;
+        $this->assertSame(['fortinet', 'NEW CONTACT', '4040006199'], [$config->template_type, $config->seller_contact, $config->seller_bank_account]);
+        $this->assertDatabaseCount('supplier_po_configs', 1);
+    }
+
+    public function test_excel_keeps_amounts_when_opened_without_recalculation(): void
+    {
+        $this->actingAs($this->editor());
+        foreach (['Fortinet' => \App\Exports\FortinetPurchaseOrderExport::class, 'Vendor A' => \App\Exports\SaleContractPurchaseOrderExport::class] as $name => $class) {
+            $file = tempnam(sys_get_temp_dir(), 'po');
+            file_put_contents($file, Excel::raw(new $class(PoTemplate::sampleOrder($this->supplier($name))), \Maatwebsite\Excel\Excel::XLSX));
+            $formulas = 0;
+            $sheet = IOFactory::createReader('Xlsx')->load($file)->getActiveSheet();
+            foreach ($sheet->getCoordinates() as $at) {
+                if ($sheet->getCell($at)->isFormula()) {
+                    $formulas++;
+                    $this->assertGreaterThan(0, (float) $sheet->getCell($at)->getOldCalculatedValue(), "$name $at");
+                }
+            }
+            unlink($file);
+            $this->assertGreaterThan(0, $formulas, $name);
+        }
+    }
+
     public function test_sale_contract_terms_and_reset(): void
     {
         $this->actingAs($this->editor());

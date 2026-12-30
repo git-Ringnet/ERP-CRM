@@ -89,7 +89,7 @@ class PoTemplate
     public static function for(Supplier $supplier, ?string $type = null, ?array $draft = null, bool $editing = false): self
     {
         $type = $type ?: self::typeFor($supplier);
-        $config = $supplier->poConfig ? clone $supplier->poConfig : new SupplierPoConfig(self::defaultSeller($supplier, $type));
+        $config = self::configFor($supplier, $type);
         $custom = $config->template_texts[$type] ?? [];
 
         if ($draft !== null) {
@@ -100,14 +100,33 @@ class PoTemplate
         return new self($type, $config, PoCompanyConfig::getConfig(), $custom, $editing);
     }
 
+    /** Hãng Fortinet có form riêng, không dùng mẫu chung dù cấu hình đã lưu là gì */
+    public static function isFortinet(Supplier $supplier): bool
+    {
+        return stripos((string) $supplier->name, 'fortinet') !== false;
+    }
+
     public static function typeFor(Supplier $supplier): string
     {
-        $type = $supplier->poConfig?->template_type;
-        if (isset(self::TYPES[$type])) {
-            return $type;
+        if (self::isFortinet($supplier)) {
+            return 'fortinet';
         }
 
-        return stripos((string) $supplier->name, 'fortinet') !== false ? 'fortinet' : 'sale_contract';
+        $type = $supplier->poConfig?->template_type;
+
+        return isset(self::TYPES[$type]) ? $type : 'sale_contract';
+    }
+
+    private static function configFor(Supplier $supplier, string $type): SupplierPoConfig
+    {
+        $config = $supplier->poConfig ? clone $supplier->poConfig : new SupplierPoConfig(self::defaultSeller($supplier, $type));
+
+        // Fortinet từng bị lưu nhầm sang mẫu chung: thông tin người bán đang trống, lấy lại theo form hãng
+        if (self::isFortinet($supplier) && $config->template_type !== 'fortinet') {
+            $config->fill(self::defaultSeller($supplier, 'fortinet'));
+        }
+
+        return $config;
     }
 
     public static function defaultSeller(Supplier $supplier, string $type): array
@@ -200,7 +219,7 @@ class PoTemplate
     /** Lưu nội dung đã chỉnh. $content = null: chỉ đổi loại mẫu. */
     public static function save(Supplier $supplier, string $type, ?array $content): SupplierPoConfig
     {
-        $config = $supplier->poConfig ?: new SupplierPoConfig(self::defaultSeller($supplier, $type));
+        $config = self::configFor($supplier, $type);
         $config->supplier_id = $supplier->id;
         $config->template_type = $type;
 
