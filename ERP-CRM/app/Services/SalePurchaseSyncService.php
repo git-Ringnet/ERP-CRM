@@ -42,7 +42,7 @@ class SalePurchaseSyncService
             DB::beginTransaction();
 
             $po = PurchaseOrder::create([
-                'code' => PurchaseOrder::generateCode($supplierName),
+                'code' => PurchaseOrder::generateDraftCode(),
                 'supplier_id' => $supplierId,
                 'sale_id' => $sale->id,
                 'order_date' => now(),

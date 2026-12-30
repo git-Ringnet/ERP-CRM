@@ -797,7 +797,7 @@ class PurchaseOrderRequestController extends Controller
             $prItemsForQuote = SaleOrderRequestItem::whereIn('id', array_column($validated['items'], 'pr_item_id'))
                 ->with('saleItem', 'saleOrderRequest.sale')->get();
             $po = PurchaseOrder::create([
-                'code' => PurchaseOrder::generateCode($vendor->name),
+                'code' => PurchaseOrder::generateDraftCode(),
                 'cpq_number' => $validated['cpq_number'] ?: 'CPQ/draft',
                 'quote_id' => PurchaseOrder::resolveQuoteId($validated, $prItemsForQuote),
                 'tradeup_id' => trim((string) ($validated['tradeup_id'] ?? '')) ?: null,
@@ -926,7 +926,7 @@ class PurchaseOrderRequestController extends Controller
                 if ($selectedItems->count() < $po->items->count()) {
                     $draftPo = $po;
                     $po = $draftPo->replicate(['code', 'subtotal', 'total', 'total_foreign', 'debt_amount', 'debt_amount_foreign']);
-                    $po->code = PurchaseOrder::generateCode($draftPo->supplier->name ?? null);
+                    $po->code = PurchaseOrder::generateDraftCode();
                     $po->created_by = auth()->id() ?? $draftPo->created_by;
                     $po->save();
                     PurchaseOrderItem::whereIn('id', $selectedItems->pluck('id'))->update(['purchase_order_id' => $po->id]);
@@ -964,7 +964,7 @@ class PurchaseOrderRequestController extends Controller
             }
 
             // Cập nhật thông tin và đổi trạng thái sang pending_approval (chờ duyệt);
-            // ngày PO và tỷ giá giữ nguyên như lúc tạo đơn nháp
+            // số PO, ngày PO và tỷ giá lấy theo lúc xác nhận (xem assignOfficialCode)
             $prItemsForQuote = $po->items->map(fn ($it) => $it->saleOrderRequestItem)->filter();
             $updateData = [
                 'cpq_number' => $validated['cpq_number'],
@@ -978,7 +978,9 @@ class PurchaseOrderRequestController extends Controller
             if (!empty($validated['payment_terms'])) {
                 $updateData['payment_terms'] = $validated['payment_terms'];
             }
-            $po->update($updateData);
+            $po->fill($updateData);
+            $po->assignOfficialCode();
+            $po->save();
 
             // Cập nhật lại công nợ và đặt lại created_at để PO chính thức nổi lên đầu danh sách
             $po->load('items');
@@ -1262,6 +1264,7 @@ class PurchaseOrderRequestController extends Controller
                 // Recalculate PO totals
                 $po->load('items');
                 if ($po->items->isEmpty()) {
+                    $po->releaseCodeForReuse();
                     $po->update(['status' => 'cancelled']);
                 } else {
                     $po->calculateTotals();

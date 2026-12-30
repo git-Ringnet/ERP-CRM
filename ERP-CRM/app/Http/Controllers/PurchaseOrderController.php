@@ -226,10 +226,21 @@ class PurchaseOrderController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
+        // Lưu nháp mà để nguyên mã tự sinh thì dùng số nháp, số chính thức cấp khi gửi duyệt.
+        // Mã PO Team tự nhập thì giữ nguyên.
+        $submitNow = $request->boolean('submit_approval');
+        $code = $validated['code'];
+        if (!$submitNow && in_array($code, [
+            PurchaseOrder::generateCode(Supplier::find($validated['supplier_id'])?->name),
+            PurchaseOrder::generateCode(),
+        ], true)) {
+            $code = PurchaseOrder::generateDraftCode();
+        }
+
         DB::beginTransaction();
         try {
             $order = PurchaseOrder::create([
-                'code' => $validated['code'],
+                'code' => $code,
                 'supplier_id' => $validated['supplier_id'],
                 'supplier_quotation_id' => $request->supplier_quotation_id,
                 'sale_id' => $request->sale_id,
@@ -258,7 +269,7 @@ class PurchaseOrderController extends Controller
                 // The create form has a "Lưu và gửi duyệt" action.  Previously
                 // it was silently saved as draft, so PO appeared to vanish from
                 // the approval queue.  Persist the workflow state requested.
-                'status' => $request->boolean('submit_approval') ? 'pending_approval' : 'draft',
+                'status' => $submitNow ? 'pending_approval' : 'draft',
                 'created_by' => auth()->id(),
             ]);
 
@@ -311,7 +322,7 @@ class PurchaseOrderController extends Controller
             return redirect()->route('purchase-orders.index', $order->status === 'pending_approval' ? ['status' => 'pending_approval'] : [])
                 ->with('success', $order->status === 'pending_approval'
                     ? 'Đã tạo PO và gửi vào danh sách chờ duyệt.'
-                    : 'Đã tạo đơn mua hàng thành công!');
+                    : "Đã lưu đơn nháp {$order->code}." . ($order->hasDraftCode() ? ' Số PO chính thức sẽ được cấp khi gửi duyệt.' : ''));
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Có lỗi xảy ra: ' . $e->getMessage())->withInput();
@@ -600,16 +611,18 @@ class PurchaseOrderController extends Controller
             return back()->with('error', $blockedMsg);
         }
 
-        // Giữ nguyên ngày PO và tỷ giá đã chốt lúc tạo, không đổi theo ngày gửi duyệt
-        $purchaseOrder->update([
-            'status' => 'pending_approval',
-        ]);
+        // Đơn nháp: cấp số PO, ngày PO và tỷ giá theo lúc gửi duyệt. PO đã có số thì giữ nguyên ngày và tỷ giá
+        $purchaseOrder->assignOfficialCode();
+        $purchaseOrder->load('items');
+        $purchaseOrder->calculateTotals();
+        $purchaseOrder->updateDebt();
+        $purchaseOrder->status = 'pending_approval';
         $purchaseOrder->created_at = now();
         $purchaseOrder->save();
         $this->purchaseOrderApprovalNotificationService->notifyApprovers($purchaseOrder);
 
         return redirect()->route('purchase-orders.index', ['status' => 'pending_approval'])
-            ->with('success', 'Đã gửi đơn hàng vào danh sách chờ duyệt. Người có quyền duyệt đã nhận được thông báo.');
+            ->with('success', 'Đã gửi đơn hàng ' . $purchaseOrder->code . ' vào danh sách chờ duyệt. Người có quyền duyệt đã nhận được thông báo.');
     }
 
     public function approve(PurchaseOrder $purchaseOrder)
@@ -1455,10 +1468,15 @@ class PurchaseOrderController extends Controller
                 Log::warning("Could not log return-to-needs-ordering for PO #{$purchaseOrder->id}: " . $e->getMessage());
             }
 
+            // Trả số PO để PO tạo sau dùng lại, giống khi hủy PO
+            $originalCode = $purchaseOrder->code;
+            $purchaseOrder->releaseCodeForReuse();
+            $purchaseOrder->save();
+
             DB::commit();
 
             return redirect()->route('purchasing.needs-ordering')
-                ->with('success', "Đã trả PO #{$purchaseOrder->code} về Gom đơn. Các sản phẩm đã quay lại danh sách Cần đặt hàng" . (!empty($prCodes) ? ' (' . implode(', ', $prCodes) . ')' : '') . '.');
+                ->with('success', "Đã trả PO #{$originalCode} về Gom đơn. Các sản phẩm đã quay lại danh sách Cần đặt hàng" . (!empty($prCodes) ? ' (' . implode(', ', $prCodes) . ')' : '') . '.');
         } catch (\Exception $e) {
             DB::rollBack();
             Log::error("Error returning PO #{$purchaseOrder->id} to needs-ordering: " . $e->getMessage());
@@ -2053,6 +2071,7 @@ class PurchaseOrderController extends Controller
 
                 // Nếu PO không còn items → hủy PO luôn
                 if ($po->items->isEmpty()) {
+                    $po->releaseCodeForReuse();
                     $po->update(['status' => 'cancelled']);
                 }
 

@@ -40,6 +40,7 @@
                     </button>
                 </div>
                 <p id="poCodeStatus" class="text-xs mt-1"></p>
+                <p class="text-xs mt-1 text-gray-500">Lưu nháp sẽ dùng số nháp, số PO chính thức và ngày PO tính khi gửi duyệt.</p>
                 @error('code')
                     <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                 @enderror

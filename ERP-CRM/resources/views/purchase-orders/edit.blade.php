@@ -24,6 +24,9 @@
                 <input type="text" name="code" id="poCodeInput" value="{{ old('code', $purchaseOrder->code) }}" required maxlength="255" autocomplete="off"
                     class="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:ring-purple-500 focus:border-purple-500 @error('code') border-red-500 @enderror">
                 <p id="poCodeStatus" class="text-xs mt-1"></p>
+                @if($purchaseOrder->hasDraftCode())
+                    <p class="text-xs mt-1 text-gray-500">Đây là số nháp, số PO chính thức và ngày PO tính khi gửi duyệt.</p>
+                @endif
                 @error('code')
                     <p class="text-red-500 text-xs mt-1">{{ $message }}</p>
                 @enderror

@@ -328,7 +328,7 @@ class PurchaseOrder extends Model
     public function releaseCodeForReuse(): void
     {
         $code = (string) $this->code;
-        if ($code === '' || preg_match('/' . preg_quote(self::CANCELLED_CODE_SUFFIX, '/') . '\d*$/u', $code)) {
+        if ($code === '' || $this->hasDraftCode() || preg_match('/' . preg_quote(self::CANCELLED_CODE_SUFFIX, '/') . '\d*$/u', $code)) {
             return;
         }
 
@@ -369,6 +369,48 @@ class PurchaseOrder extends Model
         };
     }
 
+    /** Đơn nháp mang số riêng "NHAP-<số>", số PO chính thức chỉ cấp khi xác nhận tạo PO / gửi duyệt. */
+    public const DRAFT_CODE_PREFIX = 'NHAP-';
+
+    public static function generateDraftCode(): string
+    {
+        $number = (int) self::max('id') + 1;
+        while (self::where('code', self::DRAFT_CODE_PREFIX . $number)->exists()) {
+            $number++;
+        }
+
+        return self::DRAFT_CODE_PREFIX . $number;
+    }
+
+    public function hasDraftCode(): bool
+    {
+        return str_starts_with((string) $this->code, self::DRAFT_CODE_PREFIX);
+    }
+
+    /**
+     * Cấp số PO chính thức khi đơn nháp được xác nhận, theo năm xác nhận. Lúc này mới tính là tạo PO nên
+     * ngày PO là ngày xác nhận, tỷ giá USD lấy lại theo ngày đó (cần calculateTotals() sau khi gọi).
+     * Giữ nguyên số và ngày đã có (PO Team tự nhập số, PO bị từ chối gửi duyệt lại), trừ số của năm trước
+     * mà PO chưa từng đặt với hãng. Chỉ gán, chưa lưu.
+     */
+    public function assignOfficialCode(): void
+    {
+        $isPastYear = preg_match('/^\d+\/(\d{4})\/TH\b/u', (string) $this->code, $m)
+            && (int) $m[1] < now()->year
+            && $this->revision_previous_status !== 'approved';
+
+        if ($this->hasDraftCode() || $isPastYear) {
+            $this->code = self::generateCode($this->supplier?->name);
+            if (!$this->order_date?->isToday()) {
+                $this->order_date = now()->startOfDay();
+                $this->resetUsdRate();
+            }
+        }
+    }
+
+    /** Từ năm này, số của PO đã hủy được cấp lại cho PO tạo sau đó. Các năm trước giữ cách đánh số cũ. */
+    private const REUSE_CANCELLED_FROM_YEAR = 2027;
+
     public static function generateCode($supplierName = null): string
     {
         $year = now()->format('Y');
@@ -377,14 +419,22 @@ class PurchaseOrder extends Model
 
         // Mã PO có thể được nhập tự do, nên chỉ lấy số thứ tự từ các mã đúng
         // mẫu "NNNN/YYYY/TH-Hãng" và bỏ qua mã nhập tay khác mẫu. Mã PO đã hủy
-        // ("...-HUY") vẫn giữ số thứ tự để số đó không bị cấp cho PO khác: mã gốc
-        // để dành cho PO đặt lại.
+        // ("...-HUY") vẫn tính là số đã dùng khi lấy số mới; từ 2027 thì số đã hủy
+        // nhỏ nhất đang trống được cấp lại trước.
         $escapedTail = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $tail);
-        $cancelledSuffix = '(?:' . preg_quote(self::CANCELLED_CODE_SUFFIX, '/') . '\d*)?';
-        $number = self::where('code', 'like', '%' . $escapedTail . '%')
-            ->pluck('code')
-            ->map(fn ($code) => preg_match('/^(\d+)' . preg_quote($tail, '/') . $cancelledSuffix . '$/u', $code, $m) ? (int) $m[1] : 0)
-            ->max() + 1;
+        $pattern = '/^(\d+)' . preg_quote($tail, '/') . '(' . preg_quote(self::CANCELLED_CODE_SUFFIX, '/') . '\d*)?$/u';
+        $used = [];
+        $cancelled = [];
+        foreach (self::where('code', 'like', '%' . $escapedTail . '%')->pluck('code') as $existing) {
+            if (preg_match($pattern, $existing, $m)) {
+                isset($m[2]) ? $cancelled[] = (int) $m[1] : $used[] = (int) $m[1];
+            }
+        }
+
+        $number = max([0, ...$used, ...$cancelled]) + 1;
+        if ((int) $year >= self::REUSE_CANCELLED_FROM_YEAR && $free = array_diff($cancelled, $used)) {
+            $number = min($free);
+        }
 
         // Tránh trùng với mã đã được nhập tay trước đó
         do {

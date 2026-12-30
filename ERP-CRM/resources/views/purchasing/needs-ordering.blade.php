@@ -1664,7 +1664,7 @@
     <div id="confirmDraftModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
         <div class="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
             <div class="flex justify-between items-center mb-4">
-                <h3 class="text-lg font-bold">Xác nhận tạo PO <span id="confirmDraftPoCode" class="text-teal-600"></span></h3>
+                <h3 class="text-lg font-bold">Xác nhận tạo PO từ đơn nháp <span id="confirmDraftPoCode" class="text-teal-600"></span></h3>
                 <button type="button" onclick="closeConfirmDraftModal()" class="text-gray-400 hover:text-gray-600">
                     <i class="fas fa-times text-xl"></i>
                 </button>
