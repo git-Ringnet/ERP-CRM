@@ -2837,7 +2837,9 @@ class ProjectController extends Controller
                 'user_name' => Auth::user()->name,
                 'file_name' => $fileName,
                 'updated_rows' => $processed,
-                'summary' => $hasReport ? $report['summary'] : ['total_rows' => $total],
+                'summary' => array_merge($hasReport ? $report['summary'] : ['total_rows' => $total], [
+                    'create_failed' => count($service->createFailures()),
+                ]),
                 'report' => [
                     'valid' => $validRows,
                     'new_projects' => $newRows,
@@ -2868,7 +2870,11 @@ class ProjectController extends Controller
             'ok' => true,
             'updated_count' => $resultCounts['updated'],
             'created_count' => $resultCounts['created'],
-            'message' => 'Đã ' . ($parts ? implode(' và ', $parts) : 'xử lý 0 dự án') . ' từ file FTN.',
+            'message' => 'Đã ' . ($parts ? implode(' và ', $parts) : 'xử lý 0 dự án') . ' từ file FTN.'
+                . ($service->createFailures()
+                    ? ' Có ' . count($service->createFailures()) . ' dòng không tạo được dự án mới (dòng '
+                        . collect($service->createFailures())->map(fn ($f) => ($f['tab'] ? $f['tab'] . ' ' : '') . $f['row'])->implode(', ') . ').'
+                    : ''),
         ]);
     }
 

@@ -7,6 +7,8 @@ use App\Models\Project;
 use App\Models\Supplier;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
@@ -486,6 +488,37 @@ class FtnDealRegImportService
     /**
      * Apply validated preview rows to the database (logged by Project::LogsActivity + notify Sales PIC).
      */
+    /** Độ dài tối đa các cột chuỗi của bảng projects (đọc 1 lần). */
+    private ?array $projectColumnLengths = null;
+
+    /** Các dòng tạo dự án mới bị lỗi ở lần import gần nhất: [['row' => ..., 'tab' => ..., 'name' => ..., 'error' => ...]] */
+    private array $createFailures = [];
+
+    public function createFailures(): array
+    {
+        return $this->createFailures;
+    }
+
+    /**
+     * Cắt bớt các giá trị chuỗi dài hơn độ dài cột (vd tên dự án trên file FTN > 255 ký tự) để không làm lỗi cả lần import.
+     */
+    private function fitProjectColumns(array $data): array
+    {
+        $this->projectColumnLengths ??= collect(DB::select(
+            "select COLUMN_NAME as c, CHARACTER_MAXIMUM_LENGTH as l from information_schema.COLUMNS
+             where TABLE_SCHEMA = database() and TABLE_NAME = 'projects' and DATA_TYPE in ('varchar', 'char')"
+        ))->mapWithKeys(fn ($r) => [$r->c => (int) $r->l])->all();
+
+        foreach ($data as $column => $value) {
+            $max = $this->projectColumnLengths[$column] ?? null;
+            if ($max && is_string($value) && mb_strlen($value) > $max) {
+                $data[$column] = rtrim(mb_substr($value, 0, $max - 1)) . '…';
+            }
+        }
+
+        return $data;
+    }
+
     public function applyUpdates(array $validRows): int
     {
         $updatedCount = 0;
@@ -541,7 +574,7 @@ class FtnDealRegImportService
                 continue;
             }
 
-            $project->update($updateData);
+            $project->update($this->fitProjectColumns($updateData));
             if ($clearUpdateReminder) {
                 // Thông báo nhắc Sales cập nhật (NotificationService::notifyProjectSalesUpdateRequested)
                 Notification::where('type', 'project_update_requested')
@@ -596,6 +629,7 @@ class FtnDealRegImportService
             ->first();
 
         $createdCount = 0;
+        $this->createFailures = [];
         foreach ($newRows as $row) {
             $tab = $row['tab'] ?? 'FTN';
             $regStatus = $row['mapped_registration_status'] ?: 'update_status';
@@ -612,13 +646,19 @@ class FtnDealRegImportService
             $endDate = $row['est_close_date']
                 ?: ($row['new_expired_date'] ?: now()->addMonths(3)->toDateString());
 
-            $project = Project::create([
+            // Tên dự án trên file FTN có thể rất dài: giữ tên đầy đủ trong ghi chú, tên dự án cắt theo độ dài cột
+            $note = $row['note'] ?: null;
+            if (mb_strlen((string) $row['project_name']) > 255) {
+                $note = trim('Tên dự án đầy đủ (FTN): ' . $row['project_name'] . ($note ? "\n" . $note : ''));
+            }
+
+            $data = $this->fitProjectColumns([
                 'code' => $this->generateNextProjectCode(),
                 'name' => $row['project_name'],
                 'name_en' => $row['eu_name_en'] ?: null,
                 'customer_name' => $row['eu_name_vi'],
                 'address' => $row['address'] ?: null,
-                'note' => $row['note'] ?: null,
+                'note' => $note,
                 'start_date' => $startDate,
                 'end_date' => $endDate,
                 'status' => $projectStatus,
@@ -649,6 +689,20 @@ class FtnDealRegImportService
                 'next_step' => $nextStep !== '' ? $nextStep : null,
                 'last_next_step_updated_at' => $nextStep !== '' ? $this->latestNextStepTime(preg_split('/\r\n|\r|\n/', $nextStep) ?: []) : null,
             ]);
+
+            // Mỗi dòng một savepoint: 1 dòng lỗi không làm hủy cả lần import (cập nhật các dự án khác vẫn được lưu)
+            try {
+                $project = DB::transaction(fn () => Project::create($data));
+            } catch (\Throwable $e) {
+                $this->createFailures[] = [
+                    'tab' => $tab,
+                    'row' => $row['row'] ?? null,
+                    'name' => $row['project_name'] ?? '',
+                    'error' => $e->getMessage(),
+                ];
+                Log::error('FTN import: không tạo được dự án mới từ dòng ' . ($row['row'] ?? '?') . " ({$tab}): " . $e->getMessage());
+                continue;
+            }
 
             $createdCount++;
 
