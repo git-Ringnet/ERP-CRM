@@ -46,6 +46,9 @@
                 <a href="{{ route('technical.serial-lookup') }}" class="px-3 py-2 border border-gray-200 text-gray-600 text-sm rounded-lg hover:bg-gray-50" title="Xóa lọc">
                     <i class="fas fa-undo"></i>
                 </a>
+                <a href="{{ route('technical.serial-lookup.export', request()->only(['q', 'customer_id', 'type'])) }}" class="px-3 py-2 border border-emerald-200 bg-emerald-50 text-emerald-700 text-sm font-semibold rounded-lg hover:bg-emerald-100 whitespace-nowrap" title="Xuất Excel theo bộ lọc: Company, Serial Number, Reseller, Model Name, AM">
+                    <i class="fas fa-file-excel"></i>
+                </a>
             </div>
         </form>
     </div>
@@ -72,12 +75,13 @@
                                 ?: (($item->warranty_months && $export?->date) ? $export->date->copy()->addMonths($item->warranty_months) : null);
                             $licenseType = $item->custom_fields['license_type'] ?? null;
                             $licenseFiles = $item->license_files;
+                            $appliedSerials = $item->isNoSku() ? $item->applied_serials : [];
                         @endphp
                         <tr class="hover:bg-gray-50/60 align-top">
                             <td class="px-3 py-2 font-mono font-semibold text-gray-900 whitespace-nowrap">
-                                @if($item->isNoSku() && !empty($item->covered_serials))
+                                @if($item->isNoSku() && !empty($appliedSerials))
                                     <div class="text-[11px] font-sans font-semibold text-amber-700">License · S/N áp dụng:</div>
-                                    <div class="text-xs font-normal text-amber-800 whitespace-normal max-w-xs">{{ implode(' ', $item->covered_serials) }}</div>
+                                    <div class="text-xs font-normal text-amber-800 whitespace-normal max-w-xs">{{ implode(' ', $appliedSerials) }}</div>
                                 @else
                                     <span class="whitespace-normal break-words inline-block max-w-xs">{{ $item->isNoSku() ? '(Không S/N)' : $item->sku }}</span>
                                 @endif
@@ -93,7 +97,13 @@
                                     </span>
                                 @endif
                                 @foreach($licenseFiles as $lf)
-                                    <div class="text-gray-600 mt-0.5"><i class="fas fa-file-alt text-gray-400 mr-1"></i>{{ $lf['name'] }}</div>
+                                    <div class="text-gray-600 mt-0.5 break-all">
+                                        <i class="fas fa-file-alt text-gray-400 mr-1"></i>{{ $lf['name'] }}
+                                        <span class="whitespace-nowrap ml-1">
+                                            <a href="{{ route('purchase-orders.items.preview-license', [$lf['item_id'], $lf['index']]) }}" target="_blank" class="text-indigo-600 hover:underline font-semibold"><i class="fas fa-eye"></i> Xem</a>
+                                            <a href="{{ route('purchase-orders.items.download-license', [$lf['item_id'], $lf['index']]) }}" class="text-purple-700 hover:underline font-semibold ml-1"><i class="fas fa-download"></i> Tải</a>
+                                        </span>
+                                    </div>
                                 @endforeach
                                 @if(!$licenseType && empty($licenseFiles))
                                     <span class="text-gray-300">-</span>

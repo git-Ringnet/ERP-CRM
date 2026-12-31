@@ -791,6 +791,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/technical/export', [\App\Http\Controllers\TechnicalDashboardController::class, 'export'])->name('technical.export');
     
     Route::get('/technical/serial-lookup', [\App\Http\Controllers\TechnicalSerialLookupController::class, 'index'])->name('technical.serial-lookup');
+    Route::get('/technical/serial-lookup/export', [\App\Http\Controllers\TechnicalSerialLookupController::class, 'export'])->name('technical.serial-lookup.export');
     Route::get('/technical/support-logs', [\App\Http\Controllers\TechnicalSupportLogController::class, 'index'])->name('technical.support-logs.index');
     Route::get('/technical/support-logs/export', [\App\Http\Controllers\TechnicalSupportLogController::class, 'export'])->name('technical.support-logs.export');
     Route::post('/technical/support-logs', [\App\Http\Controllers\TechnicalSupportLogController::class, 'storeCentralized'])->name('technical.support-logs.store-centralized');

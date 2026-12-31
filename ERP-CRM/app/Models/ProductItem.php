@@ -234,6 +234,16 @@ class ProductItem extends Model
     }
 
     /**
+     * S/N thiết bị license áp dụng: đã lưu lúc nhập kho, nếu chưa có thì lấy S/N Sales điền
+     * trên yêu cầu đặt hàng (dòng PO đã nhận item này).
+     */
+    public function getAppliedSerialsAttribute(): array
+    {
+        return $this->covered_serials
+            ?: static::normalizeSerials((string) $this->sale_order_request_item?->serial_number);
+    }
+
+    /**
      * Scope for items without serial
      */
     public function scopeNoSerial($query)
