@@ -106,6 +106,14 @@ class SaleItem extends Model
             'require_project' => false,
             'description' => 'Hàng bảo hành, nhập kho runrate, không áp ngưỡng margin riêng',
         ],
+        'service' => [
+            'name' => 'Dịch vụ',
+            'short_name' => 'Dịch vụ',
+            'standard_discount' => null,
+            'min_margin' => null,
+            'require_project' => false,
+            'description' => 'Dịch vụ (triển khai, lắp đặt, hỗ trợ kỹ thuật...), không áp ngưỡng margin riêng',
+        ],
     ];
 
     /**
@@ -116,7 +124,7 @@ class SaleItem extends Model
     /**
      * Các phân loại không phải hàng dự án (khi đơn không gắn dự án)
      */
-    public const NON_PROJECT_DEAL_ITEM_TYPES = ['runrate_no_cq', 'runrate_with_cq', 'rma'];
+    public const NON_PROJECT_DEAL_ITEM_TYPES = ['runrate_no_cq', 'runrate_with_cq', 'rma', 'service'];
 
     protected $fillable = [
         'sale_id',
@@ -694,6 +702,7 @@ class SaleItem extends Model
             'project' => 'bg-violet-100 text-violet-800 border-violet-300',
             'project_gov' => 'bg-red-100 text-red-800 border-red-300',
             'rma' => 'bg-yellow-100 text-yellow-800 border-yellow-300',
+            'service' => 'bg-teal-100 text-teal-800 border-teal-300',
         ];
 
         $style = $styles[$type] ?? 'bg-gray-100 text-gray-700 border-gray-300';
